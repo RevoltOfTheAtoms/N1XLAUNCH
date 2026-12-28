@@ -15,6 +15,20 @@ powershell -ExecutionPolicy Bypass -File install.ps1
 
 Run it again to update. Add `-Uninstall` to remove it.
 
+## Copilot key
+
+Windows only offers signed, packaged apps for the Copilot key. This installs a small helper that qualifies:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File copilot-key.ps1
+```
+
+It needs the Windows SDK and asks for administrator approval once, to trust the certificate it makes for the
+helper. The certificate's private key is deleted right after signing. Then open **Settings > Bluetooth &
+devices > Keyboard**, set **Customise Copilot key on keyboard** to **Open an app**, and select N1XLaunch.
+The key opens the launcher, and minimises it when it is already in front.
+Add `-Remove` to undo it.
+
 ## What it finds
 
 - ComfyUI (portable), Ollama, SillyTavern, vLLM for RTX Spark, Unsloth Studio and Paperclip

@@ -6,7 +6,7 @@ namespace N1XLaunch;
 public partial class App : Application
 {
     static Mutex? _single;
-    static EventWaitHandle? _show;
+    static EventWaitHandle? _key, _open;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -26,8 +26,10 @@ public partial class App : Application
         if (shot < 0)
         {
             _single = new Mutex(true, "N1XLaunch.Single", out bool first);
-            _show = new EventWaitHandle(false, EventResetMode.AutoReset, "N1XLaunch.Show");
-            if (!first) { _show.Set(); Shutdown(); return; }
+            // The installed Copilot key helper knows the first name, so changing it means signing a new helper.
+            _key = new EventWaitHandle(false, EventResetMode.AutoReset, "N1XLaunch.Show");
+            _open = new EventWaitHandle(false, EventResetMode.AutoReset, "N1XLaunch.Open");
+            if (!first) { _open.Set(); Shutdown(); return; }
         }
         DispatcherUnhandledException += (_, x) =>
         {
@@ -45,7 +47,15 @@ public partial class App : Application
             return;
         }
         w.Show();
-        new Thread(() => { while (_show!.WaitOne()) Dispatcher.Invoke(w.BringUp); }) { IsBackground = true }.Start();
+        new Thread(() =>
+        {
+            var signals = new WaitHandle[] { _key!, _open! };
+            while (true)
+            {
+                int i = WaitHandle.WaitAny(signals);
+                Dispatcher.Invoke(i == 0 ? w.KeyPressed : w.BringUp);
+            }
+        }) { IsBackground = true }.Start();
     }
 
     /// <summary>--scan | --info | --start ID | --stop ID | --lan ID on|off. Pipe the output to see it.</summary>

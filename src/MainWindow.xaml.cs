@@ -64,6 +64,18 @@ public partial class MainWindow : Window
         t.Start();
     }
 
+    DateTime _leftFront;
+    protected override void OnDeactivated(EventArgs e) { _leftFront = DateTime.UtcNow; base.OnDeactivated(e); }
+
+    /// <summary>The Copilot key: minimises the launcher when it is in front, otherwise brings it up.</summary>
+    public void KeyPressed()
+    {
+        // Handling the key can take the focus away a moment before this runs.
+        bool inFront = IsActive || DateTime.UtcNow - _leftFront < TimeSpan.FromSeconds(1);
+        if (inFront && WindowState != WindowState.Minimized) WindowState = WindowState.Minimized;
+        else BringUp();
+    }
+
     public void BringUp() { WindowState = WindowState.Maximized; Activate(); }
 
     // ---- Tools ----
