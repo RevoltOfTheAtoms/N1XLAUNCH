@@ -26,6 +26,7 @@ public class ToolVm : INotifyPropertyChanged
     public ToolVm(Tool tool, Config config)
     {
         Tool = tool; _config = config;
+        tool.DefaultPort = tool.Port;
         if (config.Tools.TryGetValue(tool.Id, out var o))
         {
             tool.Name = o.Name ?? tool.Name; tool.Args = o.Args ?? tool.Args; tool.Port = o.Port ?? tool.Port;
@@ -48,6 +49,16 @@ public class ToolVm : INotifyPropertyChanged
     {
         if (Runner.StoresLan(Tool)) Runner.WriteLan(Tool, lan); else Prefs.Lan = lan;
         LanWanted = lan;
+        Changed();
+    }
+
+    /// <summary>Stores the port for the next start.</summary>
+    public void SetPort(int port)
+    {
+        if (Tool.Ports == PortMode.VllmYaml) Runner.WritePort(port);
+        else if (Tool.Custom) _config.Custom.First(t => t.Id == Tool.Id).Port = port;
+        else Prefs.Port = port == Tool.DefaultPort ? null : port;
+        Tool.Port = port;
         Changed();
     }
 
@@ -95,7 +106,8 @@ public class ToolVm : INotifyPropertyChanged
         State.Starting => "Starting",
         State.Stopping => "Stopping",
         State.Failed => "Stopped with an error",
-        _ => PortTakenBy != "" ? $"Offline, port {Tool.Port} in use" : "Offline",
+        _ when Tool.Kind != Kind.Server || Tool.Port == 0 => "Offline",
+        _ => $"Offline, port {Tool.Port}{(PortTakenBy != "" ? " in use" : "")}",
     };
     /// <summary>The switch was changed but the running tool still uses the old setting.</summary>
     string Pending => !CanLan || OnNetwork == LanWanted ? "" : OnNetwork ? ", on LAN until restart" : ", on LAN after restart";

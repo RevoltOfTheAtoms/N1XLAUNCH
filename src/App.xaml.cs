@@ -12,7 +12,7 @@ public partial class App : Application
     {
         base.OnStartup(e);
         var a = e.Args;
-        if (a.Length > 0 && a[0] is "--scan" or "--info" or "--start" or "--stop" or "--lan" or "--signin")
+        if (a.Length > 0 && a[0] is "--scan" or "--info" or "--start" or "--stop" or "--lan" or "--port" or "--signin")
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
             int code = 0;
@@ -47,7 +47,7 @@ public partial class App : Application
             Shutdown();
             return;
         }
-        w.Show();
+        if (a.Contains("--boot")) w.Show(); else w.ShowSliding();
         new Thread(() =>
         {
             var signals = new WaitHandle[] { _key!, _open! };
@@ -59,7 +59,7 @@ public partial class App : Application
         }) { IsBackground = true }.Start();
     }
 
-    /// <summary>--scan | --info | --start ID | --stop ID | --lan ID on|off | --signin on|off. Pipe the output to see it.</summary>
+    /// <summary>--scan | --info | --start ID | --stop ID | --lan ID on|off | --port ID NUMBER | --signin on|off. Pipe the output to see it.</summary>
     static async Task Cli(string[] a)
     {
         if (a[0] == "--signin") { SignIn.Set(a[1] == "on"); Console.WriteLine("ok"); return; }
@@ -90,6 +90,12 @@ public partial class App : Application
         if (a[0] == "--start") Runner.Start(vm.Tool, vm.LanWanted)?.Dispose();
         if (a[0] == "--stop") await Runner.Stop(vm.Tool);
         if (a[0] == "--lan") { vm.SetLan(a[2] == "on"); config.Save(); }
+        if (a[0] == "--port")
+        {
+            if (!vm.Tool.CanSetPort) throw new InvalidOperationException($"The port of {vm.Name} cannot be changed from here.");
+            if (!int.TryParse(a[2], out int port) || port is < 1 or > 65535) throw new ArgumentException("The port must be from 1 to 65535.");
+            vm.SetPort(port); config.Save();
+        }
         Console.WriteLine("ok");
     }
 }

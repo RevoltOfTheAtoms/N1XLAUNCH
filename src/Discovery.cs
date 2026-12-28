@@ -49,6 +49,7 @@ public static class Discovery
     static readonly Regex AiWords = new(@"llama[-.]?(server|cpp)|\bvllm\b|\bollama\b|comfyui|\bLLMs?\b|language model|stable.?diffusion|text-generation|gradio|transformers|openai[- ]compatible|\bcuda\b|\bpaperclip\b", I);
     public static readonly Regex HostArg = new(@"(--(?:host|listen)['""]?\s*[,= ]\s*['""]?)(0\.0\.0\.0|127\.0\.0\.1|localhost)\b", I);
     public static readonly Regex VllmConfig = new(@"(\bserve\b.*--config\s+(""[^""]+""|\S+))", I);
+    public static readonly Regex PortText = new(@"(\$Port\s*=\s*|--port['""]?\s*[,= ]\s*['""]?)(\d{2,5})\b", I);
     public static readonly Regex ComfyMain = new(@"(ComfyUI\\main\.py)", I);
 
     public static List<Tool> Scan(Config config)
@@ -97,7 +98,7 @@ public static class Discovery
             return new()
             {
                 Id = "comfyui", Name = "ComfyUI", Description = "Image and video generation", Path = bat, WorkDir = dir,
-                Port = port.Success ? int.Parse(port.Groups[1].Value) : 8188, Owner = "ComfyUI", Lan = LanMode.Script,
+                Port = port.Success ? int.Parse(port.Groups[1].Value) : 8188, Owner = "ComfyUI", Lan = LanMode.Script, Ports = PortMode.Script,
             };
         }
         return null;
@@ -130,7 +131,7 @@ public static class Discovery
             {
                 Id = "sillytavern", Name = "SillyTavern", Description = "Character chat", Path = Path.Combine(dir, "Start.bat"),
                 Args = "--browserLaunchEnabled false", WorkDir = dir, Port = YamlInt(Path.Combine(dir, "config.yaml"), "port") ?? 8000,
-                Owner = Regex.Escape(dir), Lan = LanMode.Args, LanArgs = "--listen {lan}",
+                Owner = Regex.Escape(dir), Lan = LanMode.Args, LanArgs = "--listen {lan}", Ports = PortMode.Args, PortArgs = "--port {port}",
                 Icon = apps.FirstOrDefault(a => a.Name == "SillyTavern")?.Parsing ?? "",
             };
         }
@@ -147,6 +148,7 @@ public static class Discovery
             Id = "vllm", Name = "vLLM", Description = "Pick a model in vLLM Monitor", Path = app.Parsing, Icon = app.Parsing, OpensManager = true,
             Port = profiles.Select(p => YamlInt(p, "port")).FirstOrDefault(p => p != null) ?? 8000,
             Owner = @"vLLM for RTX Spark", Lan = profiles.Count > 0 ? LanMode.VllmYaml : LanMode.None, LanNote = "Set in the vLLM profile",
+            Ports = profiles.Any(p => YamlInt(p, "port") != null) ? PortMode.VllmYaml : PortMode.None,
         };
     }
     /// <summary>The newest installed version's folder.</summary>
@@ -173,7 +175,7 @@ public static class Discovery
         return new()
         {
             Id = "unsloth", Name = "Unsloth Studio", Description = "Train and run models", Path = exe, WorkDir = Home,
-            Args = "studio -p 8888 --no-cloudflare", Port = 8888, Owner = "unsloth", Lan = LanMode.Args, LanArgs = "-H {host}",
+            Args = "studio -p 8888 --no-cloudflare", Port = 8888, Owner = "unsloth", Lan = LanMode.Args, LanArgs = "-H {host}", Ports = PortMode.Args, PortArgs = "-p {port}",
             Icon = File.Exists(app) ? app : exe,
         };
     }
@@ -223,6 +225,9 @@ public static class Discovery
             var lanScript = Path.Combine(dir, Path.GetFileNameWithoutExtension(file) + "-lan" + Path.GetExtension(file));
             if (HostArg.IsMatch(code) || VllmConfig.IsMatch(code)) tool.Lan = LanMode.Script;
             else if (code.Contains("%*") && HostArg.IsMatch(ReadStart(lanScript))) { tool.Lan = LanMode.Args; tool.LanArgs = "--host {host}"; }
+            if (PortText.IsMatch(code) || VllmConfig.IsMatch(code)) tool.Ports = PortMode.Script;
+            // Scripts that take a network address this way take a port too.
+            else if (tool.Lan == LanMode.Args && tool.Port > 0) { tool.Ports = PortMode.Args; tool.PortArgs = "--port {port}"; }
             yield return tool;
         }
     }

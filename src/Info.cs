@@ -21,7 +21,7 @@ public static class Info
         Row("Version", Version(t, folder, exe));
         if (used.Count > 0) Row("Folders it uses", string.Join("\n", used));
         if (!t.Path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)) Row("Started by", t.Path);
-        Row("Start options", t.Args);
+        Row("Start options", t.FullArgs);
         if (t.Kind == Kind.Server && t.Port > 0)
         {
             var end = t.ApiOnly ? "/v1" : "";

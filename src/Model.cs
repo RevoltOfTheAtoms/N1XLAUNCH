@@ -19,6 +19,15 @@ public enum LanMode
     VllmYaml,   // the host: line in vLLM Monitor's profiles
 }
 
+/// <summary>How a tool is told which port to use.</summary>
+public enum PortMode
+{
+    None,       // cannot be changed from here
+    Args,       // add PortArgs to the command, with {port} filled in
+    Script,     // run a copy of the launch script with its port replaced
+    VllmYaml,   // the port: line in vLLM Monitor's profiles
+}
+
 public class Tool
 {
     public string Id { get; set; } = "";
@@ -40,6 +49,8 @@ public class Tool
     public LanMode Lan { get; set; }
     public string LanArgs { get; set; } = "";
     public string LanNote { get; set; } = "";
+    public PortMode Ports { get; set; }
+    public string PortArgs { get; set; } = "";
     public string StopScript { get; set; } = "";
     public string Icon { get; set; } = "";
     /// <summary>The start action opens the tool's own window, where the server is started by hand.</summary>
@@ -48,6 +59,11 @@ public class Tool
     public bool ApiOnly { get; set; }
     public bool Custom { get; set; }
 
+    /// <summary>The port the tool uses when nothing is changed.</summary>
+    [JsonIgnore] public int DefaultPort { get; set; }
+    /// <summary>Start options with the port filled in, for tools added by hand.</summary>
+    [JsonIgnore] public string FullArgs => Args.Replace("{port}", Port.ToString());
+    [JsonIgnore] public bool CanSetPort => Ports != PortMode.None || Args.Contains("{port}");
     [JsonIgnore] public string OpenUrl => Url != "" ? Url : Port > 0 ? $"http://127.0.0.1:{Port}" : "";
 }
 

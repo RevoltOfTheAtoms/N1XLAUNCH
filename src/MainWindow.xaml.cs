@@ -40,8 +40,8 @@ public partial class MainWindow : Window
             Every(30, () => Topmost = false, once: true);
         }
         Every(1, Tick);
-        Every(2, async () => await Poll());
-        Every(3, async () => await Gauges());
+        Every(2, async () => { if (!_sliding) await Poll(); });
+        Every(3, async () => { if (!_sliding) await Gauges(); });
         Every(300, async () => await Addresses());
         NetworkChange.NetworkAddressChanged += (_, _) => Dispatcher.BeginInvoke(async () =>
         {
@@ -67,16 +67,22 @@ public partial class MainWindow : Window
     DateTime _leftFront;
     protected override void OnDeactivated(EventArgs e) { _leftFront = DateTime.UtcNow; base.OnDeactivated(e); }
 
-    /// <summary>The Copilot key: minimises the launcher when it is in front, otherwise brings it up.</summary>
+    /// <summary>The Copilot key: slides the launcher away when it is in front, otherwise slides it up.</summary>
     public void KeyPressed()
     {
+        if (_sliding) { TurnAround(); return; }
         // Handling the key can take the focus away a moment before this runs.
         bool inFront = IsActive || DateTime.UtcNow - _leftFront < TimeSpan.FromSeconds(1);
-        if (inFront && WindowState != WindowState.Minimized) WindowState = WindowState.Minimized;
-        else BringUp();
+        if (inFront && WindowState != WindowState.Minimized) SlideDown();
+        else SlideUp();
     }
 
-    public void BringUp() { WindowState = WindowState.Maximized; Activate(); }
+    public void BringUp()
+    {
+        if (_sliding) { EndSlide(); MoveTo(0); }
+        WindowState = WindowState.Maximized;
+        Activate();
+    }
 
     // ---- Tools ----
 
@@ -140,20 +146,21 @@ public partial class MainWindow : Window
     async Task StartTool(ToolVm vm)
     {
         var t = vm.Tool;
-        if (t.Kind == Kind.Server && t.Port > 0 && !t.OpensManager)
+        if (t.Kind == Kind.Server && t.Port > 0)
         {
             await Poll();
-            if (vm.State == State.Online) return;
+            if (vm.State == State.Online && !t.OpensManager) return;
             if (vm.PortTakenBy != "")
             {
                 var holder = _tools.FirstOrDefault(o => o != vm && o.Running && o.Tool.Kind == Kind.Server && o.Tool.Port == t.Port);
-                if (holder == null)
-                {
-                    Tell($"Port {t.Port} is in use", $"{vm.PortTakenBy} is using the port {t.Name} needs. Close that program, or change the port in {t.Name}.");
-                    return;
-                }
-                if (await Ask($"{holder.Name} is using port {t.Port}", $"{t.Name} needs the same port, so only one of them can run.", $"Stop {holder.Name} and continue", "Cancel") != 0) return;
-                if (!await StopTool(holder)) return;
+                int free = t.CanSetPort ? FreePort(t.Port) : 0;
+                int a = await Ask($"{holder?.Name ?? vm.PortTakenBy} is using port {t.Port}",
+                    free > 0 ? $"{t.Name} is set to the same port. On port {free} both can run. The launcher remembers the new port."
+                        : holder != null ? $"{t.Name} needs the same port, so only one of them can run." : $"{t.Name} needs that port. Close the other program first.",
+                    free > 0 ? $"Use port {free}" : "", holder != null ? "Stop " + holder.Name : "", t.OpensManager ? "Open anyway" : "Cancel");
+                if (a == 0) { await ChangePort(vm, free, start: true); return; }
+                if (a == 1) { if (!await StopTool(holder!)) return; }
+                else if (a < 0 || !t.OpensManager) return;
             }
         }
         try
@@ -165,6 +172,54 @@ public partial class MainWindow : Window
         {
             vm.Set(State.Failed);
             Tell($"{t.Name} did not start", x.Message);
+        }
+    }
+
+    /// <summary>The next port that is neither open nor set for another tool.</summary>
+    int FreePort(int after)
+    {
+        var used = Native.Listeners().Select(l => l.Port).Concat(_tools.Select(t => t.Tool.Port)).ToHashSet();
+        return Enumerable.Range(after + 1, 200).FirstOrDefault(p => p < 65536 && !used.Contains(p));
+    }
+
+    /// <summary>Saves a port. A running tool is restarted, or it would no longer be found on its old port.</summary>
+    async Task ChangePort(ToolVm vm, int port, bool start = false)
+    {
+        var t = vm.Tool;
+        if (port != t.Port && t.CanSetPort && (vm.Running || vm.State == State.Starting))
+        {
+            var note = t.OpensManager ? " Start the model again in vLLM Monitor afterwards." : "";
+            if (await Ask($"Restart {vm.Name} on port {port}?", "Anything it is working on now will be interrupted." + note,
+                t.OpensManager ? "Stop it now" : "Restart now", "Cancel") != 0) return;
+            if (!await StopTool(vm)) return;
+            start = true;
+        }
+        try
+        {
+            vm.SetPort(port);
+            _config.Save();
+        }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException) { Tell("The port was not changed", x.Message); return; }
+        if (start) await StartTool(vm);
+        else await Poll();
+    }
+
+    async Task AskPort(ToolVm vm)
+    {
+        var t = vm.Tool;
+        var port = Field("Port", t.Port.ToString());
+        while (true)
+        {
+            var note = t.Ports == PortMode.VllmYaml ? "This changes every profile in vLLM Monitor. Programs that connect to vLLM need the new port too."
+                : (t.Port != t.DefaultPort ? $"Normally {t.DefaultPort}. " : "") + "Programs that connect to it need the new port too.";
+            if (await Ask($"Change the port of {t.Name}", note, "Save", "Cancel") != 0) { Fields.Children.Clear(); return; }
+            if (ReadPort(port, out int p) && p > 0)
+            {
+                Fields.Children.Clear();
+                if (p != t.Port) await ChangePort(vm, p);
+                return;
+            }
+            PortError(port);
         }
     }
 
@@ -257,6 +312,7 @@ public partial class MainWindow : Window
         if (Directory.Exists(vm.Tool.WorkDir)) Item("Open folder", () => Shell(vm.Tool.WorkDir));
         menu.Items.Add(new Separator());
         Item(vm.Pinned ? "Unpin" : "Pin to top", () => { vm.Prefs.Pinned = !vm.Pinned; _config.Save(); ShowCards(); });
+        if (vm.Tool.Kind == Kind.Server && vm.Tool.CanSetPort) Item("Change port", () => _ = AskPort(vm));
         Item("Edit", () => _ = Edit(vm));
         if (vm.Tool.Custom) Item("Remove from launcher", () => { _config.Custom.RemoveAll(t => t.Id == vm.Tool.Id); _config.Tools.Remove(vm.Tool.Id); _config.Save(); Scan(); });
         else Item("Hide", () => { vm.Prefs.Hidden = true; _config.Save(); ShowCards(); });
@@ -310,35 +366,37 @@ public partial class MainWindow : Window
     {
         var t = vm.Tool;
         var name = Field("Name", t.Name);
-        var port = t.Kind == Kind.Server ? Field("Port the launcher checks and opens", t.Port > 0 ? t.Port.ToString() : "") : null;
+        var port = t.Kind == Kind.Server ? Field(t.CanSetPort ? "Port" : "Port the launcher checks and opens (change it in the tool itself too)", t.Port > 0 ? t.Port.ToString() : "") : null;
         // A batch file that never uses %* would silently ignore extra options.
         bool takesArgs = t.Kind == Kind.Server && !t.OpensManager && !t.Path.StartsWith("shell:") &&
             (!Regex.IsMatch(t.Path, @"\.(bat|cmd)$", RegexOptions.IgnoreCase) || File.ReadAllText(t.Path).Contains("%*"));
         var args = takesArgs ? Field("Extra start options", t.Args) : null;
+        int newPort = t.Port;
         while (true)
         {
             int a = await Ask("Edit " + t.Name, "", "Save", t.Custom ? "Cancel" : "Use detected values", t.Custom ? "" : "Cancel");
-            if (a == 1 && !t.Custom) { var o = vm.Prefs; o.Name = null; o.Args = null; o.Port = null; }
+            if (a == 1 && !t.Custom) { var o = vm.Prefs; o.Name = null; o.Args = null; newPort = t.DefaultPort; }
             else if (a == 0)
             {
                 if (!ReadPort(port, out int p)) continue;
+                if (port != null) newPort = p > 0 || t.Custom ? p : t.DefaultPort;
                 if (t.Custom)
                 {
                     var c = _config.Custom.First(x => x.Id == t.Id);
-                    c.Name = name.Text.Trim() is { Length: > 0 } n ? n : c.Name; c.Port = p; c.Args = args?.Text.Trim() ?? "";
+                    c.Name = name.Text.Trim() is { Length: > 0 } n ? n : c.Name; c.Args = args?.Text.Trim() ?? "";
                 }
                 else
                 {
                     // Store only what differs, so later changes to the tool are still detected.
                     var o = vm.Prefs;
                     if (name.Text.Trim() is { Length: > 0 } n && n != t.Name) o.Name = n;
-                    if (port != null && p != t.Port) o.Port = p;
                     if (args != null && args.Text.Trim() != t.Args) o.Args = args.Text.Trim();
                 }
             }
             break;
         }
         Fields.Children.Clear();
+        if (newPort != t.Port) await ChangePort(vm, newPort);
         _config.Save();
         Scan();
     }
@@ -350,7 +408,7 @@ public partial class MainWindow : Window
         var file = pick.FileName;
         var name = Field("Name", Path.GetFileNameWithoutExtension(file));
         var port = Field("Port, if it opens in the browser (leave empty for a normal app)", "");
-        var args = Field("Start options (optional)", "");
+        var args = Field("Start options (optional). {port} is replaced with the port above, for example --port {port}", "");
         var lan = Field("Option that sets its network address (optional), for example --host {host}", "");
         while (true)
         {
@@ -386,9 +444,14 @@ public partial class MainWindow : Window
         port = 0;
         if (box == null || box.Text.Trim() == "") return true;
         if (int.TryParse(box.Text, out port) && port is > 0 and < 65536) return true;
+        PortError(box);
+        return false;
+    }
+
+    static void PortError(TextBox box)
+    {
         box.BorderBrush = (Brush)App.Current.Resources["Bad"];
         box.ToolTip = "Enter a number from 1 to 65535";
-        return false;
     }
 
     // ---- Questions ----

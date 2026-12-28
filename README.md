@@ -28,7 +28,7 @@ powershell -ExecutionPolicy Bypass -File copilot-key.ps1
 It needs the Windows SDK and asks for administrator approval once, to trust the certificate it makes for the
 helper. The certificate's private key is deleted right after signing. Then open **Settings > Bluetooth &
 devices > Keyboard**, set **Customise Copilot key on keyboard** to **Open an app**, and select N1XLaunch.
-The key opens the launcher, and minimises it when it is already in front.
+The key slides the launcher up from the bottom of the screen, and back down when it is already in front.
 Add `-Remove` to undo it.
 
 ## What it finds
@@ -48,6 +48,19 @@ The header shows this laptop's internal IP. Click it to copy it.
 **Theme** at the bottom switches between the original look and one based on
 [KickRoCSS](https://github.com/retr0gr4d3/kickrocss). The themes are in `src\Themes`.
 
+## Ports
+
+**Change port** in a card's **...** menu sets the port a tool starts on. When a port is already taken, the launcher
+offers the next free one, so tools that share a port (vLLM and SillyTavern both use 8000) can run together.
+
+- ComfyUI, launch scripts, SillyTavern and Unsloth get the port when the launcher starts them. Started another way,
+  they use their normal port, and the launcher does not see them.
+- For vLLM it changes the `port:` line in all vLLM Monitor profiles.
+- Tools you add yourself can use `{port}` in their start options.
+- Ollama and Paperclip keep their own port.
+
+Programs that connect to a tool need the new port as well.
+
 ## LAN sharing
 
 | Tool | What the switch changes |
@@ -66,7 +79,7 @@ Sharing makes a tool reachable by everyone on the network. Many of these tools h
 
 Settings, logs and script copies are in `%LOCALAPPDATA%\N1XLaunch`.
 
-For testing: `N1XLaunch.exe --scan`, `--info`, `--start ID`, `--stop ID`, `--lan ID on|off`, `--signin on|off`, with the output sent to a file.
+For testing: `N1XLaunch.exe --scan`, `--info`, `--start ID`, `--stop ID`, `--lan ID on|off`, `--port ID NUMBER`, `--signin on|off`, with the output sent to a file.
 
 ## License
 

@@ -69,12 +69,20 @@ public static class Runner
         }
         if (t.Lan == LanMode.Ollama || t.Kind == Kind.App)
         {
-            Process.Start(new ProcessStartInfo(t.Path, t.Args) { UseShellExecute = true, WorkingDirectory = t.WorkDir })?.Dispose();
+            Process.Start(new ProcessStartInfo(t.Path, t.FullArgs) { UseShellExecute = true, WorkingDirectory = t.WorkDir })?.Dispose();
             return null;
         }
 
-        var file = t.Lan == LanMode.Script ? ScriptCopy(t, lan) : t.Path;
-        var args = t.Args;
+        bool newPort = t.Port > 0 && t.Port != t.DefaultPort;
+        var file = t.Lan == LanMode.Script || (newPort && t.Ports == PortMode.Script) ? ScriptCopy(t, lan) : t.Path;
+        var args = t.FullArgs;
+        if (newPort && t.Ports == PortMode.Args)
+        {
+            // Replace the option when it is there already, and add it otherwise.
+            var flag = t.PortArgs.Split(' ')[0];
+            var there = new Regex($@"(?<!\S)({Regex.Escape(flag)}[ =])\d+");
+            args = there.IsMatch(args) ? there.Replace(args, "${1}" + t.Port) : args + " " + t.PortArgs.Replace("{port}", t.Port.ToString());
+        }
         if (t.Lan == LanMode.Args)
             args += " " + t.LanArgs.Replace("{host}", Host(lan)).Replace("{lan}", lan ? "true" : "false");
         return Hidden(t, file, args.Trim());
@@ -100,7 +108,7 @@ public static class Runner
     }
 
     /// <summary>
-    /// Copies the launch script with only its network address changed. The original stays as it is, and later
+    /// Copies the launch script with only its network address and port changed. The original stays as it is, and later
     /// edits to it are picked up on the next start.
     /// </summary>
     public static string ScriptCopy(Tool t, bool lan)
@@ -115,10 +123,16 @@ public static class Runner
             for (int i = 0; i < lines.Length; i++)
                 if (!Discovery.IsComment(lines[i]) && r.IsMatch(lines[i])) { lines[i] = r.Replace(lines[i], with); changed++; }
         }
-        Replace(Discovery.HostArg, "${1}" + Host(lan));
-        if (changed == 0) Replace(Discovery.VllmConfig, "${1} --host " + Host(lan));
-        if (changed == 0) Replace(Discovery.ComfyMain, "${1} --listen " + Host(lan));
-        if (changed == 0) throw new InvalidOperationException($"Could not find the network address in {Path.GetFileName(t.Path)}.");
+        void Set(Regex option, string value, string vllm, string comfy, string what)
+        {
+            changed = 0;
+            Replace(option, "${1}" + value);
+            if (changed == 0) Replace(Discovery.VllmConfig, $"${{1}} {vllm} {value}");
+            if (changed == 0) Replace(Discovery.ComfyMain, $"${{1}} {comfy} {value}");
+            if (changed == 0) throw new InvalidOperationException($"Could not find the {what} in {Path.GetFileName(t.Path)}.");
+        }
+        if (t.Lan == LanMode.Script) Set(Discovery.HostArg, Host(lan), "--host", "--listen", "network address");
+        if (t.Ports == PortMode.Script && t.Port > 0 && t.Port != t.DefaultPort) Set(Discovery.PortText, t.Port.ToString(), "--port", "--port", "port");
         text = string.Join("\n", lines);
         text = ps ? text.Replace("$PSScriptRoot", dir) : Regex.Replace(text, "%~dp0", _ => dir + "\\", I);
 
@@ -217,6 +231,13 @@ public static class Runner
         else if (t.Lan == LanMode.VllmYaml)
             foreach (var f in Discovery.VllmProfiles().ToList())
                 File.WriteAllText(f, Regex.Replace(File.ReadAllText(f), @"(?m)^host:[ \t]*[^\s#]+", "host: " + Host(lan)));
+    }
+
+    /// <summary>Sets the port in every vLLM Monitor profile.</summary>
+    public static void WritePort(int port)
+    {
+        foreach (var f in Discovery.VllmProfiles().ToList())
+            File.WriteAllText(f, Regex.Replace(File.ReadAllText(f), @"(?m)^port:[ \t]*\d+", "port: " + port));
     }
 
     /// <summary>This laptop's address on the home network: the adapter that has a gateway.</summary>
