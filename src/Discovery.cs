@@ -1,0 +1,306 @@
+using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace N1XLaunch;
+
+/// <summary>Finds installed AI tools. Read-only: nothing is started or changed.</summary>
+public static class Discovery
+{
+    static readonly string Home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+    static readonly string Local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+    static readonly string Docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+    const RegexOptions I = RegexOptions.IgnoreCase;
+
+    // Desktop AI apps, matched by exact Start menu name.
+    static readonly (string Pattern, string About)[] KnownApps =
+    {
+        ("Pinokio", "Installs and runs AI apps"),
+        ("Hermes Agent", "AI agent"),
+        ("OpenClaw", "Personal AI assistant"),
+        ("LM Studio", "Local model runner"),
+        ("Jan", "Local model chat"),
+        ("GPT4All", "Local model chat"),
+        ("AnythingLLM", "Chat with documents"),
+        ("Msty.*", "Local model chat"),
+        ("Cherry Studio", "Model chat"),
+        ("Open WebUI", "Model chat"),
+        ("Stability Matrix", "Image generation manager"),
+        ("Invoke( Community Edition)?|InvokeAI", "Image generation"),
+        ("Claude", "Claude desktop app"),
+        ("ChatGPT", "ChatGPT desktop app"),
+        ("Codex", "Coding agent"),
+        ("(Microsoft )?Copilot", "Microsoft assistant"),
+        ("Cursor", "AI code editor"),
+        ("Windsurf", "AI code editor"),
+        ("OpenCode", "Coding agent"),
+    };
+
+    static readonly (string Command, string Name, string About)[] KnownCommands =
+    {
+        ("claude", "Claude Code", "Coding agent"),
+        ("codex", "Codex CLI", "Coding agent"),
+        ("gemini", "Gemini CLI", "Coding agent"),
+        ("opencode", "OpenCode", "Coding agent"),
+        ("aider", "Aider", "Coding agent"),
+    };
+
+    static readonly Regex ScriptName = new(@"^(start|launch|run|webui)([-_ ].*)?\.(bat|cmd|ps1)$", I);
+    static readonly Regex AiWords = new(@"llama[-.]?(server|cpp)|\bvllm\b|\bollama\b|comfyui|\bLLMs?\b|language model|stable.?diffusion|text-generation|gradio|transformers|openai[- ]compatible|\bcuda\b|\bpaperclip\b", I);
+    public static readonly Regex HostArg = new(@"(--(?:host|listen)['""]?\s*[,= ]\s*['""]?)(0\.0\.0\.0|127\.0\.0\.1|localhost)\b", I);
+    public static readonly Regex VllmConfig = new(@"(\bserve\b.*--config\s+(""[^""]+""|\S+))", I);
+    public static readonly Regex ComfyMain = new(@"(ComfyUI\\main\.py)", I);
+
+    public static List<Tool> Scan(Config config)
+    {
+        var tools = new List<Tool>();
+        var claimed = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // folders already covered
+        void Add(Tool? t) { if (t != null && tools.All(x => x.Id != t.Id)) tools.Add(t); }
+        void Try(Action a) { try { a(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { } }
+
+        var apps = StartApps();
+        var folders = SearchFolders(config);
+
+        Try(() => Add(ComfyUi(folders, claimed)));
+        Try(() => Add(Ollama()));
+        Try(() => Add(SillyTavern(folders, claimed, apps)));
+        Try(() => Add(Vllm(apps)));
+        Try(() => Add(Unsloth()));
+        Try(() => Add(Paperclip()));
+        foreach (var dir in folders)
+            Try(() =>
+            {
+                if (claimed.Contains(dir)) return;
+                foreach (var t in Scripts(dir)) Add(t);
+            });
+        foreach (var (pattern, about) in KnownApps)
+            foreach (var a in apps.Where(a => Regex.IsMatch(a.Name, $"^({pattern})$", I)))
+                Add(App(a, about));
+        foreach (var (cmd, name, about) in KnownCommands)
+            if (OnPath(cmd) is { } exe)
+                Add(new() { Id = cmd + "-cli", Name = name, Description = about, Kind = Kind.Terminal, Path = exe, WorkDir = Home, Icon = exe, LanNote = "Runs in a terminal" });
+        foreach (var t in config.Custom) Add(t);
+        return tools;
+    }
+
+    // ---- Tools that need specific handling ----
+
+    static Tool? ComfyUi(List<string> folders, HashSet<string> claimed)
+    {
+        foreach (var dir in folders)
+        {
+            if (!File.Exists(Path.Combine(dir, "ComfyUI", "main.py"))) continue;
+            var bat = new[] { "launch.bat", "run_nvidia_gpu.bat" }.Select(f => Path.Combine(dir, f)).FirstOrDefault(File.Exists);
+            if (bat == null) continue;
+            claimed.Add(dir); claimed.Add(Path.Combine(dir, "ComfyUI"));
+            var port = Regex.Match(File.ReadAllText(bat), @"--port[ =](\d+)");
+            return new()
+            {
+                Id = "comfyui", Name = "ComfyUI", Description = "Image and video generation", Path = bat, WorkDir = dir,
+                Port = port.Success ? int.Parse(port.Groups[1].Value) : 8188, Owner = "ComfyUI", Lan = LanMode.Script,
+            };
+        }
+        return null;
+    }
+
+    static Tool? Ollama()
+    {
+        var exe = Path.Combine(Local, @"Programs\Ollama\ollama app.exe");
+        if (!File.Exists(exe)) return null;
+        bool canSwitch = false;
+        try { Native.Sql(OllamaDb, "select expose from settings"); canSwitch = File.Exists(OllamaDb); } catch (InvalidOperationException) { }
+        return new()
+        {
+            Id = "ollama", Name = "Ollama", Description = "Local model server", Path = exe, WorkDir = Path.GetDirectoryName(exe)!,
+            Port = 11434, Owner = @"\\Ollama\\", Process = @"\\ollama app\.exe|\\ollama\.exe""?\s+serve", ApiOnly = true,
+            Icon = new[] { "app.ico", "ollama.exe" }.Select(f => Path.Combine(Path.GetDirectoryName(exe)!, f)).FirstOrDefault(File.Exists) ?? exe,
+            Lan = canSwitch ? LanMode.Ollama : LanMode.None, LanNote = canSwitch ? "" : "Set in Ollama's settings",
+        };
+    }
+    public static string OllamaDb => Path.Combine(Local, @"Ollama\db.sqlite");
+
+    static Tool? SillyTavern(List<string> folders, HashSet<string> claimed, List<StartApp> apps)
+    {
+        foreach (var dir in folders)
+        {
+            if (!File.Exists(Path.Combine(dir, "server.js")) || !File.Exists(Path.Combine(dir, "Start.bat")) ||
+                !File.Exists(Path.Combine(dir, "default", "config.yaml"))) continue;
+            claimed.Add(dir);
+            return new()
+            {
+                Id = "sillytavern", Name = "SillyTavern", Description = "Character chat", Path = Path.Combine(dir, "Start.bat"),
+                Args = "--browserLaunchEnabled false", WorkDir = dir, Port = YamlInt(Path.Combine(dir, "config.yaml"), "port") ?? 8000,
+                Owner = Regex.Escape(dir), Lan = LanMode.Args, LanArgs = "--listen {lan}",
+                Icon = apps.FirstOrDefault(a => a.Name == "SillyTavern")?.Parsing ?? "",
+            };
+        }
+        return null;
+    }
+
+    static Tool? Vllm(List<StartApp> apps)
+    {
+        var app = apps.FirstOrDefault(a => a.Name == "vLLM Monitor");
+        if (app == null) return null;
+        var profiles = VllmProfiles().ToList();
+        return new()
+        {
+            Id = "vllm", Name = "vLLM", Description = "Pick a model in vLLM Monitor", Path = app.Parsing, Icon = app.Parsing, OpensManager = true,
+            Port = profiles.Select(p => YamlInt(p, "port")).FirstOrDefault(p => p != null) ?? 8000,
+            Owner = @"vLLM for RTX Spark", Lan = profiles.Count > 0 ? LanMode.VllmYaml : LanMode.None, LanNote = "Set in the vLLM profile",
+        };
+    }
+    /// <summary>The newest installed version's folder.</summary>
+    public static string? VllmRoot()
+    {
+        var root = Path.Combine(Local, @"Programs\vLLM for RTX Spark");
+        return !Directory.Exists(root) ? null : Directory.GetDirectories(root).Where(d => Version.TryParse(Path.GetFileName(d), out _))
+            .MaxBy(d => Version.Parse(Path.GetFileName(d)));
+    }
+    /// <summary>Profiles of the newest installed version that already name a host.</summary>
+    public static IEnumerable<string> VllmProfiles()
+    {
+        var newest = VllmRoot();
+        var configs = newest == null ? "" : Path.Combine(newest, "configs");
+        return !Directory.Exists(configs) ? [] :
+            Directory.EnumerateFiles(configs, "*.yaml", SearchOption.AllDirectories).Where(f => Regex.IsMatch(File.ReadAllText(f), @"(?m)^host:")).Order();
+    }
+
+    static Tool? Unsloth()
+    {
+        var exe = Path.Combine(Home, @".unsloth\studio\bin\unsloth.exe");
+        if (!File.Exists(exe)) return null;
+        var app = Path.Combine(Local, @"Unsloth Studio (Desktop)\unsloth-studio.exe");
+        return new()
+        {
+            Id = "unsloth", Name = "Unsloth Studio", Description = "Train and run models", Path = exe, WorkDir = Home,
+            Args = "studio -p 8888 --no-cloudflare", Port = 8888, Owner = "unsloth", Lan = LanMode.Args, LanArgs = "-H {host}",
+            Icon = File.Exists(app) ? app : exe,
+        };
+    }
+
+    static Tool? Paperclip()
+    {
+        var start = Path.Combine(Docs, "Start-Paperclip.ps1");
+        if (!File.Exists(start)) return null;
+        var stop = Path.Combine(Docs, "Stop-Paperclip.ps1");
+        return new()
+        {
+            Id = "paperclip", Name = "Paperclip", Description = "AI company, runs in Linux", Path = start, Args = "-NoBrowser", WorkDir = Docs,
+            Port = 3100, Owner = "wslrelay|wslhost", StopScript = File.Exists(stop) ? stop : "",
+            LanNote = "Set up for this laptop only",
+        };
+    }
+
+    // ---- Launch scripts in the user's own folders ----
+
+    static IEnumerable<Tool> Scripts(string dir)
+    {
+        bool shared = dir.Equals(Docs, StringComparison.OrdinalIgnoreCase); // many unrelated scripts live here
+        var files = Directory.GetFiles(dir).Where(f => ScriptName.IsMatch(Path.GetFileName(f))).Order().ToList();
+        if (files.Count == 0) yield break;
+        var readme = shared ? "" : ReadStart(Path.Combine(dir, "README.md"));
+        if (!shared) files = files.OrderBy(f => Path.GetFileNameWithoutExtension(f).Length).Take(1).ToList();
+        foreach (var file in files)
+        {
+            var text = ReadStart(file);
+            if (!AiWords.IsMatch(text) && !AiWords.IsMatch(readme)) continue;
+            var code = string.Join("\n", text.Split('\n').Where(l => !IsComment(l)));
+            var name = shared
+                ? Regex.Replace(Path.GetFileNameWithoutExtension(file), @"^(start|launch|run)[-_ ]*", "", I)
+                : Regex.Match(readme, @"(?m)^#\s+(.+?)\s*$") is { Success: true } h ? h.Groups[1].Value : Path.GetFileName(dir);
+            var exes = Regex.Matches(code, @"([\w.-]+\.exe)", I).Select(m => m.Value)
+                .Where(e => !Regex.IsMatch(e, @"^(python|pythonw|node|cmd|powershell|pwsh|wsl)\.exe$", I)).Select(Regex.Escape);
+            var tool = new Tool
+            {
+                Id = Regex.Replace((shared ? name : Path.GetFileName(dir)).ToLowerInvariant(), "[^a-z0-9]+", "-"),
+                Name = name, Path = file, WorkDir = dir, Port = FindPort(code) ?? FindPort(text) ?? FindPort(readme) ?? 0,
+                Description = Regex.IsMatch(code, @"llama-server|\bvllm\b", I) ? "Local model server" : "Local app",
+                Owner = string.Join("|", exes.Prepend(Regex.Escape(shared ? Path.GetFileName(file) : dir)).Distinct()),
+                ApiOnly = VllmConfig.IsMatch(code), LanNote = "No network option found",
+            };
+            var stop = Path.Combine(dir, Regex.Replace(Path.GetFileName(file), "^(start|launch|run)", "Stop", I));
+            if (!stop.Equals(file, StringComparison.OrdinalIgnoreCase) && File.Exists(stop)) tool.StopScript = stop;
+            var lanScript = Path.Combine(dir, Path.GetFileNameWithoutExtension(file) + "-lan" + Path.GetExtension(file));
+            if (HostArg.IsMatch(code) || VllmConfig.IsMatch(code)) tool.Lan = LanMode.Script;
+            else if (code.Contains("%*") && HostArg.IsMatch(ReadStart(lanScript))) { tool.Lan = LanMode.Args; tool.LanArgs = "--host {host}"; }
+            yield return tool;
+        }
+    }
+
+    public static bool IsComment(string line) => Regex.IsMatch(line, @"^\s*(#|::|@?rem\b)", I);
+
+    static int? FindPort(string text)
+    {
+        foreach (var p in new[] { @"\$Port\s*=\s*(\d{2,5})", @"--port['"" ,=]+(\d{2,5})", @"https?://(?:127\.0\.0\.1|localhost|0\.0\.0\.0):(\d{2,5})" })
+            if (Regex.Match(text, p, I) is { Success: true } m) return int.Parse(m.Groups[1].Value);
+        return null;
+    }
+
+    static string ReadStart(string file)
+    {
+        if (!File.Exists(file)) return "";
+        using var r = new StreamReader(file, Encoding.UTF8);
+        var buf = new char[8192];
+        return new string(buf, 0, r.ReadBlock(buf));
+    }
+
+    /// <summary>Documents, its subfolders and their GitHub projects, plus top-level folders on C: and in the profile.</summary>
+    static List<string> SearchFolders(Config config)
+    {
+        var list = new List<string>();
+        static IEnumerable<string> Sub(string d)
+        {
+            try { return Directory.Exists(d) ? Directory.GetDirectories(d).Where(x => (File.GetAttributes(x) & (FileAttributes.System | FileAttributes.ReparsePoint)) == 0) : []; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
+        }
+        list.Add(Docs);
+        list.AddRange(Sub(Docs));
+        list.AddRange(Sub(Path.Combine(Docs, "GitHub")));
+        list.AddRange(Sub(Home).Where(d => !Path.GetFileName(d).StartsWith('.')));
+        foreach (var d in Sub(@"C:\").Where(d => !Regex.IsMatch(Path.GetFileName(d), @"^(Windows|Users|Program.*|\$.*|PerfLogs|Recovery|inetpub)$", I)))
+        {
+            list.Add(d);
+            if (Regex.IsMatch(Path.GetFileName(d), "tavern|comfy|^AI$|pinokio$", I)) list.AddRange(Sub(d));
+        }
+        foreach (var d in config.Folders) { list.Add(d); list.AddRange(Sub(d)); }
+        return list.Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(d => !Path.GetFileName(d).Equals("N1XLAUNCH", StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    // ---- Start menu ----
+
+    record StartApp(string Name, string Id, string Target) { public string Parsing => @"shell:AppsFolder\" + Id; }
+
+    static List<StartApp> StartApps()
+    {
+        var list = new List<StartApp>();
+        try
+        {
+            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")!)!;
+            foreach (dynamic item in shell.NameSpace("shell:AppsFolder").Items())
+                list.Add(new((string)item.Name, (string)item.Path, item.ExtendedProperty("System.Link.TargetParsingPath") as string ?? ""));
+        }
+        catch (System.Runtime.InteropServices.COMException) { }
+        return list;
+    }
+
+    static Tool App(StartApp a, string about)
+    {
+        // Packaged apps: Name_publisher!App lives in WindowsApps\Name_version_arch__publisher.
+        var pkg = Regex.Match(a.Id, @"^(.+)_([a-z0-9]{13})!", I);
+        var match = pkg.Success ? $@"\\WindowsApps\\{Regex.Escape(pkg.Groups[1].Value)}_[^\\]*_{pkg.Groups[2].Value}\\"
+            : a.Target != "" ? "^" + Regex.Escape(a.Target) + @"\n" : "";
+        return new()
+        {
+            Id = Regex.Replace(a.Name.ToLowerInvariant(), "[^a-z0-9]+", "-"), Name = a.Name, Description = about, Kind = Kind.App,
+            Path = a.Parsing, Icon = a.Parsing, Target = a.Target, Process = match, LanNote = "Managed inside the app",
+        };
+    }
+
+    static string? OnPath(string cmd) =>
+        (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries).Append(Path.Combine(Home, @".local\bin"))
+            .SelectMany(d => new[] { ".exe", ".cmd" }.Select(x => Path.Combine(d.Trim('"'), cmd + x))).FirstOrDefault(File.Exists);
+
+    public static int? YamlInt(string file, string key) =>
+        File.Exists(file) && Regex.Match(File.ReadAllText(file), $@"(?m)^{key}:\s*(\d+)") is { Success: true } m ? int.Parse(m.Groups[1].Value) : null;
+}

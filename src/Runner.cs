@@ -1,0 +1,234 @@
+using System.Diagnostics;
+using System.IO;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace N1XLaunch;
+
+public record Status(bool Online, bool OnNetwork, List<int> Pids, string PortTakenBy);
+
+/// <summary>Everything the launcher does to a tool: check it, start it, stop it, change its network setting.</summary>
+public static class Runner
+{
+    const RegexOptions I = RegexOptions.IgnoreCase;
+
+    // ---- Status, read from what is really running ----
+
+    public static Status Check(Tool t, List<Listener> listeners, Dictionary<int, Proc> procs)
+    {
+        if (t.Kind != Kind.Server || t.Port == 0)
+        {
+            var mine = t.Process == "" && t.Owner == "" ? [] : Matching(t.Process != "" ? t.Process : t.Owner, procs);
+            return new(mine.Count > 0, false, mine, "");
+        }
+        var onPort = listeners.Where(l => l.Port == t.Port).ToList();
+        var ours = onPort.Where(l => Chain(l.Pid, procs).Any(p => IsOwner(t, p))).ToList();
+        var other = ours.Count == 0 && onPort.Count > 0 ? procs.GetValueOrDefault(onPort[0].Pid)?.Name ?? "another program" : "";
+        return new(ours.Count > 0, ours.Any(l => l.OnNetwork), ours.Select(l => l.Pid).Distinct().ToList(), other);
+    }
+
+    static bool IsOwner(Tool t, Proc p) => p.Pid != Environment.ProcessId && t.Owner != "" && Regex.IsMatch(p.Text, t.Owner, I)
+        && !p.Name.Equals("N1XLaunch.exe", StringComparison.OrdinalIgnoreCase);
+
+    static List<int> Matching(string pattern, Dictionary<int, Proc> procs) =>
+        procs.Values.Where(p => p.Pid != Environment.ProcessId && p.Path != "" && Regex.IsMatch(p.Text, pattern, I)).Select(p => p.Pid).ToList();
+
+    /// <summary>A process and its ancestors. Windows reuses ids, so a "parent" younger than its child is ignored.</summary>
+    static IEnumerable<Proc> Chain(int pid, Dictionary<int, Proc> procs)
+    {
+        long born = long.MaxValue;
+        for (int i = 0; i < 8 && procs.TryGetValue(pid, out var p); i++)
+        {
+            var created = Native.Created(pid);
+            if (i > 0 && (created == 0 || created > born)) yield break;
+            yield return p;
+            born = created; pid = p.Parent;
+        }
+    }
+
+    // ---- Start ----
+
+    public static string LogFile(Tool t) => Path.Combine(Config.Dir, "logs", t.Id + ".log");
+
+    /// <summary>Returns the process to watch while the tool starts, or null when Windows opens it.</summary>
+    public static Process? Start(Tool t, bool lan)
+    {
+        if (t.Path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))
+        {
+            Process.Start("explorer.exe", t.Path)?.Dispose();
+            return null;
+        }
+        if (t.Kind == Kind.Terminal)
+        {
+            var wt = new ProcessStartInfo("wt.exe") { UseShellExecute = true };
+            foreach (var a in new[] { "-d", t.WorkDir, t.Path }) wt.ArgumentList.Add(a);
+            Process.Start(wt)?.Dispose();
+            return null;
+        }
+        if (t.Lan == LanMode.Ollama || t.Kind == Kind.App)
+        {
+            Process.Start(new ProcessStartInfo(t.Path, t.Args) { UseShellExecute = true, WorkingDirectory = t.WorkDir })?.Dispose();
+            return null;
+        }
+
+        var file = t.Lan == LanMode.Script ? ScriptCopy(t, lan) : t.Path;
+        var args = t.Args;
+        if (t.Lan == LanMode.Args)
+            args += " " + t.LanArgs.Replace("{host}", Host(lan)).Replace("{lan}", lan ? "true" : "false");
+        return Hidden(t, file, args.Trim());
+    }
+
+    static string Host(bool lan) => lan ? "0.0.0.0" : "127.0.0.1";
+
+    /// <summary>Runs without a window. cmd does the logging, so the tool keeps running if the launcher closes.</summary>
+    static Process Hidden(Tool t, string file, string args)
+    {
+        var log = LogFile(t);
+        Directory.CreateDirectory(Path.GetDirectoryName(log)!);
+        var run = file.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase)
+            ? $"powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"{file}\" {args}" : $"\"{file}\" {args}";
+        var info = new ProcessStartInfo("cmd.exe", $"/d /s /c \"{run} > \"{log}\" 2>&1 < nul\"")
+        {
+            UseShellExecute = false, CreateNoWindow = true,
+            WorkingDirectory = t.WorkDir != "" ? t.WorkDir : Path.GetDirectoryName(t.Path)!,
+        };
+        info.Environment["PYTHONUNBUFFERED"] = "1";
+        info.Environment["PYTHONIOENCODING"] = "utf-8";
+        return Process.Start(info)!;
+    }
+
+    /// <summary>
+    /// Copies the launch script with only its network address changed. The original stays as it is, and later
+    /// edits to it are picked up on the next start.
+    /// </summary>
+    public static string ScriptCopy(Tool t, bool lan)
+    {
+        var text = File.ReadAllText(t.Path);
+        var dir = Path.GetDirectoryName(t.Path)!;
+        bool ps = t.Path.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase);
+        var lines = text.Split('\n');
+        int changed = 0;
+        void Replace(Regex r, string with)
+        {
+            for (int i = 0; i < lines.Length; i++)
+                if (!Discovery.IsComment(lines[i]) && r.IsMatch(lines[i])) { lines[i] = r.Replace(lines[i], with); changed++; }
+        }
+        Replace(Discovery.HostArg, "${1}" + Host(lan));
+        if (changed == 0) Replace(Discovery.VllmConfig, "${1} --host " + Host(lan));
+        if (changed == 0) Replace(Discovery.ComfyMain, "${1} --listen " + Host(lan));
+        if (changed == 0) throw new InvalidOperationException($"Could not find the network address in {Path.GetFileName(t.Path)}.");
+        text = string.Join("\n", lines);
+        text = ps ? text.Replace("$PSScriptRoot", dir) : Regex.Replace(text, "%~dp0", _ => dir + "\\", I);
+
+        var folder = Path.Combine(Config.Dir, "run", t.Id);
+        Directory.CreateDirectory(folder);
+        var copy = Path.Combine(folder, Path.GetFileName(t.Path));
+        File.WriteAllText(copy, text, new UTF8Encoding(ps));
+        return copy;
+    }
+
+    // ---- Stop ----
+
+    public static async Task Stop(Tool t)
+    {
+        if (t.StopScript != "")
+        {
+            using var p = Hidden(t, t.StopScript, "");
+            await p.WaitForExitAsync();
+            if (p.ExitCode != 0) throw new InvalidOperationException("The stop script failed. The log has the details.");
+            return;
+        }
+        var procs = Native.Processes();
+        var roots = new HashSet<int>();
+        foreach (var pid in Check(t, Native.Listeners(), procs).Pids)
+        {
+            // Go up to the outermost process that is part of this tool, so wrappers and pause prompts close too.
+            // vLLM Monitor itself is left open; only its server is stopped.
+            var chain = Chain(pid, procs).ToList();
+            int top = 0;
+            if (!t.OpensManager)
+                for (int i = 1; i < chain.Count && (IsOwner(t, chain[i])); i++) top = i;
+            roots.Add(chain.Count > 0 ? chain[top].Pid : pid);
+        }
+        if (t.Process != "") roots.UnionWith(Matching(t.Process, procs));
+
+        foreach (var pid in roots)
+        {
+            try
+            {
+                using var p = Process.GetProcessById(pid);
+                if (t.Kind == Kind.App && p.CloseMainWindow())
+                {
+                    using var wait = new CancellationTokenSource(5000);
+                    try { await p.WaitForExitAsync(wait.Token); continue; } catch (OperationCanceledException) { }
+                }
+                p.Kill(entireProcessTree: true);
+            }
+            catch (ArgumentException) { }          // already gone
+            catch (InvalidOperationException) { }  // exited meanwhile
+        }
+        for (int i = 0; i < 40; i++)
+        {
+            if (!Check(t, Native.Listeners(), Native.Processes()).Online) return;
+            await Task.Delay(250);
+        }
+        throw new InvalidOperationException($"{t.Name} is still running.");
+    }
+
+    // ---- LAN setting ----
+
+    /// <summary>What the tool's own files say now. Null when only the launcher's setting decides.</summary>
+    public static bool? ReadLan(Tool t)
+    {
+        static bool? Wide(Match m) => m.Success ? m.Groups[^1].Value.Trim('"', '\'') is "0.0.0.0" or "::" : null;
+        try
+        {
+            switch (t.Lan)
+            {
+                case LanMode.Ollama: return Native.Sql(Discovery.OllamaDb, "select expose from settings") == 1;
+                case LanMode.VllmYaml:
+                    return Discovery.VllmProfiles().Any(f => Wide(Regex.Match(File.ReadAllText(f), @"(?m)^host:\s*(\S+)")) == true);
+                case LanMode.Script:
+                    var code = string.Join("\n", File.ReadAllLines(t.Path).Where(l => !Discovery.IsComment(l)));
+                    if (Wide(Discovery.HostArg.Match(code)) is { } w) return w;
+                    if (Discovery.VllmConfig.Match(code) is { Success: true } c)
+                    {
+                        var yaml = c.Groups[2].Value.Trim('"').Replace("$PSScriptRoot", Path.GetDirectoryName(t.Path));
+                        return File.Exists(yaml) && Wide(Regex.Match(File.ReadAllText(yaml), @"(?m)^host:\s*(\S+)")) == true;
+                    }
+                    return false;
+                case LanMode.Args when t.Id == "sillytavern":
+                    return Regex.IsMatch(File.ReadAllText(Path.Combine(t.WorkDir, "config.yaml")), @"(?m)^listen:\s*true");
+            }
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException) { }
+        return null;
+    }
+
+    /// <summary>Tools that keep the setting in their own files, so it also applies when they are started elsewhere.</summary>
+    public static bool StoresLan(Tool t) => t.Lan is LanMode.Ollama or LanMode.VllmYaml;
+
+    public static void WriteLan(Tool t, bool lan)
+    {
+        if (t.Lan == LanMode.Ollama)
+            Native.Sql(Discovery.OllamaDb, $"update settings set expose = {(lan ? 1 : 0)}", write: true);
+        else if (t.Lan == LanMode.VllmYaml)
+            foreach (var f in Discovery.VllmProfiles().ToList())
+                File.WriteAllText(f, Regex.Replace(File.ReadAllText(f), @"(?m)^host:[ \t]*[^\s#]+", "host: " + Host(lan)));
+    }
+
+    /// <summary>This laptop's address on the home network: the adapter that has a gateway.</summary>
+    public static string LanAddress()
+    {
+        foreach (var n in NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up
+                     && n.NetworkInterfaceType is NetworkInterfaceType.Wireless80211 or NetworkInterfaceType.Ethernet))
+        {
+            var ip = n.GetIPProperties();
+            if (!ip.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork)) continue;
+            if (ip.UnicastAddresses.FirstOrDefault(a => a.Address.AddressFamily == AddressFamily.InterNetwork) is { } a) return a.Address.ToString();
+        }
+        return "";
+    }
+}

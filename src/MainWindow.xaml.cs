@@ -1,0 +1,489 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Microsoft.Win32;
+
+namespace N1XLaunch;
+
+public partial class MainWindow : Window
+{
+    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    readonly Config _config = Config.Load();
+    List<ToolVm> _tools = new();
+    public static readonly DependencyProperty ColumnsProperty = DependencyProperty.Register(nameof(Columns), typeof(int), typeof(MainWindow), new(3));
+    public int Columns { get => (int)GetValue(ColumnsProperty); set => SetValue(ColumnsProperty, value); }
+    TaskCompletionSource<int>? _asking;
+    bool _polling;
+
+    public MainWindow(bool boot)
+    {
+        InitializeComponent();
+        using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) Boot.IsChecked = k?.GetValue("N1XLaunch") != null;
+        Scan();
+        Tick();
+        if (boot)
+        {
+            // Other startup programs would cover the launcher, so stay in front until it is used.
+            Topmost = true;
+            void Release(object? s, EventArgs e) => Topmost = false;
+            PreviewMouseDown += Release; PreviewKeyDown += Release;
+            Every(30, () => Topmost = false, once: true);
+        }
+        Every(1, Tick);
+        Every(2, async () => await Poll());
+        Every(3, async () => await Gauges());
+        Every(300, async () => await Addresses());
+        NetworkChange.NetworkAddressChanged += (_, _) => Dispatcher.BeginInvoke(async () =>
+        {
+            await Task.Delay(2000); // let the new connection settle
+            await Addresses();
+        });
+        Loaded += async (_, _) => await Addresses();
+        Loaded += async (_, _) => { Activate(); await Poll(); await Gauges(); };
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) { if (_asking != null) Answer(-1); else WindowState = WindowState.Minimized; e.Handled = true; }
+            else if (e.Key == Key.F5 && _asking == null) { Scan(); e.Handled = true; }
+        };
+    }
+
+    static void Every(double seconds, Action run, bool once = false)
+    {
+        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds) };
+        t.Tick += (_, _) => { if (once) t.Stop(); run(); };
+        t.Start();
+    }
+
+    public void BringUp() { WindowState = WindowState.Maximized; Activate(); }
+
+    // ---- Tools ----
+
+    void Scan()
+    {
+        var old = _tools.ToDictionary(t => t.Tool.Id);
+        _tools = Discovery.Scan(_config).Select(t =>
+        {
+            // Keep the card of a tool that is starting or stopping.
+            if (old.TryGetValue(t.Id, out var v) && v.State is State.Starting or State.Stopping) return v!;
+            var vm = new ToolVm(t, _config);
+            vm.Ready += OnReady;
+            return vm;
+        }).ToList();
+        ShowCards();
+        _ = Poll();
+    }
+
+    void ShowCards()
+    {
+        var shown = _tools.Where(t => !t.Hidden).ToLookup(t => t.Pinned);
+        PinnedCards.ItemsSource = shown[true].ToList();
+        Cards.ItemsSource = shown[false].ToList();
+        PinnedArea.Visibility = shown[true].Any() ? Visibility.Visible : Visibility.Collapsed;
+        RestTitle.Visibility = shown[false].Any() ? Visibility.Visible : Visibility.Collapsed;
+        int hidden = _tools.Count(t => t.Hidden);
+        HiddenButton.Content = $"Hidden ({hidden})";
+        HiddenButton.Visibility = hidden > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    async Task Poll()
+    {
+        if (_polling) return;
+        _polling = true;
+        try
+        {
+            var tools = _tools;
+            var found = await Task.Run(() =>
+            {
+                var l = Native.Listeners(); var p = Native.Processes();
+                return tools.Select(t => Runner.Check(t.Tool, l, p)).ToList();
+            });
+            for (int i = 0; i < tools.Count; i++) tools[i].Apply(found[i]);
+            int online = _tools.Count(t => t.Running), shared = _tools.Count(t => t.Running && t.OnNetwork);
+            Summary.Text = $"{online} online, {shared} shared on LAN";
+        }
+        finally { _polling = false; }
+    }
+
+    static ToolVm Vm(object sender) => (ToolVm)((FrameworkElement)sender).DataContext;
+
+    async void MainClick(object sender, RoutedEventArgs e)
+    {
+        var vm = Vm(sender);
+        if (vm.State == State.Online && vm.HasPage && !vm.Tool.OpensManager) { Browse(vm.Tool.OpenUrl); return; }
+        if (vm.State == State.Online && vm.Tool.ApiOnly) { Clipboard.SetText(vm.ApiUrl); Tell("API address copied", vm.ApiUrl); return; }
+        vm.OpenWhenReady = vm.HasPage && !vm.Tool.OpensManager;
+        await StartTool(vm);
+    }
+
+    async Task StartTool(ToolVm vm)
+    {
+        var t = vm.Tool;
+        if (t.Kind == Kind.Server && t.Port > 0 && !t.OpensManager)
+        {
+            await Poll();
+            if (vm.State == State.Online) return;
+            if (vm.PortTakenBy != "")
+            {
+                var holder = _tools.FirstOrDefault(o => o != vm && o.Running && o.Tool.Kind == Kind.Server && o.Tool.Port == t.Port);
+                if (holder == null)
+                {
+                    Tell($"Port {t.Port} is in use", $"{vm.PortTakenBy} is using the port {t.Name} needs. Close that program, or change the port in {t.Name}.");
+                    return;
+                }
+                if (await Ask($"{holder.Name} is using port {t.Port}", $"{t.Name} needs the same port, so only one of them can run.", $"Stop {holder.Name} and continue", "Cancel") != 0) return;
+                if (!await StopTool(holder)) return;
+            }
+        }
+        try
+        {
+            var p = Runner.Start(t, vm.LanWanted);
+            if (vm.HasStatus && !(t.OpensManager || vm.Running)) vm.Begin(p); else p?.Dispose();
+        }
+        catch (Exception x) when (x is IOException or InvalidOperationException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+        {
+            vm.Set(State.Failed);
+            Tell($"{t.Name} did not start", x.Message);
+        }
+    }
+
+    void OnReady(ToolVm vm)
+    {
+        if (vm.OpenWhenReady) Browse(vm.Tool.OpenUrl);
+        vm.OpenWhenReady = false;
+    }
+
+    async void StopClick(object sender, RoutedEventArgs e) => await StopTool(Vm(sender));
+
+    async Task<bool> StopTool(ToolVm vm)
+    {
+        vm.OpenWhenReady = false;
+        bool starting = vm.State == State.Starting;
+        vm.Set(State.Stopping);
+        try
+        {
+            if (starting) await Task.Run(vm.KillStart);
+            await Task.Run(() => Runner.Stop(vm.Tool));
+            vm.Set(State.Offline);
+            return true;
+        }
+        catch (Exception x) when (x is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
+        {
+            vm.Set(State.Offline);
+            Tell($"Could not stop {vm.Name}", x.Message);
+            return false;
+        }
+        finally { await Poll(); }
+    }
+
+    // Checked and Unchecked, not Click, so that screen readers can use the switch too.
+    async void LanToggled(object sender, RoutedEventArgs e)
+    {
+        var box = (CheckBox)sender;
+        if (box.DataContext is not ToolVm vm) return;
+        bool lan = box.IsChecked == true;
+        if (lan == vm.LanWanted || _asking != null) return; // the card was updated, not switched by the user
+        try
+        {
+            if (vm.Running && lan != vm.OnNetwork)
+            {
+                var what = lan ? "share it on your LAN" : "stop sharing it";
+                var note = vm.Tool.OpensManager ? " Start the model again in vLLM Monitor afterwards." : "";
+                int a = await Ask($"Restart {vm.Name} to {what}?", "Anything it is working on now will be interrupted." + note,
+                    vm.Tool.OpensManager ? "Stop it now" : "Restart now",
+                    vm.Tool.Lan == LanMode.Ollama ? "" : "At next start", "Cancel"); // Ollama only accepts the change while stopped
+                if (a is < 0 or 2) return;
+                if (a == 0)
+                {
+                    if (!await StopTool(vm)) return;
+                    vm.SetLan(lan);
+                    _config.Save();
+                    await StartTool(vm);
+                    return;
+                }
+            }
+            vm.SetLan(lan);
+            _config.Save();
+        }
+        catch (Exception x) when (x is IOException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            Tell("The network setting was not changed", x.Message);
+        }
+        finally
+        {
+            // After a cancel or an error, put the switch back to the real setting.
+            box.SetCurrentValue(ToggleButton.IsCheckedProperty, vm.LanWanted);
+        }
+    }
+
+    void MoreClick(object sender, RoutedEventArgs e)
+    {
+        var vm = Vm(sender);
+        var menu = new ContextMenu { PlacementTarget = (UIElement)sender };
+        void Item(string text, Action run, bool enabled = true)
+        {
+            var i = new MenuItem { Header = text, IsEnabled = enabled };
+            i.Click += (_, _) => run();
+            menu.Items.Add(i);
+        }
+        if (vm.Running && vm.OnNetwork && Runner.LanAddress() is { Length: > 0 } ip)
+        {
+            var url = $"http://{ip}:{vm.Tool.Port}";
+            Item("Copy LAN address  " + url, () => Clipboard.SetText(url));
+        }
+        if (vm.HasPage) Item("Open in browser", () => Browse(vm.Tool.OpenUrl), vm.Running);
+        if (vm.Tool.Kind == Kind.Server) Item("View log", () => Shell(Runner.LogFile(vm.Tool)), File.Exists(Runner.LogFile(vm.Tool)));
+        if (Directory.Exists(vm.Tool.WorkDir)) Item("Open folder", () => Shell(vm.Tool.WorkDir));
+        menu.Items.Add(new Separator());
+        Item(vm.Pinned ? "Unpin" : "Pin to top", () => { vm.Prefs.Pinned = !vm.Pinned; _config.Save(); ShowCards(); });
+        Item("Edit", () => _ = Edit(vm));
+        if (vm.Tool.Custom) Item("Remove from launcher", () => { _config.Custom.RemoveAll(t => t.Id == vm.Tool.Id); _config.Tools.Remove(vm.Tool.Id); _config.Save(); Scan(); });
+        else Item("Hide", () => { vm.Prefs.Hidden = true; _config.Save(); ShowCards(); });
+        menu.IsOpen = true;
+    }
+
+    async void InfoClick(object sender, RoutedEventArgs e) => await ShowInfo(Vm(sender));
+
+    async Task ShowInfo(ToolVm vm)
+    {
+        var (folder, rows) = await Task.Run(() =>
+            Info.For(vm.Tool, Runner.Check(vm.Tool, Native.Listeners(), Native.Processes()), vm.LanWanted));
+        if (_asking != null) return;
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new() { Width = new(118) });
+        grid.ColumnDefinitions.Add(new());
+        foreach (var (label, value) in rows)
+        {
+            var name = new TextBlock { Text = label, Foreground = (Brush)FindResource("Dim"), Margin = new(0, 5, 0, 5) };
+            // Read-only boxes so that any value can be selected and copied.
+            var text = new TextBox { Text = value, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, BorderThickness = new(0), Background = Brushes.Transparent, Padding = new(0), Margin = new(0, 5, 0, 5) };
+            System.Windows.Automation.AutomationProperties.SetName(text, label);
+            Grid.SetColumn(text, 1);
+            Grid.SetRow(name, grid.RowDefinitions.Count); Grid.SetRow(text, grid.RowDefinitions.Count);
+            grid.RowDefinitions.Add(new() { Height = GridLength.Auto });
+            grid.Children.Add(name); grid.Children.Add(text);
+        }
+        Fields.Children.Add(grid);
+        AskBox.Width = 620;
+        int a = await Ask(vm.Name, vm.Description, "Close", folder != "" ? "Open folder" : "");
+        Fields.Children.Clear();
+        AskBox.Width = 460;
+        if (a == 1) Shell(folder);
+    }
+
+    void HiddenClick(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = HiddenButton };
+        foreach (var vm in _tools.Where(t => t.Hidden))
+        {
+            var i = new MenuItem { Header = "Show " + vm.Name };
+            i.Click += (_, _) => { vm.Prefs.Hidden = false; _config.Save(); ShowCards(); };
+            menu.Items.Add(i);
+        }
+        menu.IsOpen = true;
+    }
+
+    // ---- Add and edit ----
+
+    async Task Edit(ToolVm vm)
+    {
+        var t = vm.Tool;
+        var name = Field("Name", t.Name);
+        var port = t.Kind == Kind.Server ? Field("Port the launcher checks and opens", t.Port > 0 ? t.Port.ToString() : "") : null;
+        // A batch file that never uses %* would silently ignore extra options.
+        bool takesArgs = t.Kind == Kind.Server && !t.OpensManager && !t.Path.StartsWith("shell:") &&
+            (!Regex.IsMatch(t.Path, @"\.(bat|cmd)$", RegexOptions.IgnoreCase) || File.ReadAllText(t.Path).Contains("%*"));
+        var args = takesArgs ? Field("Extra start options", t.Args) : null;
+        while (true)
+        {
+            int a = await Ask("Edit " + t.Name, "", "Save", t.Custom ? "Cancel" : "Use detected values", t.Custom ? "" : "Cancel");
+            if (a == 1 && !t.Custom) { var o = vm.Prefs; o.Name = null; o.Args = null; o.Port = null; }
+            else if (a == 0)
+            {
+                if (!ReadPort(port, out int p)) continue;
+                if (t.Custom)
+                {
+                    var c = _config.Custom.First(x => x.Id == t.Id);
+                    c.Name = name.Text.Trim() is { Length: > 0 } n ? n : c.Name; c.Port = p; c.Args = args?.Text.Trim() ?? "";
+                }
+                else
+                {
+                    // Store only what differs, so later changes to the tool are still detected.
+                    var o = vm.Prefs;
+                    if (name.Text.Trim() is { Length: > 0 } n && n != t.Name) o.Name = n;
+                    if (port != null && p != t.Port) o.Port = p;
+                    if (args != null && args.Text.Trim() != t.Args) o.Args = args.Text.Trim();
+                }
+            }
+            break;
+        }
+        Fields.Children.Clear();
+        _config.Save();
+        Scan();
+    }
+
+    async void AddClick(object sender, RoutedEventArgs e)
+    {
+        var pick = new OpenFileDialog { Title = "Choose the program or script that starts the tool", Filter = "Programs and scripts|*.exe;*.bat;*.cmd;*.ps1;*.lnk|All files|*.*" };
+        if (pick.ShowDialog(this) != true) return;
+        var file = pick.FileName;
+        var name = Field("Name", Path.GetFileNameWithoutExtension(file));
+        var port = Field("Port, if it opens in the browser (leave empty for a normal app)", "");
+        var args = Field("Start options (optional)", "");
+        var lan = Field("Option that sets its network address (optional), for example --host {host}", "");
+        while (true)
+        {
+            if (await Ask("Add a tool", file, "Add", "Cancel") != 0) break;
+            if (!ReadPort(port, out int p)) continue;
+            var dir = Path.GetDirectoryName(file)!;
+            bool server = p > 0;
+            _config.Custom.Add(new()
+            {
+                Id = "custom-" + Guid.NewGuid().ToString("N")[..8], Custom = true, Name = name.Text.Trim() is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(file),
+                Description = "Added by you", Kind = server ? Kind.Server : Kind.App, Path = file, Args = args.Text.Trim(), WorkDir = dir, Port = p,
+                Owner = server ? Regex.Escape(dir) : "", Process = server ? "" : Regex.Escape(file), Icon = file,
+                Lan = server && lan.Text.Contains("{host}") ? LanMode.Args : LanMode.None, LanArgs = lan.Text.Trim(), LanNote = server ? "No network option set" : "Managed inside the app",
+            });
+            _config.Save();
+            break;
+        }
+        Fields.Children.Clear();
+        Scan();
+    }
+
+    TextBox Field(string label, string value)
+    {
+        var box = new TextBox { Text = value };
+        System.Windows.Automation.AutomationProperties.SetName(box, label);
+        Fields.Children.Add(new TextBlock { Text = label, Foreground = (Brush)FindResource("Dim"), Margin = new(0, 10, 0, 4), TextWrapping = TextWrapping.Wrap });
+        Fields.Children.Add(box);
+        return box;
+    }
+
+    static bool ReadPort(TextBox? box, out int port)
+    {
+        port = 0;
+        if (box == null || box.Text.Trim() == "") return true;
+        if (int.TryParse(box.Text, out port) && port is > 0 and < 65536) return true;
+        box.BorderBrush = (Brush)App.Current.Resources["Bad"];
+        box.ToolTip = "Enter a number from 1 to 65535";
+        return false;
+    }
+
+    // ---- Questions ----
+
+    public void Tell(string title, string text) { if (_asking == null) _ = Ask(title, text, "OK"); }
+
+    /// <summary>Shows a question and returns the index of the button used, or -1 for Esc.</summary>
+    Task<int> Ask(string title, string text, params string[] buttons)
+    {
+        if (_asking != null) return Task.FromResult(-1);
+        AskTitle.Text = title; AskText.Text = text;
+        AskText.Visibility = text == "" ? Visibility.Collapsed : Visibility.Visible;
+        AskButtons.Children.Clear();
+        for (int i = 0; i < buttons.Length; i++)
+        {
+            if (buttons[i] == "") continue;
+            int n = i;
+            var b = new Button { Content = buttons[i], Margin = new(8, 0, 0, 0), IsDefault = i == 0 };
+            if (i == 0) b.Style = (Style)FindResource("Primary");
+            b.Click += (_, _) => Answer(n);
+            AskButtons.Children.Add(b);
+        }
+        Overlay.Visibility = Visibility.Visible;
+        UIElement first = Fields.Children.OfType<TextBox>().FirstOrDefault() ?? (UIElement)AskButtons.Children[0];
+        Dispatcher.BeginInvoke(() => first.Focus(), DispatcherPriority.Input);
+        return (_asking = new()).Task;
+    }
+
+    void Answer(int n) { var a = _asking; _asking = null; Overlay.Visibility = Visibility.Collapsed; a?.SetResult(n); }
+
+    // ---- Header and footer ----
+
+    void Tick()
+    {
+        Clock.Text = DateTime.Now.ToString("HH:mm");
+        Date.Text = DateTime.Now.ToString("dddd d MMMM", CultureInfo.CurrentCulture);
+    }
+
+    async Task Gauges()
+    {
+        if (WindowState == WindowState.Minimized) return;
+        var (free, total) = Native.Commit();
+        RamText.Text = $"{free:0.0} GB free";
+        RamBar.Width = 190 * (1 - free / total);
+        RamBar.Background = (Brush)FindResource(free < 8 ? "Wait" : "Text");
+        var line = await Task.Run(() =>
+        {
+            try
+            {
+                using var p = Process.Start(new ProcessStartInfo("nvidia-smi", "--id=0 --query-gpu=memory.used,memory.total --format=csv,noheader,nounits") { RedirectStandardOutput = true, CreateNoWindow = true, UseShellExecute = false })!;
+                return p.StandardOutput.ReadLine() ?? "";
+            }
+            catch (System.ComponentModel.Win32Exception) { return ""; }
+        });
+        var v = line.Split(',');
+        if (v.Length == 2 && double.TryParse(v[0], CultureInfo.InvariantCulture, out var used) && double.TryParse(v[1], CultureInfo.InvariantCulture, out var all) && all > 0)
+        {
+            GpuText.Text = $"{used / 1024:0.0} of {all / 1024:0} GB";
+            GpuBar.Width = 190 * used / all;
+        }
+        else GpuText.Text = "Not available";
+    }
+
+    async Task Addresses() =>
+        InternalIp.Content = await Task.Run(Runner.LanAddress) is { Length: > 0 } ip ? ip : "Not connected";
+
+    async void IpClick(object s, RoutedEventArgs e)
+    {
+        var b = (Button)s;
+        if (b.Content is not string ip || !IPAddress.TryParse(ip, out _)) return;
+        Clipboard.SetText(ip);
+        b.Content = "Copied";
+        await Task.Delay(900);
+        if (b.Content is "Copied") b.Content = ip;
+    }
+
+    void ScanClick(object s, RoutedEventArgs e) => Scan();
+    void DesktopClick(object s, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+    void CloseClick(object s, RoutedEventArgs e) => Close();
+    void BootToggled(object s, RoutedEventArgs e)
+    {
+        if (!IsLoaded) return; // set from the registry at start
+        using var k = Registry.CurrentUser.CreateSubKey(RunKey);
+        if (Boot.IsChecked == true) k.SetValue("N1XLaunch", $"\"{Environment.ProcessPath}\" --boot");
+        else k.DeleteValue("N1XLaunch", false);
+    }
+
+    void CardsResized(object s, SizeChangedEventArgs e) => Columns = Math.Max(1, (int)(e.NewSize.Width / 285));
+
+    static void Browse(string url) => Shell(url);
+    static void Shell(string what) => Process.Start(new ProcessStartInfo(what) { UseShellExecute = true })?.Dispose();
+
+    /// <summary>Saves a picture of the window without taking over the screen. For checking the layout.</summary>
+    public async Task Shoot(string file, bool edit, string? info)
+    {
+        WindowState = WindowState.Normal; ShowInTaskbar = false; ShowActivated = false;
+        Left = -5000; Top = 0; Width = 960; Height = 600;
+        Show();
+        await Poll(); await Gauges();
+        if (edit) _ = Edit(_tools[0]);
+        if (info != null) _ = ShowInfo(_tools.First(t => t.Tool.Id == info));
+        await Task.Delay(2500);
+        var bmp = new RenderTargetBitmap(1920, 1200, 192, 192, PixelFormats.Pbgra32);
+        bmp.Render(Root);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(bmp));
+        using var s = File.Create(file);
+        png.Save(s);
+    }
+}

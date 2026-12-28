@@ -1,0 +1,50 @@
+# N1XLaunch
+
+A full-screen launcher for the AI tools on an RTX Spark (N1X) Windows laptop. It opens when you sign in
+and finds your tools by itself.
+
+Each card shows whether the tool is online, switches LAN sharing on or off, and starts, opens or stops it.
+
+## Install
+
+Needs the .NET 10 SDK.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+Run it again to update. Add `-Uninstall` to remove it.
+
+## What it finds
+
+- ComfyUI (portable), Ollama, SillyTavern, vLLM for RTX Spark, Unsloth Studio and Paperclip
+- Launch scripts for AI tools (`start*`, `launch*`, `run*`, `webui*`) in Documents, its subfolders and
+  `Documents\GitHub`, in your profile and in folders directly on `C:`
+- Known AI desktop apps in the Start menu, and coding agents on the command line
+
+It scans at every start; **Scan again** or F5 does it on demand. Use **Add a tool** for anything it misses, and
+the **...** menu on a card to rename, pin, hide or edit it. Pinned tools get their own row at the top.
+
+The info button on a card shows where the tool is installed, its version, addresses and running process.
+
+The header shows this laptop's internal IP. Click it to copy it.
+
+## LAN sharing
+
+| Tool | What the switch changes |
+|---|---|
+| ComfyUI, launch scripts | Runs a copy of the script with only the network address replaced. The original is not edited. |
+| SillyTavern, Unsloth and similar | Adds the tool's own network option when starting it |
+| Ollama | Ollama's own "expose to the network" setting |
+| vLLM | The `host:` line in the vLLM Monitor profiles |
+
+A running tool has to restart for the change to apply. The status comes from the open network ports, so
+a tool started outside the launcher is shown correctly too.
+
+Sharing makes a tool reachable by everyone on the network. Many of these tools have no password.
+
+## Files
+
+Settings, logs and script copies are in `%LOCALAPPDATA%\N1XLaunch`.
+
+For testing: `N1XLaunch.exe --scan`, `--info`, `--start ID`, `--stop ID`, `--lan ID on|off`, with the output sent to a file.
