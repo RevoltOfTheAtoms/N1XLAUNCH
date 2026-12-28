@@ -7,7 +7,7 @@ Each card shows whether the tool is online, switches LAN sharing on or off, and 
 
 ## Install
 
-Needs the .NET 10 SDK.
+Needs Windows on ARM64 and the .NET 10 SDK. The install scripts do not build for x64 PCs.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File install.ps1
@@ -64,3 +64,7 @@ Sharing makes a tool reachable by everyone on the network. Many of these tools h
 Settings, logs and script copies are in `%LOCALAPPDATA%\N1XLaunch`.
 
 For testing: `N1XLaunch.exe --scan`, `--info`, `--start ID`, `--stop ID`, `--lan ID on|off`, `--signin on|off`, with the output sent to a file.
+
+## License
+
+[MIT](LICENSE). This is an independent project, not affiliated with or endorsed by NVIDIA.
