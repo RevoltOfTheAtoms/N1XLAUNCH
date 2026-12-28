@@ -15,6 +15,8 @@ powershell -ExecutionPolicy Bypass -File install.ps1
 
 Run it again to update. Add `-Uninstall` to remove it.
 
+**Open when I sign in** uses a scheduled task, because Windows starts normal startup programs one after another.
+
 ## Copilot key
 
 Windows only offers signed, packaged apps for the Copilot key. This installs a small helper that qualifies:
@@ -61,4 +63,4 @@ Sharing makes a tool reachable by everyone on the network. Many of these tools h
 
 Settings, logs and script copies are in `%LOCALAPPDATA%\N1XLaunch`.
 
-For testing: `N1XLaunch.exe --scan`, `--info`, `--start ID`, `--stop ID`, `--lan ID on|off`, with the output sent to a file.
+For testing: `N1XLaunch.exe --scan`, `--info`, `--start ID`, `--stop ID`, `--lan ID on|off`, `--signin on|off`, with the output sent to a file.

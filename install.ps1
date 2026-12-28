@@ -10,6 +10,7 @@ $new = -not (Test-Path $exe)
 
 Get-Process N1XLaunch -ErrorAction SilentlyContinue | Where-Object Path -eq $exe | Stop-Process
 if ($Uninstall) {
+    Unregister-ScheduledTask N1XLaunch -Confirm:$false -ErrorAction SilentlyContinue
     Remove-ItemProperty $run N1XLaunch -ErrorAction SilentlyContinue
     Remove-Item $link, $target -Recurse -ErrorAction SilentlyContinue
     'N1XLaunch was removed.'
@@ -21,5 +22,9 @@ if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
 $s = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
 $s.TargetPath = $exe; $s.WorkingDirectory = $target; $s.Save()
 # On an update, keep the choice made with the switch in the launcher.
-if ($new) { Set-ItemProperty $run N1XLaunch "`"$exe`" --boot" }
+# Versions before the scheduled task used the Run key, which made the launcher wait for other programs.
+if ($new -or (Get-ItemProperty $run).N1XLaunch) {
+    $p = Start-Process $exe '--signin', 'on' -Wait -PassThru
+    if ($p.ExitCode -ne 0) { throw 'Opening at sign-in could not be set up.' }
+}
 "Installed: $exe"

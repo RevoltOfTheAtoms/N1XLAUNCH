@@ -17,7 +17,6 @@ namespace N1XLaunch;
 
 public partial class MainWindow : Window
 {
-    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     readonly Config _config = Config.Load();
     List<ToolVm> _tools = new();
     public static readonly DependencyProperty ColumnsProperty = DependencyProperty.Register(nameof(Columns), typeof(int), typeof(MainWindow), new(3));
@@ -28,7 +27,7 @@ public partial class MainWindow : Window
     public MainWindow(bool boot)
     {
         InitializeComponent();
-        using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) Boot.IsChecked = k?.GetValue("N1XLaunch") != null;
+        Boot.IsChecked = SignIn.Enabled;
         Scan();
         Tick();
         if (boot)
@@ -470,10 +469,8 @@ public partial class MainWindow : Window
     void CloseClick(object s, RoutedEventArgs e) => Close();
     void BootToggled(object s, RoutedEventArgs e)
     {
-        if (!IsLoaded) return; // set from the registry at start
-        using var k = Registry.CurrentUser.CreateSubKey(RunKey);
-        if (Boot.IsChecked == true) k.SetValue("N1XLaunch", $"\"{Environment.ProcessPath}\" --boot");
-        else k.DeleteValue("N1XLaunch", false);
+        if (!IsLoaded) return; // set by the constructor
+        SignIn.Set(Boot.IsChecked == true);
     }
 
     void CardsResized(object s, SizeChangedEventArgs e) => Columns = Math.Max(1, (int)(e.NewSize.Width / 285));

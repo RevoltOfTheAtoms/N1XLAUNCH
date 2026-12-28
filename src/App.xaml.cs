@@ -12,7 +12,7 @@ public partial class App : Application
     {
         base.OnStartup(e);
         var a = e.Args;
-        if (a.Length > 0 && a[0] is "--scan" or "--info" or "--start" or "--stop" or "--lan")
+        if (a.Length > 0 && a[0] is "--scan" or "--info" or "--start" or "--stop" or "--lan" or "--signin")
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
             int code = 0;
@@ -38,6 +38,7 @@ public partial class App : Application
             (MainWindow as MainWindow)?.Tell("Something went wrong", x.Exception.Message);
             x.Handled = true;
         };
+        if (a.Contains("--boot")) await SignIn.Desktop();
         var w = new MainWindow(a.Contains("--boot"));
         MainWindow = w;
         if (shot >= 0)
@@ -58,9 +59,10 @@ public partial class App : Application
         }) { IsBackground = true }.Start();
     }
 
-    /// <summary>--scan | --info | --start ID | --stop ID | --lan ID on|off. Pipe the output to see it.</summary>
+    /// <summary>--scan | --info | --start ID | --stop ID | --lan ID on|off | --signin on|off. Pipe the output to see it.</summary>
     static async Task Cli(string[] a)
     {
+        if (a[0] == "--signin") { SignIn.Set(a[1] == "on"); Console.WriteLine("ok"); return; }
         var config = Config.Load();
         var vms = Discovery.Scan(config).Select(t => new ToolVm(t, config)).ToList();
         if (a[0] == "--info")
