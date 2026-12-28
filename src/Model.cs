@@ -4,6 +4,9 @@ using System.Text.Json.Serialization;
 
 namespace N1XLaunch;
 
+/// <summary>Each has a file with the same name in the Themes folder.</summary>
+public enum Theme { N1X, KickRoCSS }
+
 public enum Kind { Server, App, Terminal }
 
 /// <summary>How a tool is told which network address to listen on.</summary>
@@ -65,6 +68,7 @@ public class Config
     public List<Tool> Custom { get; set; } = new();
     /// <summary>Extra folders to search for launch scripts.</summary>
     public List<string> Folders { get; set; } = new();
+    public Theme Theme { get; set; }
 
     public static readonly string Dir = System.IO.Path.Combine(
         Environment.GetEnvironmentVariable("N1XLAUNCH_DATA")

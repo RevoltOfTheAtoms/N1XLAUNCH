@@ -45,6 +45,9 @@ The info button on a card shows where the tool is installed, its version, addres
 
 The header shows this laptop's internal IP. Click it to copy it.
 
+**Theme** at the bottom switches between the original look and one based on
+[KickRoCSS](https://github.com/retr0gr4d3/kickrocss). The themes are in `src\Themes`.
+
 ## LAN sharing
 
 | Tool | What the switch changes |

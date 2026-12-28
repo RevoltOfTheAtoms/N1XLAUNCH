@@ -27,6 +27,7 @@ public partial class MainWindow : Window
     public MainWindow(bool boot)
     {
         InitializeComponent();
+        SetTheme(_config.Theme);
         Boot.IsChecked = SignIn.Enabled;
         Scan();
         Tick();
@@ -432,7 +433,7 @@ public partial class MainWindow : Window
         var (free, total) = Native.Commit();
         RamText.Text = $"{free:0.0} GB free";
         RamBar.Width = 190 * (1 - free / total);
-        RamBar.Background = (Brush)FindResource(free < 8 ? "Wait" : "Text");
+        RamBar.SetResourceReference(Border.BackgroundProperty, free < 8 ? "Wait" : "Gauge");
         var line = await Task.Run(() =>
         {
             try
@@ -471,6 +472,22 @@ public partial class MainWindow : Window
     {
         if (!IsLoaded) return; // set by the constructor
         SignIn.Set(Boot.IsChecked == true);
+    }
+
+    // ---- Theme ----
+
+    void SetTheme(Theme theme)
+    {
+        App.Current.Resources.MergedDictionaries[0] = new() { Source = new($"Themes/{theme}.xaml", UriKind.Relative) };
+        ThemeButton.Content = "Theme: " + theme;
+        foreach (var t in _tools) t.Refresh(); // the status colours are looked up by the cards
+    }
+
+    void ThemeClick(object s, RoutedEventArgs e)
+    {
+        _config.Theme = _config.Theme == Theme.N1X ? Theme.KickRoCSS : Theme.N1X;
+        SetTheme(_config.Theme);
+        _config.Save();
     }
 
     void CardsResized(object s, SizeChangedEventArgs e) => Columns = Math.Max(1, (int)(e.NewSize.Width / 285));

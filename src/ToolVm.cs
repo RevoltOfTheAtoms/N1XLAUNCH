@@ -79,6 +79,7 @@ public class ToolVm : INotifyPropertyChanged
         if (finished) Ready?.Invoke(this);
     }
 
+    public void Refresh() => Changed();
     void Changed() => PropertyChanged?.Invoke(this, new(null));
 
     // ---- What the card shows ----
