@@ -39,7 +39,7 @@
   <Thickness x:Key="HeaderEdge">0</Thickness>
   <Thickness x:Key="FooterEdge">0</Thickness>
   <Thickness x:Key="HeaderPadding">28,20,28,16</Thickness>
-  <Thickness x:Key="BodyMargin">28,0,20,0</Thickness>
+  <Thickness x:Key="BodyMargin">28,0,8,0</Thickness>
   <Thickness x:Key="FooterPadding">16,8,20,14</Thickness>
 
   <FontFamily x:Key="Head">Bahnschrift</FontFamily>

@@ -1,0 +1,35 @@
+# Push a tag such as v0.2.0 to build both processors and draft a release. Publishing the draft is done by hand.
+name: Release
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Test
+        run: dotnet run --project tests
+      - name: Build and draft the release
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $version = $env:TAG.Substring(1)
+          foreach ($arch in 'x64', 'arm64') {
+            dotnet publish src -c Release -r "win-$arch" --self-contained false -p:Version=$version -o "out/$arch"
+            Compress-Archive "out/$arch/*" "N1XLaunch-$version-$arch.zip"
+          }
+          gh release create $env:TAG (Get-Item N1XLaunch-*.zip) --draft --verify-tag --generate-notes --title "N1XLaunch $version" --notes "Needs the .NET 10 Desktop Runtime. Pick x64 for AMD and Intel PCs, arm64 for ARM."
