@@ -1,4 +1,4 @@
-# Builds N1XLaunch, installs it for this user, adds it to the Start menu and opens it at sign-in.
+# Builds N1XLaunch for this PC's processor (x64 or ARM64), installs it for this user, adds it to the Start menu and opens it at sign-in.
 # Run it again to update. -Uninstall removes it; your launcher settings are kept.
 param([switch]$Uninstall)
 $ErrorActionPreference = 'Stop'
@@ -17,7 +17,7 @@ if ($Uninstall) {
     return
 }
 Start-Sleep -Milliseconds 500
-dotnet publish "$PSScriptRoot\src\N1XLaunch.csproj" -c Release -r win-arm64 --self-contained false -o $target -v q --nologo
+dotnet publish "$PSScriptRoot\src\N1XLaunch.csproj" -c Release -o $target -v q --nologo
 if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
 $s = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
 $s.TargetPath = $exe; $s.WorkingDirectory = $target; $s.Save()
