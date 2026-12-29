@@ -60,7 +60,8 @@ public static class Info
     {
         var code = string.Join("\n", File.ReadAllLines(script).Where(l => !Discovery.IsComment(l)));
         return Regex.Matches(code, @"['""]((?:[A-Z]:|\$env:\w+)\\[^'""\r\n]+)['""]", I)
-            .Select(m => Regex.Replace(m.Groups[1].Value, @"^\$env:(\w+)", v => Environment.GetEnvironmentVariable(v.Groups[1].Value) ?? v.Value, I)).Distinct();
+            .Select(m => Regex.Replace(m.Groups[1].Value, @"^\$env:(\w+)", v => Environment.GetEnvironmentVariable(v.Groups[1].Value) ?? v.Value, I))
+            .Where(p => Discovery.StaysLocal("", p)).Distinct();
     }
 
     static string Linux(string script) =>
@@ -80,18 +81,18 @@ public static class Info
 
     static string Version(Tool t, string folder, string exe)
     {
-        static string Find(string file, string pattern) =>
-            File.Exists(file) && Regex.Match(File.ReadAllText(file), pattern) is { Success: true } m ? m.Groups[1].Value : "";
+        string Find(string file, string pattern) =>
+            Discovery.LocalFile(folder, file) && Regex.Match(File.ReadAllText(Path.Combine(folder, file)), pattern) is { Success: true } m ? m.Groups[1].Value : "";
         try
         {
             if (t.Id == "vllm") return Path.GetFileName(folder);
-            if (t.Id == "comfyui") return Find(Path.Combine(folder, @"ComfyUI\comfyui_version.py"), @"__version__\s*=\s*""([^""]+)""");
+            if (t.Id == "comfyui") return Find(@"ComfyUI\comfyui_version.py", @"__version__\s*=\s*""([^""]+)""");
             if (t.Id == "unsloth" && Directory.Exists(Path.Combine(folder, @"unsloth_studio\Lib\site-packages")))
                 return Directory.EnumerateDirectories(Path.Combine(folder, @"unsloth_studio\Lib\site-packages"), "unsloth-*.dist-info")
                     .Select(d => Path.GetFileName(d)["unsloth-".Length..^".dist-info".Length]).FirstOrDefault() ?? "";
             if (Regex.Match(folder, @"\\WindowsApps\\[^\\_]+_([\d.]+)_", I) is { Success: true } pkg) return pkg.Groups[1].Value;
             if (exe != "" && File.Exists(exe)) return FileVersionInfo.GetVersionInfo(exe).ProductVersion?.Split('+')[0] is { Length: > 0 } v ? v : Listed(folder);
-            return Find(Path.Combine(folder, "package.json"), @"""version""\s*:\s*""([^""]+)""");
+            return Find("package.json", @"""version""\s*:\s*""([^""]+)""");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ""; }
     }

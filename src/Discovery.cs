@@ -90,8 +90,8 @@ public static class Discovery
     {
         foreach (var dir in folders)
         {
-            if (!File.Exists(Path.Combine(dir, "ComfyUI", "main.py"))) continue;
-            var bat = new[] { "launch.bat", "run_nvidia_gpu.bat" }.Select(f => Path.Combine(dir, f)).FirstOrDefault(File.Exists);
+            if (!LocalFile(dir, @"ComfyUI\main.py")) continue;
+            var bat = new[] { "launch.bat", "run_nvidia_gpu.bat" }.Where(f => LocalFile(dir, f)).Select(f => Path.Combine(dir, f)).FirstOrDefault();
             if (bat == null) continue;
             claimed.Add(dir); claimed.Add(Path.Combine(dir, "ComfyUI"));
             var port = Regex.Match(File.ReadAllText(bat), @"--port[ =](\d+)");
@@ -124,8 +124,8 @@ public static class Discovery
     {
         foreach (var dir in folders)
         {
-            if (!File.Exists(Path.Combine(dir, "server.js")) || !File.Exists(Path.Combine(dir, "Start.bat")) ||
-                !File.Exists(Path.Combine(dir, "default", "config.yaml"))) continue;
+            if (!LocalFile(dir, "server.js") || !LocalFile(dir, "Start.bat") ||
+                !LocalFile(dir, @"default\config.yaml")) continue;
             claimed.Add(dir);
             return new()
             {
@@ -198,7 +198,7 @@ public static class Discovery
     static IEnumerable<Tool> Scripts(string dir)
     {
         bool shared = dir.Equals(Docs, StringComparison.OrdinalIgnoreCase); // many unrelated scripts live here
-        var files = Directory.GetFiles(dir).Where(f => ScriptName.IsMatch(Path.GetFileName(f))).Order().ToList();
+        var files = Directory.GetFiles(dir).Where(f => ScriptName.IsMatch(Path.GetFileName(f)) && LocalFile(dir, Path.GetFileName(f))).Order().ToList();
         if (files.Count == 0) yield break;
         var readme = shared ? "" : ReadStart(Path.Combine(dir, "README.md"));
         if (!shared) files = files.OrderBy(f => Path.GetFileNameWithoutExtension(f).Length).Take(1).ToList();
@@ -221,7 +221,7 @@ public static class Discovery
                 ApiOnly = VllmConfig.IsMatch(code), LanNote = "No network option found",
             };
             var stop = Path.Combine(dir, Regex.Replace(Path.GetFileName(file), "^(start|launch|run)", "Stop", I));
-            if (!stop.Equals(file, StringComparison.OrdinalIgnoreCase) && File.Exists(stop)) tool.StopScript = stop;
+            if (!stop.Equals(file, StringComparison.OrdinalIgnoreCase) && LocalFile(dir, Path.GetFileName(stop))) tool.StopScript = stop;
             var lanScript = Path.Combine(dir, Path.GetFileNameWithoutExtension(file) + "-lan" + Path.GetExtension(file));
             if (HostArg.IsMatch(code) || VllmConfig.IsMatch(code)) tool.Lan = LanMode.Script;
             else if (code.Contains("%*") && HostArg.IsMatch(ReadStart(lanScript))) { tool.Lan = LanMode.Args; tool.LanArgs = "--host {host}"; }
@@ -241,9 +241,40 @@ public static class Discovery
         return null;
     }
 
+    /// <summary>
+    /// Whether a path found in a tool's files can be opened without contacting another computer. Windows signs in to
+    /// network paths by itself, which hands that computer the user's password hash. The folder is one the search already
+    /// accepted; the path is relative to it, or a full path with a drive letter.
+    /// </summary>
+    public static bool StaysLocal(string folder, string path, int links = 0)
+    {
+        // Covers \\server, //server, \\?\UNC and \??\UNC. Short names (~) are refused because .NET follows links to expand them.
+        if (path == "" || path[0] is '\\' or '/' || path.Contains('~') || links > 20) return false;
+        try
+        {
+            var full = Path.GetFullPath(Path.Combine(folder, path));
+            folder = folder.TrimEnd('\\');
+            var at = folder != "" && full.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase) ? folder + "\\" : Path.GetPathRoot(full)!;
+            var parts = full[at.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries);
+            // From the top down, so each link is read before anything behind it is touched.
+            for (int i = 0; i < parts.Length; i++)
+            {
+                var parent = at;
+                at = Path.Combine(at, parts[i]);
+                if (new FileInfo(at).LinkTarget is { } target)
+                    return StaysLocal(parent, Path.Combine([target, .. parts[(i + 1)..]]), links + 1);
+            }
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return false; }
+    }
+
+    /// <summary>File.Exists for files that came with a tool; false when opening the file would leave this computer.</summary>
+    public static bool LocalFile(string folder, string path) => StaysLocal(folder, path) && File.Exists(Path.Combine(folder, path));
+
     static string ReadStart(string file)
     {
-        if (!File.Exists(file)) return "";
+        if (!LocalFile(Path.GetDirectoryName(file)!, Path.GetFileName(file))) return "";
         using var r = new StreamReader(file, Encoding.UTF8);
         var buf = new char[8192];
         return new string(buf, 0, r.ReadBlock(buf));
@@ -307,5 +338,5 @@ public static class Discovery
             .SelectMany(d => new[] { ".exe", ".cmd" }.Select(x => Path.Combine(d.Trim('"'), cmd + x))).FirstOrDefault(File.Exists);
 
     public static int? YamlInt(string file, string key) =>
-        File.Exists(file) && Regex.Match(File.ReadAllText(file), $@"(?m)^{key}:\s*(\d+)") is { Success: true } m ? int.Parse(m.Groups[1].Value) : null;
+        LocalFile(Path.GetDirectoryName(file)!, Path.GetFileName(file)) && Regex.Match(File.ReadAllText(file), $@"(?m)^{key}:\s*(\d+)") is { Success: true } m ? int.Parse(m.Groups[1].Value) : null;
 }
