@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
@@ -76,6 +77,8 @@ public static class Runner
         bool newPort = t.Port > 0 && t.Port != t.DefaultPort;
         var file = t.Lan == LanMode.Script || (newPort && t.Ports == PortMode.Script) ? ScriptCopy(t, lan) : t.Path;
         var args = t.FullArgs;
+        // Start options come after the script's own, so an address in them would win over the switch.
+        if (t.Lan == LanMode.Script) args = SetHost(args, File.ReadAllText(t.Path), lan, out _);
         if (newPort && t.Ports == PortMode.Args)
         {
             // Replace the option when it is there already, and add it otherwise.
@@ -89,6 +92,40 @@ public static class Runner
     }
 
     static string Host(bool lan) => lan ? "0.0.0.0" : "127.0.0.1";
+
+    /// <summary>Whether an address, or a list of them, can be reached from other computers. Names and variables count as not.</summary>
+    static bool Shared(string address) => address.Trim('"', '\'').Split(',')
+        .Any(a => IPAddress.TryParse(a.Trim(), out var ip) && !IPAddress.IsLoopback(ip));
+
+    /// <summary>
+    /// Sets every network address option in a line of a script. Shared says what the last one was, because that is the
+    /// one programs use; null when there is none. With LAN on, an address that is already shared stays as it is.
+    /// </summary>
+    static string SetHost(string line, string script, bool lan, out bool? shared)
+    {
+        bool comfy = Discovery.MainPy.IsMatch(script), vllm = Discovery.VllmConfig.IsMatch(script);
+        bool? last = null;
+        line = Discovery.AnyHostArg.Replace(line, m =>
+        {
+            bool listen = m.Groups[1].Value.Equals("--listen", StringComparison.OrdinalIgnoreCase), given = m.Groups[4].Success;
+            if (!(listen ? comfy : vllm && given)) return m.Value;
+            // ComfyUI listens on every address when --listen has none.
+            last = !given || Shared(m.Groups[4].Value);
+            if (lan && last == true) return m.Value;
+            if (!given) return $"{m.Groups[1].Value}={Host(lan)}{m.Groups[2].Value}";
+            var old = m.Groups[4].Value;
+            var quote = old[0] is '"' or '\'' ? old[..1] : m.Groups[3].Value.Contains(',') ? "'" : "";
+            return m.Groups[1].Value + m.Groups[2].Value + m.Groups[3].Value + quote + Host(lan) + quote;
+        });
+        line = Discovery.HostArg.Replace(line, m =>
+        {
+            bool was = Shared(m.Groups[2].Value);
+            last ??= was;
+            return lan && was ? m.Value : m.Groups[1].Value + Host(lan);
+        });
+        shared = last;
+        return line;
+    }
 
     /// <summary>Runs without a window. cmd does the logging, so the tool keeps running if the launcher closes.</summary>
     static Process Hidden(Tool t, string file, string args)
@@ -123,16 +160,24 @@ public static class Runner
             for (int i = 0; i < lines.Length; i++)
                 if (!Discovery.IsComment(lines[i]) && r.IsMatch(lines[i])) { lines[i] = r.Replace(lines[i], with); changed++; }
         }
-        void Set(Regex option, string value, string vllm, string comfy, string what)
+        void Add(string value, string vllm, string comfy, string what)
         {
-            changed = 0;
-            Replace(option, "${1}" + value);
             if (changed == 0) Replace(Discovery.VllmConfig, $"${{1}} {vllm} {value}");
             if (changed == 0) Replace(Discovery.ComfyMain, $"${{1}} {comfy} {value}");
             if (changed == 0) throw new InvalidOperationException($"Could not find the {what} in {Path.GetFileName(t.Path)}.");
         }
-        if (t.Lan == LanMode.Script) Set(Discovery.HostArg, Host(lan), "--host", "--listen", "network address");
-        if (t.Ports == PortMode.Script && t.Port > 0 && t.Port != t.DefaultPort) Set(Discovery.PortText, t.Port.ToString(), "--port", "--port", "port");
+        if (t.Lan == LanMode.Script)
+        {
+            for (int i = 0; i < lines.Length; i++)
+                if (!Discovery.IsComment(lines[i])) { lines[i] = SetHost(lines[i], text, lan, out var was); if (was != null) changed++; }
+            Add(Host(lan), "--host", "--listen", "network address");
+        }
+        if (t.Ports == PortMode.Script && t.Port > 0 && t.Port != t.DefaultPort)
+        {
+            changed = 0;
+            Replace(Discovery.PortText, "${1}" + t.Port);
+            Add(t.Port.ToString(), "--port", "--port", "port");
+        }
         text = string.Join("\n", lines);
         text = ps ? text.Replace("$PSScriptRoot", dir) : Regex.Replace(text, "%~dp0", _ => dir + "\\", I);
 
@@ -206,7 +251,9 @@ public static class Runner
                     return Discovery.VllmProfiles().Any(f => Wide(Regex.Match(File.ReadAllText(f), @"(?m)^host:\s*(\S+)")) == true);
                 case LanMode.Script:
                     var code = string.Join("\n", File.ReadAllLines(t.Path).Where(l => !Discovery.IsComment(l)));
-                    if (Wide(Discovery.HostArg.Match(code)) is { } w) return w;
+                    bool? shared = null;
+                    foreach (var line in code.Split('\n')) { SetHost(line, code, true, out var was); shared = was ?? shared; }
+                    if (shared != null) return shared;
                     if (Discovery.VllmConfig.Match(code) is { Success: true } c)
                     {
                         // Relative to the script's folder, which is also where the script runs.
