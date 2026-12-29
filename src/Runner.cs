@@ -214,15 +214,14 @@ public static class Runner
                     if (Wide(Discovery.HostArg.Match(code)) is { } w) return w;
                     if (Discovery.VllmConfig.Match(code) is { Success: true } c)
                     {
-                        var yaml = c.Groups[2].Value.Trim('"');
-                        // Only looking at \\server\file would send that server the user's sign-in, so a downloaded script must not cause it.
-                        if (Regex.IsMatch(yaml, @"^[\\/]{2}")) return null;
-                        yaml = yaml.Replace("$PSScriptRoot", Path.GetDirectoryName(t.Path));
-                        return File.Exists(yaml) && Wide(Regex.Match(File.ReadAllText(yaml), @"(?m)^host:\s*(\S+)")) == true;
+                        // Relative to the script's folder, which is also where the script runs.
+                        var dir = Path.GetDirectoryName(t.Path)!;
+                        var yaml = c.Groups[2].Value.Trim('"').Replace("$PSScriptRoot", ".");
+                        return Discovery.LocalFile(dir, yaml) && Wide(Regex.Match(File.ReadAllText(Path.Combine(dir, yaml)), @"(?m)^host:\s*(\S+)")) == true;
                     }
                     return false;
                 case LanMode.Args when t.Id == "sillytavern":
-                    return Regex.IsMatch(File.ReadAllText(Path.Combine(t.WorkDir, "config.yaml")), @"(?m)^listen:\s*true");
+                    return Discovery.LocalFile(t.WorkDir, "config.yaml") && Regex.IsMatch(File.ReadAllText(Path.Combine(t.WorkDir, "config.yaml")), @"(?m)^listen:\s*true");
             }
         }
         catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException) { }

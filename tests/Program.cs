@@ -58,9 +58,9 @@ await Test("Looking at a script never opens a network path it names", () =>
     // The \\?\ form also starts like a network path, and works without a second PC.
     var config = Script("model.yaml", "host: 0.0.0.0\n");
     bool? Lan(string path) => Runner.ReadLan(new() { Path = Script("vllm.bat", $"vllm serve --config \"{path}\"\r\n"), Lan = LanMode.Script });
-    Equal(true, Lan(config));
-    Equal(null, Lan(@"\\?\" + config));
-    Equal(null, Lan("//?/" + config));
+    Equal(true, Lan("model.yaml"));
+    Equal(false, Lan(@"\\?\" + config));
+    Equal(false, Lan("//?/" + config));
     return Task.CompletedTask;
 });
 
