@@ -104,7 +104,7 @@ public static class Discovery
             return new()
             {
                 Id = "comfyui", Name = "ComfyUI", Description = "Image and video generation", Path = bat, WorkDir = dir,
-                Port = port.Success ? int.Parse(port.Groups[1].Value) : 8188, Owner = "ComfyUI", Lan = LanMode.Script, Ports = PortMode.Script,
+                Port = ValidPort(port) ?? 8188, Owner = "ComfyUI", Lan = LanMode.Script, Ports = PortMode.Script,
             };
         }
         return null;
@@ -136,7 +136,7 @@ public static class Discovery
             return new()
             {
                 Id = "sillytavern", Name = "SillyTavern", Description = "Character chat", Path = Path.Combine(dir, "Start.bat"),
-                Args = "--browserLaunchEnabled false", WorkDir = dir, Port = YamlInt(Path.Combine(dir, "config.yaml"), "port") ?? 8000,
+                Args = "--browserLaunchEnabled false", WorkDir = dir, Port = YamlPort(Path.Combine(dir, "config.yaml")) ?? 8000,
                 Owner = Regex.Escape(dir), Lan = LanMode.Args, LanArgs = "--listen {lan}", Ports = PortMode.Args, PortArgs = "--port {port}",
                 Icon = apps.FirstOrDefault(a => a.Name == "SillyTavern")?.Parsing ?? "",
             };
@@ -152,9 +152,9 @@ public static class Discovery
         return new()
         {
             Id = "vllm", Name = "vLLM", Description = "Pick a model in vLLM Monitor", Path = app.Parsing, Icon = app.Parsing, OpensManager = true,
-            Port = profiles.Select(p => YamlInt(p, "port")).FirstOrDefault(p => p != null) ?? 8000,
+            Port = profiles.Select(YamlPort).FirstOrDefault(p => p != null) ?? 8000,
             Owner = @"vLLM for RTX Spark", Lan = profiles.Count > 0 ? LanMode.VllmYaml : LanMode.None, LanNote = "Set in the vLLM profile",
-            Ports = profiles.Any(p => YamlInt(p, "port") != null) ? PortMode.VllmYaml : PortMode.None,
+            Ports = profiles.Any(p => YamlPort(p) != null) ? PortMode.VllmYaml : PortMode.None,
         };
     }
     /// <summary>The newest installed version's folder.</summary>
@@ -240,10 +240,13 @@ public static class Discovery
 
     public static bool IsComment(string line) => Regex.IsMatch(line, @"^\s*(#|::|@?rem\b)", I);
 
+    /// <summary>The port a pattern found. Null when it found none, or a number that cannot be a port.</summary>
+    static int? ValidPort(Match m) => m.Success && int.TryParse(m.Groups[1].Value, out int port) && port is > 0 and < 65536 ? port : null;
+
     static int? FindPort(string text)
     {
-        foreach (var p in new[] { @"\$Port\s*=\s*(\d{2,5})", @"--port['"" ,=]+(\d{2,5})", @"https?://(?:127\.0\.0\.1|localhost|0\.0\.0\.0):(\d{2,5})" })
-            if (Regex.Match(text, p, I) is { Success: true } m) return int.Parse(m.Groups[1].Value);
+        foreach (var p in new[] { @"\$Port\s*=\s*(\d{2,5})(?!\d)", @"--port['"" ,=]+(\d{2,5})(?!\d)", @"https?://(?:127\.0\.0\.1|localhost|0\.0\.0\.0):(\d{2,5})(?!\d)" })
+            if (ValidPort(Regex.Match(text, p, I)) is { } port) return port;
         return null;
     }
 
@@ -361,6 +364,6 @@ public static class Discovery
         (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries).Append(Path.Combine(Home, @".local\bin"))
             .SelectMany(d => new[] { ".exe", ".cmd" }.Select(x => Path.Combine(d.Trim('"'), cmd + x))).FirstOrDefault(File.Exists);
 
-    public static int? YamlInt(string file, string key) =>
-        LocalFile(Path.GetDirectoryName(file)!, Path.GetFileName(file)) && Regex.Match(File.ReadAllText(file), $@"(?m)^{key}:\s*(\d+)") is { Success: true } m ? int.Parse(m.Groups[1].Value) : null;
+    public static int? YamlPort(string file) =>
+        LocalFile(Path.GetDirectoryName(file)!, Path.GetFileName(file)) ? ValidPort(Regex.Match(File.ReadAllText(file), @"(?m)^port:\s*(\d+)")) : null;
 }

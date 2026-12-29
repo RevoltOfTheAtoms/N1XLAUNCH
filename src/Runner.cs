@@ -52,6 +52,8 @@ public static class Runner
     // ---- Start ----
 
     public static string LogFile(Tool t) => Path.Combine(Config.Dir, "logs", t.Id + ".log");
+    /// <summary>Separate, because a running tool keeps its own log locked. The dot keeps it apart from the log of a tool called "x-stop".</summary>
+    static string StopLogFile(Tool t) => Path.Combine(Config.Dir, "logs", t.Id + ".stop.log");
 
     /// <summary>Returns the process to watch while the tool starts, or null when Windows opens it.</summary>
     public static Process? Start(Tool t, bool lan)
@@ -88,7 +90,7 @@ public static class Runner
         }
         if (t.Lan == LanMode.Args)
             args += " " + t.LanArgs.Replace("{host}", Host(lan)).Replace("{lan}", lan ? "true" : "false");
-        return Hidden(t, file, args.Trim());
+        return Hidden(t, file, args.Trim(), LogFile(t));
     }
 
     static string Host(bool lan) => lan ? "0.0.0.0" : "127.0.0.1";
@@ -128,9 +130,8 @@ public static class Runner
     }
 
     /// <summary>Runs without a window. cmd does the logging, so the tool keeps running if the launcher closes.</summary>
-    static Process Hidden(Tool t, string file, string args)
+    static Process Hidden(Tool t, string file, string args, string log)
     {
-        var log = LogFile(t);
         Directory.CreateDirectory(Path.GetDirectoryName(log)!);
         var run = file.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase)
             ? $"powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"{file}\" {args}" : $"\"{file}\" {args}";
@@ -194,9 +195,9 @@ public static class Runner
     {
         if (t.StopScript != "")
         {
-            using var p = Hidden(t, t.StopScript, "");
+            using var p = Hidden(t, t.StopScript, "", StopLogFile(t));
             await p.WaitForExitAsync();
-            if (p.ExitCode != 0) throw new InvalidOperationException("The stop script failed. The log has the details.");
+            if (p.ExitCode != 0) throw new InvalidOperationException($"The stop script failed. The details are in {StopLogFile(t)}");
             return;
         }
         var procs = Native.Processes();
@@ -266,7 +267,7 @@ public static class Runner
                     return Discovery.LocalFile(t.WorkDir, "config.yaml") && Regex.IsMatch(File.ReadAllText(Path.Combine(t.WorkDir, "config.yaml")), @"(?m)^listen:\s*true");
             }
         }
-        catch (Exception e) when (e is IOException or InvalidOperationException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { }
         return null;
     }
 
