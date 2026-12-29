@@ -266,7 +266,7 @@ public static class Runner
                     return Discovery.LocalFile(t.WorkDir, "config.yaml") && Regex.IsMatch(File.ReadAllText(Path.Combine(t.WorkDir, "config.yaml")), @"(?m)^listen:\s*true");
             }
         }
-        catch (Exception e) when (e is IOException or InvalidOperationException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { }
         return null;
     }
 
