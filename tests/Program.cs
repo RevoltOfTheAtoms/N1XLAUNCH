@@ -44,12 +44,18 @@ await Test("A script copy gets the new port and address, and the original stays 
 
 await Test("Local only holds for ComfyUI, however its script says --listen", () =>
 {
-    foreach (var listen in new[] { " --listen", " --listen 0.0.0.0,::", " --listen=192.168.1.5", " --listen 127.0.0.1", "" })
+    void Case(string listen, bool shared, string expected)
     {
-        var tool = new Tool { Id = "comfy", Path = Script("comfy.bat", $"python ComfyUI\\main.py --cpu{listen} --auto-launch\r\npause\r\n"), Lan = LanMode.Script };
-        Equal(listen is not ("" or " --listen 127.0.0.1"), Runner.ReadLan(tool));
-        Equal("python ComfyUI\\main.py --listen 127.0.0.1 --cpu --auto-launch\r\npause\r\n", File.ReadAllText(Runner.ScriptCopy(tool, lan: false)));
+        var tool = new Tool { Id = "comfy", Path = Script("comfy.bat", $"python ComfyUI\\main.py{listen} --auto-launch\r\npause\r\n"), Lan = LanMode.Script };
+        Equal(shared, Runner.ReadLan(tool));
+        Equal($"python ComfyUI\\main.py{expected} --auto-launch\r\npause\r\n", File.ReadAllText(Runner.ScriptCopy(tool, lan: false)));
     }
+    Case(" --cpu --listen", true, " --cpu --listen=127.0.0.1");
+    Case(" --cpu --listen 0.0.0.0,::", true, " --cpu --listen 127.0.0.1");
+    Case(" --cpu --listen=192.168.1.5", true, " --cpu --listen=127.0.0.1");
+    Case(" --listen 127.0.0.1 --listen", true, " --listen 127.0.0.1 --listen=127.0.0.1");
+    Case(" --cpu --listen 127.0.0.1", false, " --cpu --listen 127.0.0.1");
+    Case(" --cpu", false, " --listen 127.0.0.1 --cpu");
     return Task.CompletedTask;
 });
 

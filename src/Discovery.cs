@@ -47,12 +47,14 @@ public static class Discovery
 
     static readonly Regex ScriptName = new(@"^(start|launch|run|webui)([-_ ].*)?\.(bat|cmd|ps1)$", I);
     static readonly Regex AiWords = new(@"llama[-.]?(server|cpp)|\bvllm\b|\bollama\b|comfyui|\bLLMs?\b|language model|stable.?diffusion|text-generation|gradio|transformers|openai[- ]compatible|\bcuda\b|\bpaperclip\b", I);
-    public static readonly Regex HostArg = new(@"(--(?:host|listen)['""]?\s*[,= ]\s*['""]?)(0\.0\.0\.0|127\.0\.0\.1|localhost)\b", I);
+    public static readonly Regex HostArg = new(@"(--(?:host|listen)['""]?\s*[,= ]\s*['""]?)((?:0\.0\.0\.0|127\.0\.0\.1|localhost)\b(?:,[\w.:]+)*)", I);
+    /// <summary>The same options with any address or none: name, quote, separator, address. Only for programs known to use them this way.</summary>
+    public static readonly Regex AnyHostArg = new(@"(--(?:host|listen))(?![\w-])(['""]?)(?:(\s*[,=]\s*|[ \t]+)(?!%\*|[$@]args\b)" +
+        @"(""(?!-)[^""]*""|'(?!-)[^']*'|[^\s'""\-,=;&|<>()^`#](?:[^\s'"";&|<>()^`]*[^\s'"";&|<>()^`,])?)|=(?=\s|$))?", I);
     public static readonly Regex VllmConfig = new(@"(\bserve\b.*--config\s+(""[^""]+""|\S+))", I);
     public static readonly Regex PortText = new(@"(\$Port\s*=\s*|--port['""]?\s*[,= ]\s*['""]?)(\d{2,5})\b", I);
     public static readonly Regex ComfyMain = new(@"(ComfyUI\\main\.py)", I);
-    /// <summary>ComfyUI's option with any address, or with none, which opens it to the network.</summary>
-    public static readonly Regex ComfyListen = new(@"[ \t]--listen(?:(?:[ \t]*=|[ \t]+)(?![-^&|>]|%\*)\S+)?(?=\s|$)", I);
+    public static readonly Regex MainPy = new(@"\bmain\.py\b", I);
 
     public static List<Tool> Scan(Config config)
     {
