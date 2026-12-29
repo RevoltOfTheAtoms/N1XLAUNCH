@@ -94,6 +94,7 @@
         <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Content="Go to desktop" Click="DesktopClick" ToolTip="Esc"/>
         <CheckBox x:Name="Boot" DockPanel.Dock="Right" Content="Open when I sign in" Checked="BootToggled" Unchecked="BootToggled" VerticalAlignment="Center" Margin="0,0,10,0"/>
         <Button x:Name="ThemeButton" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Margin="0,0,10,0" Click="ThemeClick" ToolTip="Switch theme"/>
+        <TextBlock x:Name="Build" DockPanel.Dock="Right" Foreground="{DynamicResource Dim}" VerticalAlignment="Center" Margin="0,0,10,0"/>
       </DockPanel>
       </Border>
     </Grid>

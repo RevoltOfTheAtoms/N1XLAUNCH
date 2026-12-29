@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
@@ -29,6 +30,10 @@ public partial class MainWindow : Window
         InitializeComponent();
         SetTheme(_config.Theme);
         Boot.IsChecked = SignIn.Enabled;
+        // The build adds the commit as "version+hash". Without Git there is no hash, so show the version.
+        var build = typeof(App).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+');
+        Build.Text = build.Length > 1 ? build[1][..7] : build[0];
+        Build.ToolTip = $"Version {build[0]}" + (build.Length > 1 ? $"\nCommit {build[1]}" : "");
         Scan();
         Tick();
         if (boot)
