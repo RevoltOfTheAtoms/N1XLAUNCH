@@ -51,13 +51,15 @@ public static class Discovery
     public static readonly Regex VllmConfig = new(@"(\bserve\b.*--config\s+(""[^""]+""|\S+))", I);
     public static readonly Regex PortText = new(@"(\$Port\s*=\s*|--port['""]?\s*[,= ]\s*['""]?)(\d{2,5})\b", I);
     public static readonly Regex ComfyMain = new(@"(ComfyUI\\main\.py)", I);
+    /// <summary>ComfyUI's option with any address, or with none, which opens it to the network.</summary>
+    public static readonly Regex ComfyListen = new(@"[ \t]--listen(?:(?:[ \t]*=|[ \t]+)(?![-^&|>]|%\*)\S+)?(?=\s|$)", I);
 
     public static List<Tool> Scan(Config config)
     {
         var tools = new List<Tool>();
         var claimed = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // folders already covered
         void Add(Tool? t) { if (t != null && tools.All(x => x.Id != t.Id)) tools.Add(t); }
-        void Try(Action a) { try { a(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { } }
+        void Try(Action a) { try { a(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or FormatException or OverflowException) { } }
 
         var apps = StartApps();
         var folders = SearchFolders(config);
@@ -189,7 +191,7 @@ public static class Discovery
         {
             Id = "paperclip", Name = "Paperclip", Description = "AI company, runs in Linux", Path = start, Args = "-NoBrowser", WorkDir = Docs,
             Port = 3100, Owner = "wslrelay|wslhost", StopScript = File.Exists(stop) ? stop : "",
-            LanNote = "Set up for this laptop only",
+            LanNote = "Set up for this PC only",
         };
     }
 

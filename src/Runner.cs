@@ -51,6 +51,8 @@ public static class Runner
     // ---- Start ----
 
     public static string LogFile(Tool t) => Path.Combine(Config.Dir, "logs", t.Id + ".log");
+    /// <summary>Separate, because a running tool keeps its own log locked.</summary>
+    static string StopLog(Tool t) => Path.Combine(Config.Dir, "logs", t.Id + "-stop.log");
 
     /// <summary>Returns the process to watch while the tool starts, or null when Windows opens it.</summary>
     public static Process? Start(Tool t, bool lan)
@@ -85,15 +87,14 @@ public static class Runner
         }
         if (t.Lan == LanMode.Args)
             args += " " + t.LanArgs.Replace("{host}", Host(lan)).Replace("{lan}", lan ? "true" : "false");
-        return Hidden(t, file, args.Trim());
+        return Hidden(t, file, args.Trim(), LogFile(t));
     }
 
     static string Host(bool lan) => lan ? "0.0.0.0" : "127.0.0.1";
 
     /// <summary>Runs without a window. cmd does the logging, so the tool keeps running if the launcher closes.</summary>
-    static Process Hidden(Tool t, string file, string args)
+    static Process Hidden(Tool t, string file, string args, string log)
     {
-        var log = LogFile(t);
         Directory.CreateDirectory(Path.GetDirectoryName(log)!);
         var run = file.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase)
             ? $"powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"{file}\" {args}" : $"\"{file}\" {args}";
@@ -131,6 +132,8 @@ public static class Runner
             if (changed == 0) Replace(Discovery.ComfyMain, $"${{1}} {comfy} {value}");
             if (changed == 0) throw new InvalidOperationException($"Could not find the {what} in {Path.GetFileName(t.Path)}.");
         }
+        // ComfyUI follows the last --listen, so one that stays behind could still open it to the network.
+        if (t.Lan == LanMode.Script && lines.Any(l => !Discovery.IsComment(l) && Discovery.ComfyMain.IsMatch(l))) Replace(Discovery.ComfyListen, "");
         if (t.Lan == LanMode.Script) Set(Discovery.HostArg, Host(lan), "--host", "--listen", "network address");
         if (t.Ports == PortMode.Script && t.Port > 0 && t.Port != t.DefaultPort) Set(Discovery.PortText, t.Port.ToString(), "--port", "--port", "port");
         text = string.Join("\n", lines);
@@ -149,9 +152,9 @@ public static class Runner
     {
         if (t.StopScript != "")
         {
-            using var p = Hidden(t, t.StopScript, "");
+            using var p = Hidden(t, t.StopScript, "", StopLog(t));
             await p.WaitForExitAsync();
-            if (p.ExitCode != 0) throw new InvalidOperationException("The stop script failed. The log has the details.");
+            if (p.ExitCode != 0) throw new InvalidOperationException("The stop script failed. Details are in " + StopLog(t));
             return;
         }
         var procs = Native.Processes();
@@ -206,10 +209,15 @@ public static class Runner
                     return Discovery.VllmProfiles().Any(f => Wide(Regex.Match(File.ReadAllText(f), @"(?m)^host:\s*(\S+)")) == true);
                 case LanMode.Script:
                     var code = string.Join("\n", File.ReadAllLines(t.Path).Where(l => !Discovery.IsComment(l)));
+                    if (Discovery.ComfyMain.IsMatch(code))
+                        return Discovery.ComfyListen.Matches(code).LastOrDefault() is { } listen && !Regex.IsMatch(listen.Value, @"127\.0\.0\.1|localhost", I);
                     if (Wide(Discovery.HostArg.Match(code)) is { } w) return w;
                     if (Discovery.VllmConfig.Match(code) is { Success: true } c)
                     {
-                        var yaml = c.Groups[2].Value.Trim('"').Replace("$PSScriptRoot", Path.GetDirectoryName(t.Path));
+                        var yaml = c.Groups[2].Value.Trim('"');
+                        // Only looking at \\server\file would send that server the user's sign-in, so a downloaded script must not cause it.
+                        if (Regex.IsMatch(yaml, @"^[\\/]{2}")) return null;
+                        yaml = yaml.Replace("$PSScriptRoot", Path.GetDirectoryName(t.Path));
                         return File.Exists(yaml) && Wide(Regex.Match(File.ReadAllText(yaml), @"(?m)^host:\s*(\S+)")) == true;
                     }
                     return false;
@@ -217,7 +225,7 @@ public static class Runner
                     return Regex.IsMatch(File.ReadAllText(Path.Combine(t.WorkDir, "config.yaml")), @"(?m)^listen:\s*true");
             }
         }
-        catch (Exception e) when (e is IOException or InvalidOperationException) { }
+        catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException) { }
         return null;
     }
 
@@ -240,7 +248,7 @@ public static class Runner
             File.WriteAllText(f, Regex.Replace(File.ReadAllText(f), @"(?m)^port:[ \t]*\d+", "port: " + port));
     }
 
-    /// <summary>This laptop's address on the home network: the adapter that has a gateway.</summary>
+    /// <summary>This PC's address on the home network: the adapter that has a gateway.</summary>
     public static string LanAddress()
     {
         foreach (var n in NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up
