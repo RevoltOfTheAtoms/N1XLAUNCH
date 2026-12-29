@@ -1,4 +1,6 @@
 using System.IO;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -284,6 +286,24 @@ public static class Discovery
         return new string(buf, 0, r.ReadBlock(buf));
     }
 
+    /// <summary>
+    /// Whether a folder and the scripts in it belong to this user, Windows or an administrator. Every user of a PC can add
+    /// folders to C:\ and files to most folders there, and Start would run their scripts as this user.
+    /// </summary>
+    static bool Ours(string dir)
+    {
+        static bool Trusted(FileSystemSecurity s) => s.GetOwner(typeof(SecurityIdentifier)) is SecurityIdentifier o &&
+            (o == WindowsIdentity.GetCurrent().User || o.IsWellKnown(WellKnownSidType.LocalSystemSid) || o.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid));
+        try
+        {
+            // Scripts that link to another computer are left out of the search anyway, and must not be opened here.
+            return Trusted(new DirectoryInfo(dir).GetAccessControl(AccessControlSections.Owner)) &&
+                Directory.GetFiles(dir).Where(f => Regex.IsMatch(f, @"\.(bat|cmd|ps1)$", I) && LocalFile(dir, Path.GetFileName(f)))
+                    .All(f => Trusted(new FileInfo(f).GetAccessControl(AccessControlSections.Owner)));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { return false; }
+    }
+
     /// <summary>Documents, its subfolders and their GitHub projects, plus top-level folders on C: and in the profile.</summary>
     static List<string> SearchFolders(Config config)
     {
@@ -299,8 +319,8 @@ public static class Discovery
         list.AddRange(Sub(Home).Where(d => !Path.GetFileName(d).StartsWith('.')));
         foreach (var d in Sub(@"C:\").Where(d => !Regex.IsMatch(Path.GetFileName(d), @"^(Windows|Users|Program.*|\$.*|PerfLogs|Recovery|inetpub)$", I)))
         {
-            list.Add(d);
-            if (Regex.IsMatch(Path.GetFileName(d), "tavern|comfy|^AI$|pinokio$", I)) list.AddRange(Sub(d));
+            if (Ours(d)) list.Add(d);
+            if (Regex.IsMatch(Path.GetFileName(d), "tavern|comfy|^AI$|pinokio$", I)) list.AddRange(Sub(d).Where(Ours));
         }
         foreach (var d in config.Folders) { list.Add(d); list.AddRange(Sub(d)); }
         return list.Distinct(StringComparer.OrdinalIgnoreCase)
