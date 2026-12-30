@@ -1,19 +1,23 @@
-# Push a tag such as v0.2.0 to build both processors and draft a release. Publishing the draft is done by hand.
+# Actions > Release > Run workflow: picks the next version, builds both processors and drafts a release.
+# Publishing the draft by hand creates the version tag. The first version is the one in the project file.
 name: Release
 on:
-  push:
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Which part of the version goes up
+        type: choice
+        options: [patch, minor, major]
 permissions:
   contents: read
+concurrency: release
 jobs:
   release:
+    if: github.ref_name == github.event.repository.default_branch
     runs-on: windows-latest
     timeout-minutes: 15
     permissions:
       contents: write
-    env:
-      TAG: ${{ github.ref_name }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -24,12 +28,26 @@ jobs:
       - name: Test
         run: dotnet run --project tests
       - name: Build and draft the release
+        env:
+          BUMP: ${{ inputs.bump }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          $version = $env:TAG.Substring(1)
+          $last = gh api "repos/$env:GITHUB_REPOSITORY/tags" --paginate --jq '.[].name' | Where-Object { $_ -match '^v\d+\.\d+\.\d+$' } |
+            ForEach-Object { [version]$_.Substring(1) } | Sort-Object | Select-Object -Last 1
+          $version = if (-not $last) { dotnet msbuild src -getProperty:Version } else {
+            switch ($env:BUMP) {
+              'major' { "$($last.Major + 1).0.0" }
+              'minor' { "$($last.Major).$($last.Minor + 1).0" }
+              'patch' { "$($last.Major).$($last.Minor).$($last.Build + 1)" }
+            }
+          }
+          if ((gh release list --limit 100 --json tagName --jq '.[].tagName') -contains "v$version") {
+            throw "There is already a draft for v$version. Publish or delete it first."
+          }
           foreach ($arch in 'x64', 'arm64') {
             dotnet publish src -c Release -r "win-$arch" --self-contained false -p:Version=$version -o "out/$arch"
             Compress-Archive "out/$arch/*" "N1XLaunch-$version-$arch.zip"
           }
-          gh release create $env:TAG (Get-Item N1XLaunch-*.zip) --draft --verify-tag --generate-notes --title "N1XLaunch $version" --notes "Needs the .NET 10 Desktop Runtime. Pick x64 for AMD and Intel PCs, arm64 for ARM."
+          gh release create "v$version" (Get-Item N1XLaunch-*.zip) --draft --target $env:GITHUB_SHA --generate-notes --title "N1XLaunch $version" --notes "Needs the .NET 10 Desktop Runtime. Pick x64 for AMD and Intel PCs, arm64 for ARM."

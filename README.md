@@ -3,7 +3,7 @@
 A full-screen launcher for the AI tools on a Windows PC. It opens when you sign in and finds your tools by itself.
 
 This is a fork of [retr0gr4d3/N1XLAUNCH](https://github.com/retr0gr4d3/N1XLAUNCH), which was made for RTX Spark (N1X)
-laptops. This version targets AMD64 (x64) PCs and still builds on ARM64.
+laptops. This version is for both AMD64 (x64) and ARM64 PCs.
 
 Each card shows whether the tool is online, switches LAN sharing on or off, and starts, opens or stops it.
 
