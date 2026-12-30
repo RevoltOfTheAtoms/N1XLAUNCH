@@ -22,7 +22,7 @@ public partial class MainWindow : Window
     public static readonly DependencyProperty ColumnsProperty = DependencyProperty.Register(nameof(Columns), typeof(int), typeof(MainWindow), new(3));
     public int Columns { get => (int)GetValue(ColumnsProperty); set => SetValue(ColumnsProperty, value); }
     TaskCompletionSource<int>? _asking;
-    bool _polling;
+    bool _polling, _measuring;
 
     public MainWindow(bool boot)
     {
@@ -163,6 +163,14 @@ public partial class MainWindow : Window
                 else if (a < 0 || !t.OpensManager) return;
             }
         }
+        if (!vm.TrustFolder && await Task.Run(() => Discovery.OtherUsers() && Discovery.OthersCanChange(t)))
+        {
+            if (await Ask($"Other users of this PC can change {t.Name}", $"Its files are in {Path.GetDirectoryName(t.Path)}, where other accounts can edit them, " +
+                "and starting it runs them as you. Only start it if you trust everyone who uses this PC. Moving it to your own user folder prevents this.",
+                "Start anyway", "Cancel") != 0) return;
+            vm.Prefs.TrustFolder = true;
+            _config.Save();
+        }
         try
         {
             var p = Runner.Start(t, vm.LanWanted);
@@ -243,7 +251,7 @@ public partial class MainWindow : Window
             vm.Set(State.Offline);
             return true;
         }
-        catch (Exception x) when (x is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
+        catch (Exception x) // whatever it is, the card must not stay on Stopping
         {
             vm.Set(State.Offline);
             Tell($"Could not stop {vm.Name}", x.Message);
@@ -365,11 +373,11 @@ public partial class MainWindow : Window
     async Task Edit(ToolVm vm)
     {
         var t = vm.Tool;
+        // A batch file that never uses %* would silently ignore extra options.
+        bool takesArgs = (t.Kind == Kind.Server || t.Custom) && !t.OpensManager && !t.Path.StartsWith("shell:") &&
+            (!Regex.IsMatch(t.Path, @"\.(bat|cmd)$", RegexOptions.IgnoreCase) || File.Exists(t.Path) && File.ReadAllText(t.Path).Contains("%*"));
         var name = Field("Name", t.Name);
         var port = t.Kind == Kind.Server ? Field(t.CanSetPort ? "Port" : "Port the launcher checks and opens (change it in the tool itself too)", t.Port > 0 ? t.Port.ToString() : "") : null;
-        // A batch file that never uses %* would silently ignore extra options.
-        bool takesArgs = t.Kind == Kind.Server && !t.OpensManager && !t.Path.StartsWith("shell:") &&
-            (!Regex.IsMatch(t.Path, @"\.(bat|cmd)$", RegexOptions.IgnoreCase) || File.ReadAllText(t.Path).Contains("%*"));
         var args = takesArgs ? Field("Extra start options", t.Args) : null;
         int newPort = t.Port;
         while (true)
@@ -383,7 +391,7 @@ public partial class MainWindow : Window
                 if (t.Custom)
                 {
                     var c = _config.Custom.First(x => x.Id == t.Id);
-                    c.Name = name.Text.Trim() is { Length: > 0 } n ? n : c.Name; c.Args = args?.Text.Trim() ?? "";
+                    c.Name = name.Text.Trim() is { Length: > 0 } n ? n : c.Name; if (args != null) c.Args = args.Text.Trim();
                 }
                 else
                 {
@@ -492,20 +500,23 @@ public partial class MainWindow : Window
 
     async Task Gauges()
     {
-        if (WindowState == WindowState.Minimized) return;
+        if (WindowState == WindowState.Minimized || _measuring) return;
         var (free, total) = Native.Commit();
         RamText.Text = $"{free:0.0} GB free";
         RamBar.Width = 190 * (1 - free / total);
         RamBar.SetResourceReference(Border.BackgroundProperty, free < 8 ? "Wait" : "Gauge");
+        _measuring = true;
         var line = await Task.Run(() =>
         {
             try
             {
                 using var p = Process.Start(new ProcessStartInfo("nvidia-smi", "--id=0 --query-gpu=memory.used,memory.total --format=csv,noheader,nounits") { RedirectStandardOutput = true, CreateNoWindow = true, UseShellExecute = false })!;
+                if (!p.WaitForExit(5000)) { p.Kill(); return ""; }
                 return p.StandardOutput.ReadLine() ?? "";
             }
-            catch (System.ComponentModel.Win32Exception) { return ""; }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { return ""; }
         });
+        _measuring = false;
         var v = line.Split(',');
         if (v.Length == 2 && double.TryParse(v[0], CultureInfo.InvariantCulture, out var used) && double.TryParse(v[1], CultureInfo.InvariantCulture, out var all) && all > 0)
         {

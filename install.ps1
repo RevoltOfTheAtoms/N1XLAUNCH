@@ -8,15 +8,15 @@ $link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\N1XLaunch.lnk"
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $new = -not (Test-Path $exe)
 
-Get-Process N1XLaunch -ErrorAction SilentlyContinue | Where-Object Path -eq $exe | Stop-Process
+Get-Process N1XLaunch -ErrorAction SilentlyContinue | Where-Object Path -eq $exe | ForEach-Object { Stop-Process $_ -Force; $null = $_.WaitForExit(5000) }
 if ($Uninstall) {
     Unregister-ScheduledTask N1XLaunch -Confirm:$false -ErrorAction SilentlyContinue
     Remove-ItemProperty $run N1XLaunch -ErrorAction SilentlyContinue
     Remove-Item $link, $target -Recurse -ErrorAction SilentlyContinue
+    if (Test-Path $target) { throw "Some files are still in use. Close the programs that use $target and try again." }
     'N1XLaunch was removed.'
     return
 }
-Start-Sleep -Milliseconds 500
 # The PC's own processor; $env:PROCESSOR_ARCHITECTURE differs in an emulated PowerShell.
 $machine = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment').PROCESSOR_ARCHITECTURE
 $arch = if ($machine -eq 'ARM64') { 'arm64' } else { 'x64' }

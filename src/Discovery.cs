@@ -3,6 +3,7 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
+using Microsoft.Win32;
 
 namespace N1XLaunch;
 
@@ -270,8 +271,8 @@ public static class Discovery
             {
                 var parent = at;
                 at = Path.Combine(at, parts[i]);
-                if (new FileInfo(at).LinkTarget is { } target)
-                    return StaysLocal(parent, Path.Combine([target, .. parts[(i + 1)..]]), links + 1);
+                if (Native.LinkTarget(at) is { } target)
+                    return target != "" && StaysLocal(parent, Path.Combine([target, .. parts[(i + 1)..]]), links + 1);
             }
             return true;
         }
@@ -289,6 +290,44 @@ public static class Discovery
         return new string(buf, 0, r.ReadBlock(buf));
     }
 
+    static readonly SecurityIdentifier Me = CurrentUser();
+    static SecurityIdentifier CurrentUser() { using var id = WindowsIdentity.GetCurrent(); return id.User!; }
+
+    /// <summary>Whether anyone else has ever signed in to this PC.</summary>
+    public static bool OtherUsers()
+    {
+        using var all = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList");
+        return (all?.GetSubKeyNames() ?? []).Any(sid =>
+        {
+            if (!IsPerson(sid) || sid == Me.Value) return false;
+            using var k = all!.OpenSubKey(sid);
+            return k?.GetValue("ProfileImagePath") is string folder && Directory.Exists(folder);
+        });
+    }
+    /// <summary>A local, domain or Microsoft Entra account, not one that belongs to Windows.</summary>
+    static bool IsPerson(string sid) => sid.StartsWith("S-1-5-21-") || sid.StartsWith("S-1-12-1-");
+
+    /// <summary>
+    /// Whether other users can change the file that starts a tool, or add files next to it. Windows allows that by default
+    /// for folders directly on C:\, whoever made them. False when the permissions cannot be read.
+    /// </summary>
+    public static bool OthersCanChange(Tool t)
+    {
+        const int write = 0x2 | 0x4 | 0x40 | 0x10000 | 0x40000 | 0x80000 | 0x10000000 | 0x40000000; // add, delete, change permissions or owner
+        static bool Open(FileSystemSecurity s) => s.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().Any(r =>
+            r.AccessControlType == AccessControlType.Allow && (r.PropagationFlags & PropagationFlags.InheritOnly) == 0 && ((int)r.FileSystemRights & write) != 0
+            // Everyone, anyone signed in, the Users and Guests groups, or another person. 500 and 512 are administrators.
+            && r.IdentityReference.Value is var who && (who is "S-1-1-0" or "S-1-5-4" or "S-1-5-11" or "S-1-5-32-545" or "S-1-5-32-546"
+                || IsPerson(who) && who != Me.Value && !who.EndsWith("-500") && !who.EndsWith("-512")));
+        if (t.Kind == Kind.Terminal || !Path.IsPathFullyQualified(t.Path)) return false;
+        try
+        {
+            return Open(new FileInfo(t.Path).GetAccessControl(AccessControlSections.Access))
+                || Open(new DirectoryInfo(Path.GetDirectoryName(t.Path)!).GetAccessControl(AccessControlSections.Access));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException) { return false; }
+    }
+
     /// <summary>
     /// Whether a folder and the scripts in it belong to this user, Windows or an administrator. Every user of a PC can add
     /// folders to C:\ and files to most folders there, and Start would run their scripts as this user.
@@ -296,7 +335,7 @@ public static class Discovery
     static bool Ours(string dir)
     {
         static bool Trusted(FileSystemSecurity s) => s.GetOwner(typeof(SecurityIdentifier)) is SecurityIdentifier o &&
-            (o == WindowsIdentity.GetCurrent().User || o.IsWellKnown(WellKnownSidType.LocalSystemSid) || o.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid));
+            (o == Me || o.IsWellKnown(WellKnownSidType.LocalSystemSid) || o.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid));
         try
         {
             // Scripts that link to another computer are left out of the search anyway, and must not be opened here.

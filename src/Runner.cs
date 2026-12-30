@@ -19,9 +19,12 @@ public static class Runner
 
     public static Status Check(Tool t, List<Listener> listeners, Dictionary<int, Proc> procs)
     {
+        if (t.Kind == Kind.Terminal) return new(false, false, [], ""); // sessions are the user's own, and have no status
         if (t.Kind != Kind.Server || t.Port == 0)
         {
-            var mine = t.Process == "" && t.Owner == "" ? [] : Matching(t.Process != "" ? t.Process : t.Owner, procs);
+            // Without a port to go by, a program that only mentions the tool, such as an editor with its folder open, is not it.
+            var mine = procs.Values.Where(p => p.Pid != Environment.ProcessId && (t.Kind == Kind.App && !t.Custom
+                ? t.Process != "" && p.Path != "" && Regex.IsMatch(p.Path + "\n", t.Process, I) : Runs(t, p))).Select(p => p.Pid).ToList();
             return new(mine.Count > 0, false, mine, "");
         }
         var onPort = listeners.Where(l => l.Port == t.Port).ToList();
@@ -30,8 +33,28 @@ public static class Runner
         return new(ours.Count > 0, ours.Any(l => l.OnNetwork), ours.Select(l => l.Pid).Distinct().ToList(), other);
     }
 
-    static bool IsOwner(Tool t, Proc p) => p.Pid != Environment.ProcessId && t.Owner != "" && Regex.IsMatch(p.Text, t.Owner, I)
+    static bool IsOwner(Tool t, Proc p) => p.Pid != Environment.ProcessId && (StartedHere(t, p) || t.Owner != "" && Regex.IsMatch(p.Text, t.Owner, I))
         && !p.Name.Equals("N1XLaunch.exe", StringComparison.OrdinalIgnoreCase);
+
+    static bool IsShell(Proc p) => Regex.IsMatch(p.Name, @"^(cmd|powershell|pwsh)\.exe$", I);
+
+    /// <summary>The cmd from Hidden. Its log file names the tool, also when it runs a copy of the script from another folder.</summary>
+    static bool StartedHere(Tool t, Proc p) => p.Name.Equals("cmd.exe", StringComparison.OrdinalIgnoreCase)
+        && p.Command.Contains($"> \"{LogFile(t)}\"", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether a process is the tool itself: its program, a shell that runs its script, or a program in its folder that the script names.</summary>
+    static bool Runs(Tool t, Proc p) => t.Path != "" && (StartedHere(t, p) || p.Path.Equals(t.Path, StringComparison.OrdinalIgnoreCase)
+        || IsShell(p) && Regex.IsMatch(p.Command, @"\s(?:/c|-f(?:ile)?)\s*[\s""]" + "\"*" + Regex.Escape(t.Path) + @"(?=[\s""]|$)", I)
+        || t.Owner != "" && t.WorkDir != "" && p.Path.StartsWith(t.WorkDir.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)
+            && Regex.IsMatch(Path.GetFileName(p.Path), t.Owner, I));
+
+    /// <summary>
+    /// Whether a process above the server is part of the tool, so that Stop closes it too. An editor or terminal with the
+    /// tool's folder open also names the tool, but must stay.
+    /// </summary>
+    static bool IsWrapper(Tool t, Proc p) => IsOwner(t, p) && (IsShell(p)
+        ? StartedHere(t, p) || Regex.IsMatch(p.Command, @"\s(?:/c|-f(?:ile)?)[\s""]", I)
+        : Regex.IsMatch(p.Path, t.Owner, I) || Regex.IsMatch(p.Name, @"^(pythonw?|py|uv)\.exe$", I));
 
     static List<int> Matching(string pattern, Dictionary<int, Proc> procs) =>
         procs.Values.Where(p => p.Pid != Environment.ProcessId && p.Path != "" && Regex.IsMatch(p.Text, pattern, I)).Select(p => p.Pid).ToList();
@@ -80,7 +103,7 @@ public static class Runner
         var file = t.Lan == LanMode.Script || (newPort && t.Ports == PortMode.Script) ? ScriptCopy(t, lan) : t.Path;
         var args = t.FullArgs;
         // Start options come after the script's own, so an address in them would win over the switch.
-        if (t.Lan == LanMode.Script) args = SetHost(args, File.ReadAllText(t.Path), lan, out _);
+        if (t.Lan == LanMode.Script) args = SetHost(args, ProgramIn(File.ReadAllText(t.Path)), lan, out _);
         if (newPort && t.Ports == PortMode.Args)
         {
             // Replace the option when it is there already, and add it otherwise.
@@ -99,18 +122,20 @@ public static class Runner
     static bool Shared(string address) => address.Trim('"', '\'').Split(',')
         .Any(a => IPAddress.TryParse(a.Trim(), out var ip) && !IPAddress.IsLoopback(ip));
 
+    /// <summary>Which programs with known network options a script runs.</summary>
+    static (bool Comfy, bool Vllm) ProgramIn(string script) => (Discovery.MainPy.IsMatch(script), Discovery.VllmConfig.IsMatch(script));
+
     /// <summary>
     /// Sets every network address option in a line of a script. Shared says what the last one was, because that is the
     /// one programs use; null when there is none. With LAN on, an address that is already shared stays as it is.
     /// </summary>
-    static string SetHost(string line, string script, bool lan, out bool? shared)
+    static string SetHost(string line, (bool Comfy, bool Vllm) program, bool lan, out bool? shared)
     {
-        bool comfy = Discovery.MainPy.IsMatch(script), vllm = Discovery.VllmConfig.IsMatch(script);
         bool? last = null;
         line = Discovery.AnyHostArg.Replace(line, m =>
         {
             bool listen = m.Groups[1].Value.Equals("--listen", StringComparison.OrdinalIgnoreCase), given = m.Groups[4].Success;
-            if (!(listen ? comfy : vllm && given)) return m.Value;
+            if (!(listen ? program.Comfy : program.Vllm && given)) return m.Value;
             // ComfyUI listens on every address when --listen has none.
             last = !given || Shared(m.Groups[4].Value);
             if (lan && last == true) return m.Value;
@@ -140,10 +165,14 @@ public static class Runner
             UseShellExecute = false, CreateNoWindow = true,
             WorkingDirectory = t.WorkDir != "" ? t.WorkDir : Path.GetDirectoryName(t.Path)!,
         };
+        info.Environment[RootVariable] = Path.GetDirectoryName(t.Path) ?? "";
         info.Environment["PYTHONUNBUFFERED"] = "1";
         info.Environment["PYTHONIOENCODING"] = "utf-8";
         return Process.Start(info)!;
     }
+
+    /// <summary>Tells a script copy where the original is. A variable works wherever $PSScriptRoot does, and with any characters in the path.</summary>
+    const string RootVariable = "N1XLAUNCH_ROOT";
 
     /// <summary>
     /// Copies the launch script with only its network address and port changed. The original stays as it is, and later
@@ -151,8 +180,10 @@ public static class Runner
     /// </summary>
     public static string ScriptCopy(Tool t, bool lan)
     {
-        var text = File.ReadAllText(t.Path);
-        var dir = Path.GetDirectoryName(t.Path)!;
+        // Latin1 keeps every byte as it is, whatever the script's encoding. Only UTF-16 needs to be read as such.
+        var bytes = File.ReadAllBytes(t.Path);
+        var encoding = bytes is [0xFF, 0xFE, ..] ? Encoding.Unicode : Encoding.Latin1;
+        var text = encoding.GetString(bytes);
         bool ps = t.Path.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase);
         var lines = text.Split('\n');
         int changed = 0;
@@ -169,8 +200,9 @@ public static class Runner
         }
         if (t.Lan == LanMode.Script)
         {
+            var program = ProgramIn(text);
             for (int i = 0; i < lines.Length; i++)
-                if (!Discovery.IsComment(lines[i])) { lines[i] = SetHost(lines[i], text, lan, out var was); if (was != null) changed++; }
+                if (!Discovery.IsComment(lines[i])) { lines[i] = SetHost(lines[i], program, lan, out var was); if (was != null) changed++; }
             Add(Host(lan), "--host", "--listen", "network address");
         }
         if (t.Ports == PortMode.Script && t.Port > 0 && t.Port != t.DefaultPort)
@@ -180,12 +212,12 @@ public static class Runner
             Add(t.Port.ToString(), "--port", "--port", "port");
         }
         text = string.Join("\n", lines);
-        text = ps ? text.Replace("$PSScriptRoot", dir) : Regex.Replace(text, "%~dp0", _ => dir + "\\", I);
+        text = ps ? Regex.Replace(text, @"\$(?:PSScriptRoot\b|\{PSScriptRoot\})", $"$${{env:{RootVariable}}}", I) : Regex.Replace(text, "%~dp0", $"%{RootVariable}%\\", I);
 
         var folder = Path.Combine(Config.Dir, "run", t.Id);
         Directory.CreateDirectory(folder);
         var copy = Path.Combine(folder, Path.GetFileName(t.Path));
-        File.WriteAllText(copy, text, new UTF8Encoding(ps));
+        File.WriteAllBytes(copy, encoding.GetBytes(text));
         return copy;
     }
 
@@ -209,11 +241,12 @@ public static class Runner
             var chain = Chain(pid, procs).ToList();
             int top = 0;
             if (!t.OpensManager)
-                for (int i = 1; i < chain.Count && (IsOwner(t, chain[i])); i++) top = i;
+                for (int i = 1; i < chain.Count && IsWrapper(t, chain[i]); i++) top = i;
             roots.Add(chain.Count > 0 ? chain[top].Pid : pid);
         }
-        if (t.Process != "") roots.UnionWith(Matching(t.Process, procs));
+        if (t.Process != "" && t.Kind != Kind.App) roots.UnionWith(Matching(t.Process, procs));
 
+        string problem = "";
         foreach (var pid in roots)
         {
             try
@@ -228,13 +261,14 @@ public static class Runner
             }
             catch (ArgumentException) { }          // already gone
             catch (InvalidOperationException) { }  // exited meanwhile
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or AggregateException) { problem = " " + e.GetBaseException().Message; }
         }
         for (int i = 0; i < 40; i++)
         {
             if (!Check(t, Native.Listeners(), Native.Processes()).Online) return;
             await Task.Delay(250);
         }
-        throw new InvalidOperationException($"{t.Name} is still running.");
+        throw new InvalidOperationException($"{t.Name} is still running.{problem}");
     }
 
     // ---- LAN setting ----
@@ -242,25 +276,28 @@ public static class Runner
     /// <summary>What the tool's own files say now. Null when only the launcher's setting decides.</summary>
     public static bool? ReadLan(Tool t)
     {
-        static bool? Wide(Match m) => m.Success ? m.Groups[^1].Value.Trim('"', '\'') is "0.0.0.0" or "::" : null;
+        // vLLM listens on every address when host: is empty.
+        static bool Wide(string yaml) => Regex.Match(yaml, @"(?m)^host:[ \t]*([^\s#]*)") is { Success: true } m
+            && (m.Groups[1].Value.Trim('"', '\'') is "" or "null" or "~" || Shared(m.Groups[1].Value));
         try
         {
             switch (t.Lan)
             {
                 case LanMode.Ollama: return Native.Sql(Discovery.OllamaDb, "select expose from settings") == 1;
                 case LanMode.VllmYaml:
-                    return Discovery.VllmProfiles().Any(f => Wide(Regex.Match(File.ReadAllText(f), @"(?m)^host:\s*(\S+)")) == true);
+                    return Discovery.VllmProfiles().Any(f => Wide(File.ReadAllText(f)));
                 case LanMode.Script:
                     var code = string.Join("\n", File.ReadAllLines(t.Path).Where(l => !Discovery.IsComment(l)));
                     bool? shared = null;
-                    foreach (var line in code.Split('\n')) { SetHost(line, code, true, out var was); shared = was ?? shared; }
+                    var program = ProgramIn(code);
+                    foreach (var line in code.Split('\n')) { SetHost(line, program, true, out var was); shared = was ?? shared; }
                     if (shared != null) return shared;
                     if (Discovery.VllmConfig.Match(code) is { Success: true } c)
                     {
                         // Relative to the script's folder, which is also where the script runs.
                         var dir = Path.GetDirectoryName(t.Path)!;
                         var yaml = c.Groups[2].Value.Trim('"').Replace("$PSScriptRoot", ".");
-                        return Discovery.LocalFile(dir, yaml) && Wide(Regex.Match(File.ReadAllText(Path.Combine(dir, yaml)), @"(?m)^host:\s*(\S+)")) == true;
+                        return Discovery.LocalFile(dir, yaml) && Wide(File.ReadAllText(Path.Combine(dir, yaml)));
                     }
                     return false;
                 case LanMode.Args when t.Id == "sillytavern":
@@ -280,7 +317,7 @@ public static class Runner
             Native.Sql(Discovery.OllamaDb, $"update settings set expose = {(lan ? 1 : 0)}", write: true);
         else if (t.Lan == LanMode.VllmYaml)
             foreach (var f in Discovery.VllmProfiles().ToList())
-                File.WriteAllText(f, Regex.Replace(File.ReadAllText(f), @"(?m)^host:[ \t]*[^\s#]+", "host: " + Host(lan)));
+                File.WriteAllText(f, Regex.Replace(File.ReadAllText(f), @"(?m)^host:(?:[ \t]+[^\s#]+)?", "host: " + Host(lan)));
     }
 
     /// <summary>Sets the port in every vLLM Monitor profile.</summary>

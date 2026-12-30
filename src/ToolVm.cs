@@ -39,6 +39,8 @@ public class ToolVm : INotifyPropertyChanged
     public bool Hidden => _config.Tools.TryGetValue(Tool.Id, out var o) && o.Hidden;
     public bool Pinned => _config.Tools.TryGetValue(Tool.Id, out var o) && o.Pinned;
 
+    public bool TrustFolder => _config.Tools.TryGetValue(Tool.Id, out var o) && o.TrustFolder;
+
     public void RefreshLan()
     {
         var saved = _config.Tools.TryGetValue(Tool.Id, out var o) ? o.Lan : null;
@@ -66,7 +68,7 @@ public class ToolVm : INotifyPropertyChanged
     /// <summary>Ends a start that has not opened its port yet.</summary>
     public void KillStart()
     {
-        try { _watch?.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+        try { _watch?.Kill(entireProcessTree: true); } catch (Exception e) when (e is InvalidOperationException or Win32Exception or AggregateException) { }
     }
     public void Set(State s) { State = s; Changed(); }
 

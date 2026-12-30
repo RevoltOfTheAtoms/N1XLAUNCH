@@ -76,6 +76,8 @@ public class Override
     public bool? Lan { get; set; }
     public bool Hidden { get; set; }
     public bool Pinned { get; set; }
+    /// <summary>The user chose to start it although other users of the PC can change its files.</summary>
+    public bool TrustFolder { get; set; }
 }
 
 public class Config

@@ -49,6 +49,6 @@ The launcher reads scripts and config files it did not write, so these are the r
 - The launcher cannot see a network option that is set inside another file a script calls. Once a tool is running, its
   status comes from the open ports, so check there.
 - On a PC with several accounts, Windows normally lets other users edit files in folders directly on `C:\`. The launcher
-  skips folders and scripts that belong to another user, but cannot tell when someone has edited a script of yours. Keep
-  tools in your own profile on a shared PC.
+  skips folders and scripts that belong to another user, and asks before it first starts a tool that others can change.
+  It cannot tell whether someone has edited one. Keep tools in your own profile on a shared PC.
 - CodeQL checks the C# code and the workflows, but not the PowerShell scripts.

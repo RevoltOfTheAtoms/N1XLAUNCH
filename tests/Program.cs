@@ -72,6 +72,55 @@ await Test("Looking at a script never opens a network path it names", () =>
     return Task.CompletedTask;
 });
 
+await Test("A link to another computer is refused, however its target is written", () =>
+{
+    // Only looks at the links, so nothing contacts localhost.
+    var folder = Path.GetFullPath(Directory.CreateDirectory(Path.Combine(temp, "links", "real")).Parent!.FullName);
+    File.WriteAllText(Path.Combine(folder, "real", "file.txt"), "");
+    int n = 0;
+    bool Local(string target, string inside = "")
+    {
+        var link = "link" + n++;
+        if (inside == "") File.CreateSymbolicLink(Path.Combine(folder, link), target); else Directory.CreateSymbolicLink(Path.Combine(folder, link), target);
+        return Discovery.StaysLocal(folder, Path.Combine(link, inside));
+    }
+    try { Local("real"); }
+    catch (IOException) { Console.WriteLine("      skipped: making links needs Developer Mode or an administrator"); return Task.CompletedTask; }
+    foreach (var server in new[] { @"\\localhost\", @"\\?\UNC\localhost\", @"\\?\unc\localhost\", @"\\?\GLOBALROOT\Device\Mup\localhost\", @"\\?\Global\UNC\localhost\" })
+    {
+        Equal((server, false), (server, Local(server + @"c$\file.txt")));
+        Equal((server, false), (server, Local(server + "c$", "file.txt")));
+    }
+    Equal(true, Local(@"real\file.txt"));
+    Equal(true, Local("real", "file.txt"));
+    Equal(true, Local(Path.Combine(folder, "real", "file.txt")));
+    Equal(true, Local(Path.Combine(folder, "real"), "file.txt"));
+    using var junction = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{folder}\\junction\" \"{folder}\\real\"") { CreateNoWindow = true, RedirectStandardOutput = true })!;
+    junction.WaitForExit();
+    Equal(true, Discovery.StaysLocal(folder, @"junction\file.txt"));
+    Directory.Delete(Path.Combine(folder, "junction")); // the clean-up at the end cannot remove it
+    return Task.CompletedTask;
+});
+
+await Test("A tool that other users can change is noticed", () =>
+{
+    var folder = Directory.CreateDirectory(Path.Combine(temp, "shared folder"));
+    var tool = new Tool { Path = Script(@"shared folder\start.bat", "") };
+    Equal(false, Discovery.OthersCanChange(tool));
+    void Allow(System.Security.AccessControl.FileSystemRights rights)
+    {
+        var security = folder.GetAccessControl();
+        security.SetAccessRule(new(new System.Security.Principal.SecurityIdentifier("S-1-5-11"), rights, // anyone signed in
+            System.Security.AccessControl.InheritanceFlags.ObjectInherit, System.Security.AccessControl.PropagationFlags.InheritOnly, System.Security.AccessControl.AccessControlType.Allow));
+        folder.SetAccessControl(security);
+    }
+    Allow(System.Security.AccessControl.FileSystemRights.ReadAndExecute);
+    Equal(false, Discovery.OthersCanChange(tool));
+    Allow(System.Security.AccessControl.FileSystemRights.Modify); // the default on C:\
+    Equal(true, Discovery.OthersCanChange(tool));
+    return Task.CompletedTask;
+});
+
 await Test("A nonsense port in a script does not stop the launcher from opening", () =>
 {
     var folder = Directory.CreateDirectory(Path.Combine(temp, "bad", "ComfyUI")).Parent!.FullName;
@@ -160,6 +209,84 @@ await Test("Another program on the port is named and left running", async () =>
     await Runner.Stop(tool);
     using var client = new TcpClient();
     await client.ConnectAsync(IPAddress.Loopback, tool.Port);
+});
+
+await Test("A tool without a port is not mistaken for a program that has its folder open", async () =>
+{
+    var folder = Directory.CreateDirectory(Path.Combine(temp, "no port")).FullName;
+    var tool = new Tool
+    {
+        Id = "no-port", WorkDir = folder, Owner = System.Text.RegularExpressions.Regex.Escape(folder),
+        Path = Script(@"no port\start.ps1", "while ($true) { Start-Sleep 1 }"),
+    };
+    // Stands in for an editor: another program with the folder in its command line.
+    var editor = Process.Start(new ProcessStartInfo("powershell.exe", $"-NoProfile -Command \"Start-Sleep 60 # {folder}\"") { CreateNoWindow = true })!;
+    started.Add(editor);
+    await Until(() => Native.Processes().Values.Any(p => p.Pid == editor.Id && p.Command.Contains(folder)), "the other program");
+    Equal(false, Check(tool).Online);
+    var process = Start(tool);
+    await Until(() => Check(tool).Online, "the tool to be seen");
+    await Runner.Stop(tool);
+    await Until(() => process.HasExited, "the tool to end");
+    Equal(false, editor.HasExited);
+});
+
+await Test("A script copy knows its own folder, and Stop finds a server that does not name the tool", async () =>
+{
+    var folder = Directory.CreateDirectory(Path.Combine(temp, "Jos\u00e9's (tools)")).FullName;
+    File.WriteAllText(Path.Combine(folder, "server.ps1"), """
+        param($address, $port)
+        $server = [Net.Sockets.TcpListener]::new([Net.IPAddress]$address, $port); $server.Start()
+        while ($true) { Start-Sleep 1 }
+        """);
+    async Task Case(string id, string file, string text)
+    {
+        int port = FreePort();
+        var tool = new Tool { Id = id, WorkDir = folder, Port = port, DefaultPort = port, Owner = "no-such-program", Lan = LanMode.Script,
+            Path = Script(Path.Combine(folder, file), text.Replace("PORT", port.ToString())) };
+        var process = Start(tool);
+        await Until(() => Check(tool).Online || process.HasExited, id + " to open its port");
+        if (process.HasExited) throw new Exception(id + ": " + File.ReadAllText(Runner.LogFile(tool)));
+        await Runner.Stop(tool);
+        await Until(() => process.HasExited, id + " to end");
+    }
+    await Case("root-ps", "start.ps1", "$root = $PSScriptRoot\r\nSet-Location $PSScriptRoot\r\n# --host\r\n$list = '--host 127.0.0.1'\r\n& \"$root\\server.ps1\" 127.0.0.1 PORT\r\n");
+    await Case("root-bat", "start.bat", "@rem\r\n@set LIST=--host 127.0.0.1\r\n@powershell -NoProfile -ExecutionPolicy Bypass -File \"%~dp0server.ps1\" 127.0.0.1 PORT\r\n");
+});
+
+await Test("Sessions of a terminal tool are not counted, so Stop cannot close them", async () =>
+{
+    var session = Process.Start(new ProcessStartInfo("powershell.exe", "-NoProfile -Command Start-Sleep 60") { CreateNoWindow = true })!;
+    started.Add(session);
+    string Program() => Native.Processes().GetValueOrDefault(session.Id)?.Path ?? "";
+    await Until(() => Program() != "", "the session");
+    var tool = new Tool { Id = "session", Kind = Kind.Terminal, Path = Program() };
+    Equal(0, Check(tool).Pids.Count);
+    await Runner.Stop(tool);
+    Equal(false, session.HasExited);
+});
+
+await Test("A script copy keeps the original's bytes", () =>
+{
+    foreach (var encoding in new[] { System.Text.Encoding.Latin1, new System.Text.UTF8Encoding(true), System.Text.Encoding.Unicode })
+    {
+        byte[] Bytes(string address) => [.. encoding.GetPreamble(), .. encoding.GetBytes($"# caf\u00e9\r\nserver.exe --host {address}\r\n")];
+        var path = Path.Combine(temp, "bytes.ps1");
+        File.WriteAllBytes(path, Bytes("127.0.0.1"));
+        var copy = File.ReadAllBytes(Runner.ScriptCopy(new() { Id = "bytes", Path = path, Lan = LanMode.Script }, lan: true));
+        Equal(Convert.ToHexString(Bytes("0.0.0.0")), Convert.ToHexString(copy));
+    }
+    return Task.CompletedTask;
+});
+
+await Test("A vLLM config with any address but this PC's counts as shared", () =>
+{
+    foreach (var (host, shared) in new[] { ("127.0.0.1", false), ("localhost", false), ("0.0.0.0", true), ("192.168.1.5", true), ("\"::\" # all", true), ("", true) })
+    {
+        Script("shared.yaml", $"host: {host}\nport: 8000\n");
+        Equal((host, (bool?)shared), (host, Runner.ReadLan(new() { Path = Script("shared.bat", "vllm serve --config shared.yaml\r\n"), Lan = LanMode.Script })));
+    }
+    return Task.CompletedTask;
 });
 
 foreach (var p in started) if (!p.HasExited) { p.Kill(entireProcessTree: true); p.WaitForExit(); }

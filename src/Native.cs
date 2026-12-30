@@ -1,3 +1,4 @@
+using System.IO;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -118,6 +119,40 @@ public static class Native
         }
         finally { Marshal.FreeHGlobal(buf); }
     });
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr CreateFileW(string file, uint access, int share, IntPtr security, int mode, uint flags, IntPtr template);
+    [DllImport("kernel32.dll")]
+    static extern bool DeviceIoControl(IntPtr h, uint code, IntPtr input, int inputSize, byte[] output, int outputSize, out int returned, IntPtr overlapped);
+
+    /// <summary>
+    /// Where a symbolic link or junction goes, without following it. Null when the path is no link, and empty when it goes
+    /// anywhere but a drive letter or a relative path. FileInfo.LinkTarget cannot be used for this: it shortens network
+    /// targets such as \\?\unc\server and \\?\GLOBALROOT\Device\Mup\server to what looks like a relative path.
+    /// </summary>
+    public static string? LinkTarget(string path)
+    {
+        try { if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0) return null; }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return null; }
+        // OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT
+        var h = CreateFileW(path, 0, 7, 0, 3, 0x02200000, 0);
+        if (h == -1) return "";
+        var data = new byte[16384];
+        int size;
+        try { if (!DeviceIoControl(h, 0x000900A8 /* FSCTL_GET_REPARSE_POINT */, 0, 0, data, data.Length, out size, 0) || size < 20) return ""; }
+        finally { CloseHandle(h); }
+
+        uint tag = BitConverter.ToUInt32(data, 0);
+        bool symlink = tag == 0xA000000C, junction = tag == 0xA0000003;
+        // Other kinds, such as OneDrive files, only point elsewhere when this bit is set.
+        if (!symlink && !junction) return (tag & 0x20000000) == 0 ? null : "";
+        int start = (symlink ? 20 : 16) + BitConverter.ToUInt16(data, 8), length = BitConverter.ToUInt16(data, 10);
+        if (start + length > size) return "";
+        var target = Encoding.Unicode.GetString(data, start, length);
+        if (symlink && (data[16] & 1) != 0) return Path.IsPathRooted(target) || target.Contains(':') ? "" : target;
+        if (junction && target.StartsWith(@"\??\Volume{", StringComparison.OrdinalIgnoreCase)) return null; // a drive mounted in a folder
+        return target.Length > 6 && target.StartsWith(@"\??\") && char.IsAsciiLetter(target[4]) && target[5] == ':' && target[6] == '\\' ? target[4..] : "";
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     struct MemStatus
