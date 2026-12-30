@@ -17,7 +17,7 @@ public static class Info
 
         var (folder, exe) = Install(t);
         var used = t.Path.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase) ? ScriptPaths(t.Path).Where(Directory.Exists).ToList() : [];
-        Row("Installed in", t.StopScript != "" && t.Id == "paperclip" ? Linux(t.Path) : folder);
+        Row("Installed in", t.StopScript != "" && t.Known == "paperclip" ? Linux(t.Path) : folder);
         Row("Version", Version(t, folder, exe));
         if (used.Count > 0) Row("Folders it uses", string.Join("\n", used));
         if (!t.Path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)) Row("Started by", t.Path);
@@ -29,7 +29,7 @@ public static class Info
             if (s.Online && s.OnNetwork && Runner.LanAddress() is { Length: > 0 } ip) Row("LAN address", $"http://{ip}:{t.Port}{end}");
         }
         if (t.Lan != LanMode.None) Row("LAN sharing", s.Online ? s.OnNetwork ? "On" : "Off" : lanWanted ? "On when started" : "Off");
-        else if (t.Kind != Kind.Terminal) Row("LAN sharing", t.LanNote);
+        else if (t.Kind != Kind.Terminal) Row("LAN sharing", s.Online && s.OnNetwork ? "On, set by the tool itself" : t.LanNote);
         if (s.Online) Row("Running", Running(s.Pids));
         if (File.Exists(Runner.LogFile(t))) Row("Log", Runner.LogFile(t));
         return (Directory.Exists(folder) ? folder : Directory.Exists(t.WorkDir) ? t.WorkDir : "", rows);
@@ -38,9 +38,9 @@ public static class Info
     static (string Folder, string Exe) Install(Tool t)
     {
         static string Dir(string f) => Path.GetDirectoryName(f) ?? "";
-        if (t.Id == "vllm") return (Discovery.VllmRoot() ?? "", "");
-        if (t.Id == "unsloth") return (Dir(Dir(t.Path)), t.Path);
-        if (t.Id.EndsWith("-cli") && t.Kind == Kind.Terminal) return (Dir(t.Path), t.Path);
+        if (t.Known == "vllm") return (Discovery.VllmRoot() ?? "", "");
+        if (t.Known == "unsloth") return (Dir(Dir(t.Path)), t.Path);
+        if (t.Kind == Kind.Terminal) return (Dir(t.Path), t.Path);
         if (t.Path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))
         {
             if (t.Target != "") return (Dir(t.Target), t.Target);
@@ -58,7 +58,7 @@ public static class Info
     /// <summary>Full paths written in a script, with $env:NAME filled in.</summary>
     static IEnumerable<string> ScriptPaths(string script)
     {
-        var code = string.Join("\n", File.ReadAllLines(script).Where(l => !Discovery.IsComment(l)));
+        var code = LaunchScript.Code(Discovery.Read(Path.GetDirectoryName(script)!, Path.GetFileName(script)), ps: true);
         return Regex.Matches(code, @"['""]((?:[A-Z]:|\$env:\w+)\\[^'""\r\n]+)['""]", I)
             .Select(m => Regex.Replace(m.Groups[1].Value, @"^\$env:(\w+)", v => Environment.GetEnvironmentVariable(v.Groups[1].Value) ?? v.Value, I))
             .Where(p => Discovery.StaysLocal("", p)).Distinct();
@@ -82,12 +82,12 @@ public static class Info
     static string Version(Tool t, string folder, string exe)
     {
         string Find(string file, string pattern) =>
-            Discovery.LocalFile(folder, file) && Regex.Match(File.ReadAllText(Path.Combine(folder, file)), pattern) is { Success: true } m ? m.Groups[1].Value : "";
+            Regex.Match(Discovery.Read(folder, file), pattern) is { Success: true } m ? m.Groups[1].Value : "";
         try
         {
-            if (t.Id == "vllm") return Path.GetFileName(folder);
-            if (t.Id == "comfyui") return Find(@"ComfyUI\comfyui_version.py", @"__version__\s*=\s*""([^""]+)""");
-            if (t.Id == "unsloth" && Directory.Exists(Path.Combine(folder, @"unsloth_studio\Lib\site-packages")))
+            if (t.Known == "vllm") return Path.GetFileName(folder);
+            if (t.Known == "comfyui") return Find(@"ComfyUI\comfyui_version.py", @"__version__\s*=\s*""([^""]+)""");
+            if (t.Known == "unsloth" && Directory.Exists(Path.Combine(folder, @"unsloth_studio\Lib\site-packages")))
                 return Directory.EnumerateDirectories(Path.Combine(folder, @"unsloth_studio\Lib\site-packages"), "unsloth-*.dist-info")
                     .Select(d => Path.GetFileName(d)["unsloth-".Length..^".dist-info".Length]).FirstOrDefault() ?? "";
             if (Regex.Match(folder, @"\\WindowsApps\\[^\\_]+_([\d.]+)_", I) is { Success: true } pkg) return pkg.Groups[1].Value;

@@ -31,6 +31,8 @@ The launcher reads scripts and config files it did not write, so these are the r
   read local files.
 - A card says **Local only**, but the launcher starts the tool so that other computers can reach it.
 - Another user of the PC gets their script shown as one of your tools.
+- A cloned or downloaded folder takes the card, name or settings of another tool.
+- Starting or stopping a tool runs or ends a program that has nothing to do with it.
 - Another program can misuse the administrator step in `copilot-key.ps1`, or the certificate it trusts.
 - Text in a script or config file makes the launcher run something other than the tool on the card.
 
@@ -47,7 +49,13 @@ The launcher reads scripts and config files it did not write, so these are the r
 ## Known limits
 
 - The launcher cannot see a network option that is set inside another file a script calls. Once a tool is running, its
-  status comes from the open ports, so check there.
+  status comes from the open ports, and the card says when other computers can reach it.
+- When a script starts several servers for this PC only, turning LAN sharing on shares all of them. The launcher cannot
+  tell which one is meant for others.
+- A tool's name can come from its README, which can say anything. The card also shows the folder, and pointing at the
+  name shows the file it starts.
+- Before the first start of a script that Windows marked as downloaded, the launcher asks. `git clone` and some programs
+  that unpack ZIP files do not leave that mark.
 - On a PC with several accounts, Windows normally lets other users edit files in folders directly on `C:\`. The launcher
   skips folders and scripts that belong to another user, and asks before it first starts a tool that others can change.
   It cannot tell whether someone has edited one. Keep tools in your own profile on a shared PC.

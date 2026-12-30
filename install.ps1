@@ -8,9 +8,22 @@ $link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\N1XLaunch.lnk"
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $new = -not (Test-Path $exe)
 
-Get-Process N1XLaunch -ErrorAction SilentlyContinue | Where-Object Path -eq $exe | ForEach-Object { Stop-Process $_ -Force; $null = $_.WaitForExit(5000) }
+function Close-Launcher {
+    Get-Process N1XLaunch -ErrorAction SilentlyContinue | Where-Object Path -eq $exe | ForEach-Object { Stop-Process $_ -Force; $null = $_.WaitForExit(5000) }
+}
+function Move-Folder($from, $to) {
+    for ($i = 0; ; $i++) {
+        try { Rename-Item $from $to; return }
+        catch { if ($i -eq 10) { throw }; Start-Sleep -Milliseconds 500 }  # a virus scanner can hold new files for a moment
+    }
+}
 if ($Uninstall) {
-    Unregister-ScheduledTask N1XLaunch -Confirm:$false -ErrorAction SilentlyContinue
+    Close-Launcher
+    # A version from the installer has its own uninstaller, which also takes it off Windows' list of apps.
+    if (Test-Path "$target\unins000.exe") { Start-Process "$target\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait }
+    # Each user has a task of their own. Earlier versions called it just N1XLaunch.
+    Get-ScheduledTask N1XLaunch, "N1XLaunch-$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)" -ErrorAction SilentlyContinue |
+        Unregister-ScheduledTask -Confirm:$false
     Remove-ItemProperty $run N1XLaunch -ErrorAction SilentlyContinue
     Remove-Item $link, $target -Recurse -ErrorAction SilentlyContinue
     if (Test-Path $target) { throw "Some files are still in use. Close the programs that use $target and try again." }
@@ -20,8 +33,20 @@ if ($Uninstall) {
 # The PC's own processor; $env:PROCESSOR_ARCHITECTURE differs in an emulated PowerShell.
 $machine = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment').PROCESSOR_ARCHITECTURE
 $arch = if ($machine -eq 'ARM64') { 'arm64' } else { 'x64' }
-dotnet publish "$PSScriptRoot\src\N1XLaunch.csproj" -c Release -r "win-$arch" --self-contained false -o $target -v q --nologo
+# Built next to the old version and then swapped. A version from the installer has .NET in its folder, and does not
+# start when the files of both are mixed.
+$next = "$target.new"; $old = "$target.old"
+Remove-Item $next, $old -Recurse -ErrorAction SilentlyContinue
+if ((Test-Path $next) -or (Test-Path $old)) { throw "Some files are still in use. Close the programs that use $next or $old and try again." }
+dotnet publish "$PSScriptRoot\src\N1XLaunch.csproj" -c Release -r "win-$arch" --self-contained false -o $next -v q --nologo
 if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
+Close-Launcher
+if (Test-Path $target) {
+    Copy-Item "$target\unins*" $next  # so that Windows can still uninstall a version from the installer
+    Move-Folder $target $old
+}
+Move-Folder $next $target
+Remove-Item $old -Recurse -ErrorAction SilentlyContinue
 $s = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
 $s.TargetPath = $exe; $s.WorkingDirectory = $target; $s.Save()
 # On an update, keep the choice made with the switch in the launcher.

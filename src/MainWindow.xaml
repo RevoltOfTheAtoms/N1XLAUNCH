@@ -22,7 +22,7 @@
                   </Grid>
                   <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Content="&#xE712;" FontFamily="Segoe Fluent Icons" Padding="6,4" Margin="4,-4,-6,0" VerticalAlignment="Top" Click="MoreClick" AutomationProperties.Name="More options"/>
                   <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Content="&#xE946;" FontFamily="Segoe Fluent Icons" Padding="6,4" Margin="4,-4,-4,0" VerticalAlignment="Top" Click="InfoClick" ToolTip="Info" AutomationProperties.Name="Info"/>
-                  <StackPanel VerticalAlignment="Center">
+                  <StackPanel VerticalAlignment="Center" Background="Transparent" ToolTip="{Binding Source}">
                     <TextBlock Text="{Binding Name}" Foreground="{DynamicResource CardTitle}" FontFamily="{DynamicResource Head}" FontWeight="{DynamicResource HeadWeight}" FontSize="16" TextTrimming="CharacterEllipsis"/>
                     <TextBlock Text="{Binding Description}" Foreground="{DynamicResource Dim}" FontSize="12" TextTrimming="CharacterEllipsis"/>
                   </StackPanel>
@@ -98,13 +98,18 @@
     </Grid>
 
     <Grid x:Name="Overlay" Background="#B3000000" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
-      <Border x:Name="AskBox" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource CardLine}" BorderThickness="1" CornerRadius="10" Padding="24" Width="460" HorizontalAlignment="Center" VerticalAlignment="Center">
-        <StackPanel>
-          <TextBlock x:Name="AskTitle" FontFamily="{DynamicResource Head}" FontWeight="{DynamicResource HeadWeight}" FontSize="20" TextWrapping="Wrap"/>
-          <TextBlock x:Name="AskText" Foreground="{DynamicResource Dim}" TextWrapping="Wrap" Margin="0,8,0,0"/>
-          <StackPanel x:Name="Fields" Margin="0,8,0,0"/>
-          <StackPanel x:Name="AskButtons" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0"/>
-        </StackPanel>
+      <Border x:Name="AskBox" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource CardLine}" BorderThickness="1" CornerRadius="10" Padding="24" Margin="24" Width="460" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <DockPanel>
+          <!-- Docked, so that no text can push the buttons off the screen. -->
+          <StackPanel x:Name="AskButtons" DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0"/>
+          <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+            <StackPanel>
+              <TextBlock x:Name="AskTitle" FontFamily="{DynamicResource Head}" FontWeight="{DynamicResource HeadWeight}" FontSize="20" TextWrapping="Wrap"/>
+              <TextBlock x:Name="AskText" Foreground="{DynamicResource Dim}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+              <StackPanel x:Name="Fields" Margin="0,8,0,0"/>
+            </StackPanel>
+          </ScrollViewer>
+        </DockPanel>
       </Border>
     </Grid>
   </Grid>

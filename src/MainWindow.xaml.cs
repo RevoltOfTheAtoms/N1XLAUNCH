@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
@@ -22,7 +23,8 @@ public partial class MainWindow : Window
     public static readonly DependencyProperty ColumnsProperty = DependencyProperty.Register(nameof(Columns), typeof(int), typeof(MainWindow), new(3));
     public int Columns { get => (int)GetValue(ColumnsProperty); set => SetValue(ColumnsProperty, value); }
     TaskCompletionSource<int>? _asking;
-    bool _polling, _measuring;
+    Task? _poll;
+    bool _measuring;
 
     public MainWindow(bool boot)
     {
@@ -40,7 +42,7 @@ public partial class MainWindow : Window
             Every(30, () => Topmost = false, once: true);
         }
         Every(1, Tick);
-        Every(2, async () => { if (!_sliding) await Poll(); });
+        Every(2, async () => { if (!_sliding) await Poll(again: false); });
         Every(3, async () => { if (!_sliding) await Gauges(); });
         Every(300, async () => await Addresses());
         NetworkChange.NetworkAddressChanged += (_, _) => Dispatcher.BeginInvoke(async () =>
@@ -97,6 +99,8 @@ public partial class MainWindow : Window
             vm.Ready += OnReady;
             return vm;
         }).ToList();
+        if (_config.Unsaved)
+            try { _config.Save(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // the next change tries again
         ShowCards();
         _ = Poll();
     }
@@ -113,23 +117,25 @@ public partial class MainWindow : Window
         HiddenButton.Visibility = hidden > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    async Task Poll()
+    /// <summary>Updates what the cards show. A look that is already under way can be too old for the caller; again waits for a new one.</summary>
+    async Task Poll(bool again = true)
     {
-        if (_polling) return;
-        _polling = true;
-        try
+        while (_poll is { IsCompleted: false } busy)
         {
-            var tools = _tools;
-            var found = await Task.Run(() =>
-            {
-                var l = Native.Listeners(); var p = Native.Processes();
-                return tools.Select(t => Runner.Check(t.Tool, l, p)).ToList();
-            });
-            for (int i = 0; i < tools.Count; i++) tools[i].Apply(found[i]);
-            int online = _tools.Count(t => t.Running), shared = _tools.Count(t => t.Running && t.OnNetwork);
-            Summary.Text = $"{online} online, {shared} shared on LAN";
+            await Task.WhenAny(busy);
+            if (!again) return;
         }
-        finally { _polling = false; }
+        await (_poll = Look());
+    }
+
+    async Task Look()
+    {
+        var tools = _tools;
+        long now = Environment.TickCount64;
+        var found = await Task.Run(() => Runner.Check(tools.Select(t => t.Tool).ToList(), Native.Listeners(), Native.Processes()));
+        for (int i = 0; i < tools.Count; i++) tools[i].Apply(found[i], now);
+        int online = _tools.Count(t => t.Running), shared = _tools.Count(t => t.Running && t.OnNetwork);
+        Summary.Text = $"{online} online, {shared} shared on LAN";
     }
 
     static ToolVm Vm(object sender) => (ToolVm)((FrameworkElement)sender).DataContext;
@@ -138,9 +144,12 @@ public partial class MainWindow : Window
     {
         var vm = Vm(sender);
         if (vm.State == State.Online && vm.HasPage && !vm.Tool.OpensManager) { Browse(vm.Tool.OpenUrl); return; }
-        if (vm.State == State.Online && vm.Tool.ApiOnly) { Clipboard.SetText(vm.ApiUrl); Tell("API address copied", vm.ApiUrl); return; }
+        if (vm.State == State.Online && vm.Tool.ApiOnly) { if (Copy(vm.ApiUrl)) Tell("API address copied", vm.ApiUrl); return; }
+        if (vm.Busy) return; // a double click must not start it twice
+        vm.Busy = true;
         vm.OpenWhenReady = vm.HasPage && !vm.Tool.OpensManager;
-        await StartTool(vm);
+        try { await StartTool(vm); }
+        finally { vm.Busy = false; }
     }
 
     async Task StartTool(ToolVm vm)
@@ -163,12 +172,10 @@ public partial class MainWindow : Window
                 else if (a < 0 || !t.OpensManager) return;
             }
         }
-        if (!vm.TrustFolder && await Task.Run(() => Discovery.OtherUsers() && Discovery.OthersCanChange(t)))
+        if (!vm.Trusted && await Task.Run(() => Discovery.Doubt(t)) is { } doubt)
         {
-            if (await Ask($"Other users of this PC can change {t.Name}", $"Its files are in {Path.GetDirectoryName(t.Path)}, where other accounts can edit them, " +
-                "and starting it runs them as you. Only start it if you trust everyone who uses this PC. Moving it to your own user folder prevents this.",
-                "Start anyway", "Cancel") != 0) return;
-            vm.Prefs.TrustFolder = true;
+            if (await Ask($"Start {t.Name}?", doubt + " Starting it runs it with your permissions, so only do that when you trust it.", "Cancel", "Start anyway") != 1) return;
+            vm.Prefs.Trusted = true;
             _config.Save();
         }
         try
@@ -183,11 +190,16 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>The next port that is neither open nor set for another tool.</summary>
+    /// <summary>The next port that is neither open nor set for another tool, and that Windows does not keep for itself.</summary>
     int FreePort(int after)
     {
         var used = Native.Listeners().Select(l => l.Port).Concat(_tools.Select(t => t.Tool.Port)).ToHashSet();
-        return Enumerable.Range(after + 1, 200).FirstOrDefault(p => p < 65536 && !used.Contains(p));
+        static bool Opens(int port)
+        {
+            try { using var l = new TcpListener(IPAddress.Loopback, port); l.Start(); return true; }
+            catch (SocketException) { return false; }
+        }
+        return Enumerable.Range(after + 1, 200).FirstOrDefault(p => p < 65536 && !used.Contains(p) && Opens(p));
     }
 
     /// <summary>Saves a port. A running tool is restarted, or it would no longer be found on its old port.</summary>
@@ -235,6 +247,8 @@ public partial class MainWindow : Window
     {
         if (vm.OpenWhenReady) Browse(vm.Tool.OpenUrl);
         vm.OpenWhenReady = false;
+        if (vm.Exposed) Tell($"{vm.Name} is open to your network", "It was started as Local only, but other computers can reach it anyway, so another setting " +
+            "in the tool itself decides that. Stop it if you do not want this.");
     }
 
     async void StopClick(object sender, RoutedEventArgs e) => await StopTool(Vm(sender));
@@ -306,18 +320,18 @@ public partial class MainWindow : Window
         var menu = new ContextMenu { PlacementTarget = (UIElement)sender };
         void Item(string text, Action run, bool enabled = true)
         {
-            var i = new MenuItem { Header = text, IsEnabled = enabled };
+            var i = new MenuItem { Header = Plain(text), IsEnabled = enabled };
             i.Click += (_, _) => run();
             menu.Items.Add(i);
         }
         if (vm.Running && vm.OnNetwork && Runner.LanAddress() is { Length: > 0 } ip)
         {
             var url = $"http://{ip}:{vm.Tool.Port}";
-            Item("Copy LAN address  " + url, () => Clipboard.SetText(url));
+            Item("Copy LAN address  " + url, () => Copy(url));
         }
         if (vm.HasPage) Item("Open in browser", () => Browse(vm.Tool.OpenUrl), vm.Running);
         if (vm.Tool.Kind == Kind.Server) Item("View log", () => Shell(Runner.LogFile(vm.Tool)), File.Exists(Runner.LogFile(vm.Tool)));
-        if (Directory.Exists(vm.Tool.WorkDir)) Item("Open folder", () => Shell(vm.Tool.WorkDir));
+        if (Directory.Exists(vm.Tool.WorkDir)) Item("Open folder", () => OpenFolder(vm.Tool.WorkDir));
         menu.Items.Add(new Separator());
         Item(vm.Pinned ? "Unpin" : "Pin to top", () => { vm.Prefs.Pinned = !vm.Pinned; _config.Save(); ShowCards(); });
         if (vm.Tool.Kind == Kind.Server && vm.Tool.CanSetPort) Item("Change port", () => _ = AskPort(vm));
@@ -353,7 +367,7 @@ public partial class MainWindow : Window
         int a = await Ask(vm.Name, vm.Description, "Close", folder != "" ? "Open folder" : "");
         Fields.Children.Clear();
         AskBox.Width = 460;
-        if (a == 1) Shell(folder);
+        if (a == 1) OpenFolder(folder);
     }
 
     void HiddenClick(object sender, RoutedEventArgs e)
@@ -361,7 +375,7 @@ public partial class MainWindow : Window
         var menu = new ContextMenu { PlacementTarget = HiddenButton };
         foreach (var vm in _tools.Where(t => t.Hidden))
         {
-            var i = new MenuItem { Header = "Show " + vm.Name };
+            var i = new MenuItem { Header = Plain("Show " + vm.Name) };
             i.Click += (_, _) => { vm.Prefs.Hidden = false; _config.Save(); ShowCards(); };
             menu.Items.Add(i);
         }
@@ -428,7 +442,7 @@ public partial class MainWindow : Window
             {
                 Id = "custom-" + Guid.NewGuid().ToString("N")[..8], Custom = true, Name = name.Text.Trim() is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(file),
                 Description = "Added by you", Kind = server ? Kind.Server : Kind.App, Path = file, Args = args.Text.Trim(), WorkDir = dir, Port = p,
-                Owner = server ? Regex.Escape(dir) : "", Process = server ? "" : Regex.Escape(file), Icon = file,
+                Owner = server ? Discovery.Inside(dir) : "", Process = server ? "" : Regex.Escape(file), Icon = file,
                 Lan = server && lan.Text.Contains("{host}") ? LanMode.Args : LanMode.None, LanArgs = lan.Text.Trim(), LanNote = server ? "No network option set" : "Managed inside the app",
             });
             _config.Save();
@@ -510,11 +524,11 @@ public partial class MainWindow : Window
         {
             try
             {
-                using var p = Process.Start(new ProcessStartInfo("nvidia-smi", "--id=0 --query-gpu=memory.used,memory.total --format=csv,noheader,nounits") { RedirectStandardOutput = true, CreateNoWindow = true, UseShellExecute = false })!;
+                using var p = Process.Start(new ProcessStartInfo(Native.NvidiaSmi, "--id=0 --query-gpu=memory.used,memory.total --format=csv,noheader,nounits") { RedirectStandardOutput = true, CreateNoWindow = true, UseShellExecute = false })!;
                 if (!p.WaitForExit(5000)) { p.Kill(); return ""; }
                 return p.StandardOutput.ReadLine() ?? "";
             }
-            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { return ""; }
+            catch (Exception) { return ""; } // no NVIDIA driver
         });
         _measuring = false;
         var v = line.Split(',');
@@ -533,7 +547,7 @@ public partial class MainWindow : Window
     {
         var b = (Button)s;
         if (b.Content is not string ip || !IPAddress.TryParse(ip, out _)) return;
-        Clipboard.SetText(ip);
+        if (!Copy(ip)) return;
         b.Content = "Copied";
         await Task.Delay(900);
         if (b.Content is "Copied") b.Content = ip;
@@ -544,8 +558,14 @@ public partial class MainWindow : Window
     void CloseClick(object s, RoutedEventArgs e) => Close();
     void BootToggled(object s, RoutedEventArgs e)
     {
-        if (!IsLoaded) return; // set by the constructor
-        SignIn.Set(Boot.IsChecked == true);
+        bool on = Boot.IsChecked == true;
+        if (!IsLoaded || on == SignIn.Enabled) return; // set by the constructor, or put back below
+        try { SignIn.Set(on); }
+        catch (Exception x) // from the Windows task scheduler
+        {
+            Boot.IsChecked = !on;
+            Tell("Opening at sign-in was not changed", x.Message);
+        }
     }
 
     // ---- Theme ----
@@ -568,6 +588,15 @@ public partial class MainWindow : Window
 
     static void Browse(string url) => Shell(url);
     static void Shell(string what) => Process.Start(new ProcessStartInfo(what) { UseShellExecute = true })?.Dispose();
+    /// <summary>With a backslash at the end. For C:\tool, Windows would run C:\tool.bat when there is one.</summary>
+    static void OpenFolder(string folder) => Shell(folder.TrimEnd('\\') + "\\");
+    /// <summary>In a menu, one underscore only marks the next letter as a shortcut.</summary>
+    static string Plain(string text) => text.Replace("_", "__");
+    bool Copy(string text)
+    {
+        try { Clipboard.SetText(text); return true; }
+        catch (System.Runtime.InteropServices.ExternalException) { Tell("Could not copy", "Another program is using the clipboard. Try again."); return false; }
+    }
 
     /// <summary>Saves a picture of the window without taking over the screen. For checking the layout.</summary>
     public async Task Shoot(string file, bool edit, string? info)

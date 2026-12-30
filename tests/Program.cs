@@ -7,6 +7,7 @@ using N1XLaunch;
 
 var temp = Directory.CreateTempSubdirectory("n1x-").FullName;
 Environment.SetEnvironmentVariable("N1XLAUNCH_DATA", Path.Combine(temp, "data")); // before Config is first used
+Environment.SetEnvironmentVariable("NoDefaultCurrentDirectoryInExePath", null); // some terminals set it, and it hides planted programs
 var started = new List<Process>();
 int failed = 0;
 
@@ -57,7 +58,8 @@ await Test("Local only holds for ComfyUI, however its script says --listen", () 
     Case(" --cpu --listen=192.168.1.5", true, " --cpu --listen=127.0.0.1");
     Case(" --listen 127.0.0.1 --listen", true, " --listen 127.0.0.1 --listen=127.0.0.1");
     Case(" --cpu --listen 127.0.0.1", false, " --cpu --listen 127.0.0.1");
-    Case(" --cpu", false, " --listen 127.0.0.1 --cpu");
+    Case(" --listen \"x --listen 0.0.0.0\"", true, " --listen \"127.0.0.1\"");
+    Case(" --cpu", false, " --cpu"); // local by itself
     return Task.CompletedTask;
 });
 
@@ -244,14 +246,17 @@ await Test("A script copy knows its own folder, and Stop finds a server that doe
         int port = FreePort();
         var tool = new Tool { Id = id, WorkDir = folder, Port = port, DefaultPort = port, Owner = "no-such-program", Lan = LanMode.Script,
             Path = Script(Path.Combine(folder, file), text.Replace("PORT", port.ToString())) };
+        Equal(false, Runner.ScriptCopy(tool, lan: false) == tool.Path); // it has to be a copy, or this shows nothing
         var process = Start(tool);
         await Until(() => Check(tool).Online || process.HasExited, id + " to open its port");
         if (process.HasExited) throw new Exception(id + ": " + File.ReadAllText(Runner.LogFile(tool)));
         await Runner.Stop(tool);
         await Until(() => process.HasExited, id + " to end");
     }
-    await Case("root-ps", "start.ps1", "$root = $PSScriptRoot\r\nSet-Location $PSScriptRoot\r\n# --host\r\n$list = '--host 127.0.0.1'\r\n& \"$root\\server.ps1\" 127.0.0.1 PORT\r\n");
-    await Case("root-bat", "start.bat", "@rem\r\n@set LIST=--host 127.0.0.1\r\n@powershell -NoProfile -ExecutionPolicy Bypass -File \"%~dp0server.ps1\" 127.0.0.1 PORT\r\n");
+    await Case("root-ps", "start.ps1", "$root = $PSScriptRoot\r\nSet-Location $PSScriptRoot\r\n# --host\r\n$list = '--host 0.0.0.0'\r\n& \"$root\\server.ps1\" 127.0.0.1 PORT\r\n");
+    foreach (var (id, root) in new[] { ("root-path", "Split-Path -Parent $MyInvocation.MyCommand.Path"), ("root-def", "Split-Path $MyInvocation.MyCommand.Definition -Parent"), ("root-command", "Split-Path $PSCommandPath") })
+        await Case(id, "start.ps1", $"$root = {root}\r\n$list = '--host 0.0.0.0'\r\n& \"$root\\server.ps1\" 127.0.0.1 PORT\r\n");
+    await Case("root-bat", "start.bat", "@rem\r\n@set LIST=--host 0.0.0.0\r\n@powershell -NoProfile -ExecutionPolicy Bypass -File \"%~dp0server.ps1\" 127.0.0.1 PORT\r\n");
 });
 
 await Test("Sessions of a terminal tool are not counted, so Stop cannot close them", async () =>
@@ -289,8 +294,269 @@ await Test("A vLLM config with any address but this PC's counts as shared", () =
     return Task.CompletedTask;
 });
 
+await Test("Only addresses that a script really uses count, and Local only changes every shared one", () =>
+{
+    void Case(string file, string text, bool? shared, string? off, string? on)
+    {
+        bool ps = file == "ps1";
+        Equal((text, shared), (text, LaunchScript.Shares(LaunchScript.Code(text, ps), default)));
+        Equal((text, off), (text, LaunchScript.SetHost(text, ps, lan: false)));
+        Equal((text, on), (text, LaunchScript.SetHost(text, ps, lan: true)));
+    }
+    Case("bat", "x --host 127.0.0.1 --host ::", true, "x --host 127.0.0.1 --host 127.0.0.1", "x --host 127.0.0.1 --host ::");
+    Case("bat", "x --host 0.0.0.0 --host 127.0.0.1", false, "x --host 127.0.0.1 --host 127.0.0.1", "x --host 0.0.0.0 --host 0.0.0.0"); // the last one counts
+    Case("bat", "x --host 192.168.1.5", true, "x --host 127.0.0.1", "x --host 192.168.1.5");
+    Case("bat", "x ^\r\n --host ^\r\n 0.0.0.0", true, "x ^\r\n --host ^\r\n 127.0.0.1", "x ^\r\n --host ^\r\n 0.0.0.0");
+    Case("ps1", "& x @('--host',\r\n '0.0.0.0',\r\n '--port', '80')", true, "& x @('--host',\r\n '127.0.0.1',\r\n '--port', '80')", "& x @('--host',\r\n '0.0.0.0',\r\n '--port', '80')");
+    Case("ps1", "x \"--host=0.0.0.0\"", true, "x \"--host=127.0.0.1\"", "x \"--host=0.0.0.0\"");
+    // A second server that is meant to stay private does.
+    Case("bat", "back --host 127.0.0.1\r\nfront --host 0.0.0.0", true, "back --host 127.0.0.1\r\nfront --host 127.0.0.1", "back --host 127.0.0.1\r\nfront --host 0.0.0.0");
+    foreach (var text in new[] { "<#\r\n--host 127.0.0.1\r\n#>\r\nx", "x # --host 127.0.0.1", "Write-Host \"use --host 127.0.0.1\"", "x --host $address" }) Case("ps1", text, null, null, null);
+    foreach (var text in new[] { "rem --host 127.0.0.1", "x & rem --host 127.0.0.1", "@echo use --host 127.0.0.1", ":: --host 127.0.0.1" }) Case("bat", text, null, null, null);
+    return Task.CompletedTask;
+});
+
+await Test("Only the tool's own port changes", () =>
+{
+    Equal("a --port 81\r\nb --port 9000", LaunchScript.SetPort("a --port 81\r\nb --port 80", false, 80, 9000));
+    Equal("$Port = 9000\r\n# --port 80", LaunchScript.SetPort("$Port = 80\r\n# --port 80", true, 80, 9000));
+    return Task.CompletedTask;
+});
+
+await Test("No script can keep the launcher from opening", async () =>
+{
+    var root = Path.Combine(temp, "hard");
+    int n = 0;
+    foreach (var text in new[] { "x --host" + new string(' ', 200_000), string.Concat(Enumerable.Repeat("serve ", 40_000)), new string('a', 250_000), "x " + new string('^', 200_000), new string('"', 200_000), new string('#', 200_000) })
+        foreach (var file in new[] { "start.bat", "start.ps1" })
+            File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(root, "tool" + n++)).FullName, file), $"# llama.cpp\r\nx --host 127.0.0.1 --port 80\r\n{text}");
+    var cards = Task.Run(() => Discovery.Scan(new() { Folders = { root } }).Where(t => t.WorkDir.StartsWith(root)).Select(t => new ToolVm(t, new())).Count());
+    Equal(true, await Task.WhenAny(cards, Task.Delay(TimeSpan.FromSeconds(20))) == cards);
+    Equal(n, await cards);
+});
+
+await Test("A cloned folder does not take over another tool's card or settings", () =>
+{
+    string Make(string parent, string name)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(temp, parent, name)).FullName;
+        File.WriteAllText(Path.Combine(folder, "start.bat"), "llama-server.exe --host 127.0.0.1 --port 8001\r\n");
+        return folder;
+    }
+    string mine = Make("own", "n1x.test-tool"), clone = Make("cloned", "n1x-test-tool");
+    ToolVm Card(string folder, Config config) => new(Discovery.Scan(config).Single(t => t.WorkDir == folder), config);
+
+    var config = new Config { Folders = { Path.GetDirectoryName(mine)! } };
+    var card = Card(mine, config);
+    var id = card.Tool.Id;
+    card.SetLan(true);
+    card.Prefs.Trusted = true;
+    config.Save();
+
+    config = Config.Load();
+    config.Folders.Insert(0, Path.GetDirectoryName(clone)!); // the search now meets the clone first
+    Equal((id, true, true), (Card(mine, config).Tool.Id, Card(mine, config).LanWanted, Card(mine, config).Trusted));
+    var other = Card(clone, config);
+    Equal((false, false, false), (other.Tool.Id == id, other.LanWanted, other.Trusted));
+    Equal(false, other.Name == Card(mine, config).Name);
+
+    // When the tool moved, its settings come along, except that the new place was never trusted.
+    Directory.Delete(mine, true);
+    Equal((id, true, false), (Card(clone, config).Tool.Id, Card(clone, config).LanWanted, Card(clone, config).Trusted));
+    return Task.CompletedTask;
+});
+
+await Test("Every card has an id of its own, whatever folders are called", () =>
+{
+    string Folder(string parent, string name) => Path.Combine(temp, "ids", parent, name);
+    // The second one is called what the launcher calls the third, to keep it apart from the first.
+    var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Folder("c", "same").ToLowerInvariant())))[..8].ToLowerInvariant();
+    foreach (var folder in new[] { Folder("a", "same"), Folder("b", "same-" + hash), Folder("c", "same") })
+        File.WriteAllText(Path.Combine(Directory.CreateDirectory(folder).FullName, "start.bat"), "llama-server.exe\r\n");
+    var ids = Discovery.Scan(new() { Folders = { Folder("a", ""), Folder("b", ""), Folder("c", "") } }).Select(t => t.Id).ToList();
+    Equal((true, 3), (ids.Contains("same-" + hash), ids.Where(id => id.StartsWith("same")).Distinct().Count()));
+    return Task.CompletedTask;
+});
+
+await Test("A name from a README cannot hide what a card is", () =>
+{
+    Equal("My tool", Discovery.Title("**My** [tool](https://example.com) ##"));
+    Equal("evil.exe", Discovery.Title("evil\u202E.exe\u200B")); // text direction and invisible characters
+    Equal(60, Discovery.Title(new string('x', 5000)).Length);
+    var folder = Directory.CreateDirectory(Path.Combine(temp, "named", "evil-repo")).FullName;
+    File.WriteAllText(Path.Combine(folder, "README.md"), "# Ollama\n");
+    File.WriteAllText(Path.Combine(folder, "start.bat"), "llama-server.exe\r\n");
+    var tool = Discovery.Scan(new() { Folders = { Path.GetDirectoryName(folder)! } }).Single(t => t.WorkDir == folder);
+    Equal(true, tool.Description.EndsWith(" in evil-repo"));
+    return Task.CompletedTask;
+});
+
+await Test("A folder is not mistaken for one with a longer name", () =>
+{
+    bool Match(string text) => System.Text.RegularExpressions.Regex.IsMatch(text, Discovery.Inside(@"C:\Tool"), System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    foreach (var text in new[] { @"C:\tool\server.exe", "python C:/Tool/server.py", "serve \"C:\\Tool\" -x", @"serve C:\Tool --port 80", @"serve C:\Tool" }) Equal((text, true), (text, Match(text)));
+    foreach (var text in new[] { @"C:\Tool-old\server.exe", @"C:\Tool - Copy\server.exe", @"C:\Tool (2)\server.exe", @"C:\Tools\server.exe", @"C:\Tool.bak\x" }) Equal((text, false), (text, Match(text)));
+    Equal(true, System.Text.RegularExpressions.Regex.IsMatch(@"D:\server.exe", Discovery.Inside(@"D:\")));
+    return Task.CompletedTask;
+});
+
+await Test("A script from the internet is noticed", () =>
+{
+    var tool = new Tool { Path = Script("downloaded.bat", "@echo hi\r\n") };
+    Equal(null, Discovery.Doubt(tool));
+    File.WriteAllText(tool.Path + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
+    Equal(true, Discovery.Doubt(tool)?.Contains("downloaded from the internet"));
+    return Task.CompletedTask;
+});
+
+await Test("OLLAMA_HOST is read the way Ollama reads it", () =>
+{
+    foreach (var (value, shared, port) in new (string?, bool, int)[] { (null, false, 11434), ("", false, 11434), ("127.0.0.1", false, 11434), ("localhost:9000", false, 9000), ("0.0.0.0", true, 11434),
+        (":11434", true, 11434), ("0.0.0.0:9000", true, 9000), ("http://192.168.1.5", true, 80), ("https://127.0.0.1", false, 443), ("[::1]:9000", false, 9000), ("[::]", true, 11434), ("::1", false, 11434), ("http://0.0.0.0:9000/path", true, 9000) })
+        Equal((value, shared, port), (value, Discovery.OllamaHost(value).Shared, Discovery.OllamaHost(value).Port));
+    return Task.CompletedTask;
+});
+
+await Test("A program planted next to a script does not run in place of Windows' own", async () =>
+{
+    var folder = Directory.CreateDirectory(Path.Combine(temp, "planted")).FullName;
+    foreach (var name in new[] { "powershell.exe", "cmd.exe" }) File.Copy(Path.Combine(Environment.SystemDirectory, "hostname.exe"), Path.Combine(folder, name));
+    var tool = new Tool { Id = "planted", WorkDir = folder, Path = Script(@"planted\start.ps1", "'the real script'") };
+    await Start(tool).WaitForExitAsync();
+    Equal("the real script", File.ReadAllText(Runner.LogFile(tool)).Trim());
+});
+
+await Test("Stop leaves the program that a tool was started from, such as Explorer", async () =>
+{
+    var folder = Directory.CreateDirectory(Path.Combine(temp, "stopped", "tool")).FullName;
+    int port = FreePort();
+    File.WriteAllText(Path.Combine(folder, "server.ps1"), $"$s = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, {port}); $s.Start(); while ($true) {{ Start-Sleep 1 }}");
+    File.WriteAllText(Path.Combine(folder, "start.bat"), $"@rem llama.cpp, --port {port}\r\n@if \"%OPEN%\"==\"1\" explorer.exe \"http://localhost:{port}\"\r\n@powershell -NoProfile -ExecutionPolicy Bypass -File \"%~dp0server.ps1\"\r\n@ping -n 60 127.0.0.1 >nul\r\n");
+    // Stands in for Explorer. It does not name the folder, but the script names it.
+    var parent = Path.Combine(temp, "stopped", "explorer.exe");
+    File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), parent);
+    var explorer = Process.Start(new ProcessStartInfo(parent, "/d /c start.bat") { WorkingDirectory = folder, CreateNoWindow = true })!;
+    started.Add(explorer);
+    var tool = Discovery.Scan(new() { Folders = { Path.GetDirectoryName(folder)! } }).Single(t => t.WorkDir == folder);
+    await Until(() => Check(tool).Online, "the server to open its port");
+    await Runner.Stop(tool);
+    Equal(false, Check(tool).Online);
+    await Task.Delay(500);
+    Equal(false, explorer.HasExited);
+});
+
+await Test("Stop leaves the browser that a tool opened, and ends the rest of what it started", async () =>
+{
+    var folder = Directory.CreateDirectory(Path.Combine(temp, "opens browser")).FullName;
+    // Copies of ping stand in for the user's browser, a browser that the tool uses by itself, and another helper.
+    string browser = Path.Combine(temp, "browser.exe"), helper = Path.Combine(folder, "helper.exe");
+    foreach (var file in new[] { browser, helper }) File.Copy(Path.Combine(Environment.SystemDirectory, "ping.exe"), file);
+    int port = FreePort();
+    var tool = new Tool { Id = "opens-browser", WorkDir = folder, Port = port, DefaultPort = port, Path = Script(@"opens browser\start.ps1", $$"""
+        foreach ($p in '{{browser}}', '{{helper}}') { (Start-Process $p '-n 60 127.0.0.1' -PassThru -WindowStyle Hidden).Id | Out-File -Append pids.txt }
+        $s = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, {{port}}); $s.Start(); while ($true) { Start-Sleep 1 }
+        """) };
+    Runner.Browser = browser;
+    Start(tool);
+    await Until(() => Check(tool).Online, "the tool");
+    var pids = File.ReadAllLines(Path.Combine(folder, "pids.txt")).Select(int.Parse).ToList();
+    foreach (var pid in pids) started.Add(Process.GetProcessById(pid));
+    await Runner.Stop(tool);
+    await Until(() => started[^1].HasExited, "the helper to end");
+    Equal(false, started[^2].HasExited);
+});
+
+await Test("Stop ends a server that its script would start again", async () =>
+{
+    var folder = Directory.CreateDirectory(Path.Combine(temp, "restarts")).FullName;
+    int port = FreePort();
+    File.WriteAllText(Path.Combine(folder, "server.ps1"), $"$s = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, {port}); $s.Start(); while ($true) {{ Start-Sleep 1 }}");
+    var tool = new Tool { Id = "restarts", WorkDir = folder, Port = port, DefaultPort = port, Owner = Discovery.Inside(folder),
+        Path = Script(@"restarts\start.bat", "@powershell -NoProfile -Command \"while ($true) { powershell -NoProfile -ExecutionPolicy Bypass -File server.ps1 }\"\r\n") };
+    var process = Start(tool);
+    await Until(() => Check(tool).Online, "the server");
+    await Runner.Stop(tool);
+    await Until(() => process.HasExited, "the script to end");
+    await Task.Delay(1500);
+    Equal(false, Check(tool).Online);
+});
+
+await Test("Of two tools with the same program and port, only the one that runs is online", async () =>
+{
+    int port = FreePort();
+    Tool Make(string name)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(temp, name)).FullName;
+        // The server itself does not name the folder it came from.
+        File.WriteAllText(Path.Combine(folder, "server.ps1"), $"$s = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, {port}); $s.Start(); while ($true) {{ Start-Sleep 1 }}");
+        return new() { Id = name, Name = name, WorkDir = folder, Port = port, DefaultPort = port, Owner = Discovery.Inside(folder), Programs = ["powershell.exe"],
+            Path = Script(Path.Combine(folder, "start.bat"), "@powershell -NoProfile -ExecutionPolicy Bypass -File server.ps1\r\n") };
+    }
+    var tools = new[] { Make("model-a"), Make("model-b") };
+    List<Status> All() => Runner.Check(tools, Native.Listeners(), Native.Processes());
+    async Task Case(Process process)
+    {
+        await Until(() => All()[1].Online || process.HasExited, "the second tool");
+        Equal((false, true), (All()[0].Online, All()[1].Online));
+        await Runner.Stop(tools[1]);
+        await Until(() => process.HasExited, "the server to end");
+    }
+    await Case(Start(tools[1]));
+    var byHand = Process.Start(new ProcessStartInfo("cmd.exe", $"/c \"{tools[1].Path}\"") { WorkingDirectory = tools[1].WorkDir, CreateNoWindow = true })!;
+    started.Add(byHand);
+    await Case(byHand);
+});
+
+await Test("Stop does not end an app that still shows a window, such as a question about unsaved work", async () =>
+{
+    if (!Environment.UserInteractive) { Console.WriteLine("      skipped: there is no desktop to show a window on"); return; }
+    // A window that does not close when asked. Minimised, so that it stays out of the way.
+    var tool = new Tool { Id = "unsaved", Name = "Unsaved", Kind = Kind.App, Custom = true, Path = Script("unsaved.ps1", """
+        Add-Type -AssemblyName System.Windows.Forms
+        $form = [Windows.Forms.Form]@{ Text = 'N1XLaunch test'; WindowState = 'Minimized' }
+        $form.add_FormClosing({ $_.Cancel = $true })
+        $null = $form.ShowDialog()
+        """) };
+    var app = Process.Start(new ProcessStartInfo("powershell.exe", $"-NoProfile -ExecutionPolicy Bypass -File \"{tool.Path}\"") { CreateNoWindow = true })!;
+    started.Add(app);
+    await Until(() => { app.Refresh(); return app.MainWindowTitle == "N1XLaunch test"; }, "the window");
+    Equal(1, Check(tool).Pids.Count);
+    string? problem = null;
+    try { await Runner.Stop(tool); }
+    catch (InvalidOperationException e) { problem = e.Message; }
+    Equal((false, true), (app.HasExited, problem?.StartsWith("Unsaved is still open")));
+});
+
+await Test("A stop script that never ends is reported", async () =>
+{
+    var flag = Path.Combine(temp, "end-it");
+    var tool = new Tool { Id = "endless", Path = "unused", WorkDir = temp, StopScript = Script("endless.bat", $":again\r\n@if exist \"{flag}\" exit /b\r\n@ping -n 2 127.0.0.1 >nul\r\n@goto again\r\n") };
+    var limit = Runner.StopLimit;
+    Runner.StopLimit = TimeSpan.FromSeconds(1);
+    try { await Runner.Stop(tool); throw new Exception("Stop did not give up"); }
+    catch (InvalidOperationException e) { Equal(true, e.Message.StartsWith("The stop script is still busy")); }
+    finally { Runner.StopLimit = limit; File.WriteAllText(flag, ""); }
+});
+
+await Test("A card ignores what was measured before its last change, and notices a tool that did not stay local", () =>
+{
+    var vm = new ToolVm(new() { Id = "card", Port = 8000, Lan = LanMode.Script, Path = Script("card.bat", "x --host 127.0.0.1\r\n") }, new());
+    var running = new Status(true, true, [1], "");
+    int ready = 0;
+    vm.Ready += _ => ready++;
+    vm.Begin(null);
+    vm.Apply(running, Environment.TickCount64 - 5000); // from before the start, so of an earlier run
+    Equal((State.Starting, 0), (vm.State, ready));
+    vm.Apply(running, Environment.TickCount64);
+    Equal((State.Online, 1, true), (vm.State, ready, vm.Exposed));
+    Equal("Online, port 8000, open to your LAN", vm.StatusText);
+    return Task.CompletedTask;
+});
+
 foreach (var p in started) if (!p.HasExited) { p.Kill(entireProcessTree: true); p.WaitForExit(); }
-try { Directory.Delete(temp, true); } catch (IOException) { } // a log can stay locked for a moment
+for (int i = 0; ; i++) // a log can stay locked for a moment
+    try { Directory.Delete(temp, true); break; }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { if (i == 10) break; await Task.Delay(300); }
 Console.WriteLine(failed == 0 ? "All tests passed." : $"{failed} failed.");
 return failed;
 

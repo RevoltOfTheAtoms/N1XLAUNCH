@@ -10,4 +10,5 @@ if (EventWaitHandle.TryOpenExisting("N1XLaunch.Show", out var show)) { show.Set(
 
 // Explorer starts it, which keeps it outside this package.
 var launcher = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "N1XLaunch", "N1XLaunch.exe");
-Process.Start("explorer.exe", $"\"{launcher}\"");
+var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+Process.Start(Path.Combine(windows, "explorer.exe"), $"\"{launcher}\"");

@@ -49,6 +49,12 @@ Add `-Remove` to undo it.
 It scans at every start; **Scan again** or F5 does it on demand. Use **Add a tool** for anything it misses, and
 the **...** menu on a card to rename, pin, hide or edit it. Pinned tools get their own row at the top.
 
+Point at a name to see the file that the card starts. Tools with the same name get their folder behind it. Before the
+first start of a script that was downloaded, or that other users of the PC can change, the launcher asks.
+
+**Stop** ends a tool and everything it started, except your browser. An app gets 5 seconds to close by itself, and stays
+open when it still shows a window, such as a question about unsaved work.
+
 The info button on a card shows where the tool is installed, its version, addresses and running process.
 
 The header shows this laptop's internal IP. Click it to copy it.
@@ -73,13 +79,17 @@ Programs that connect to a tool need the new port as well.
 
 | Tool | What the switch changes |
 |---|---|
-| ComfyUI, launch scripts | Runs a copy of the script with only the network address replaced. The original is not edited. |
+| ComfyUI, launch scripts | Runs a copy of the script with only the network address replaced, when it needs another one. The original is not edited. |
 | SillyTavern, Unsloth and similar | Adds the tool's own network option when starting it |
 | Ollama | Ollama's own "expose to the network" setting |
 | vLLM | The `host:` line in the vLLM Monitor profiles |
 
 A running tool has to restart for the change to apply. The status comes from the open network ports, so
-a tool started outside the launcher is shown correctly too.
+a tool started outside the launcher is shown correctly too, and a tool that opens itself to the network says so on
+its card.
+
+When the Windows variable `OLLAMA_HOST` is set to something else than this PC, Ollama follows that, and its card has no
+switch.
 
 Sharing makes a tool reachable by everyone on the network. Many of these tools have no password.
 
@@ -88,6 +98,7 @@ Sharing makes a tool reachable by everyone on the network. Many of these tools h
 Settings, logs and script copies are in `%LOCALAPPDATA%\N1XLaunch`.
 
 For testing: `N1XLaunch.exe --scan`, `--info`, `--start ID`, `--stop ID`, `--lan ID on|off`, `--port ID NUMBER`, `--signin on|off`, with the output sent to a file.
+`--start` refuses a tool that the window would ask about first.
 
 ## Making a release
 

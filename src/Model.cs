@@ -59,6 +59,12 @@ public class Tool
     public bool ApiOnly { get; set; }
     public bool Custom { get; set; }
 
+    /// <summary>Which of the tools with special handling this is. Never set for other folders, whatever they are called.</summary>
+    [JsonIgnore] public string Known { get; set; } = "";
+    /// <summary>The folder or script that a search found. Empty for apps, commands and tools added by hand.</summary>
+    [JsonIgnore] public string Found { get; set; } = "";
+    /// <summary>Programs that the launch script names. One of them can hold the port without any sign of the script.</summary>
+    [JsonIgnore] public List<string> Programs { get; set; } = [];
     /// <summary>The port the tool uses when nothing is changed.</summary>
     [JsonIgnore] public int DefaultPort { get; set; }
     /// <summary>Start options with the port filled in, for tools added by hand.</summary>
@@ -70,14 +76,16 @@ public class Tool
 /// <summary>The user's changes to a detected tool. Null means "use what was detected".</summary>
 public class Override
 {
+    /// <summary>Where the tool was found when these changes were made. Another tool with the same id does not get them.</summary>
+    public string? Found { get; set; }
     public string? Name { get; set; }
     public string? Args { get; set; }
     public int? Port { get; set; }
     public bool? Lan { get; set; }
     public bool Hidden { get; set; }
     public bool Pinned { get; set; }
-    /// <summary>The user chose to start it although other users of the PC can change its files.</summary>
-    public bool TrustFolder { get; set; }
+    /// <summary>The user chose to start it after a warning.</summary>
+    public bool Trusted { get; set; }
 }
 
 public class Config
@@ -87,6 +95,8 @@ public class Config
     /// <summary>Extra folders to search for launch scripts.</summary>
     public List<string> Folders { get; set; } = new();
     public Theme Theme { get; set; }
+    /// <summary>A scan noted something that is worth saving.</summary>
+    [JsonIgnore] public bool Unsaved { get; set; }
 
     public static readonly string Dir = System.IO.Path.Combine(
         Environment.GetEnvironmentVariable("N1XLAUNCH_DATA")
@@ -119,5 +129,6 @@ public class Config
         var tmp = File + ".tmp";
         System.IO.File.WriteAllText(tmp, JsonSerializer.Serialize(this, Json));
         System.IO.File.Move(tmp, File, true);
+        Unsaved = false;
     }
 }

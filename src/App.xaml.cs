@@ -33,13 +33,19 @@ public partial class App : Application
         }
         DispatcherUnhandledException += (_, x) =>
         {
-            Directory.CreateDirectory(Config.Dir);
-            File.AppendAllText(Path.Combine(Config.Dir, "errors.log"), $"{DateTime.Now:s} {x.Exception}\n");
-            (MainWindow as MainWindow)?.Tell("Something went wrong", x.Exception.Message);
+            if (Log(x.Exception)) (MainWindow as MainWindow)?.Tell("Something went wrong", x.Exception.Message);
             x.Handled = true;
         };
         if (a.Contains("--boot")) await SignIn.Desktop();
-        var w = new MainWindow(a.Contains("--boot"));
+        MainWindow w;
+        try { w = new MainWindow(a.Contains("--boot")); }
+        catch (Exception x) // without this, a launcher without a window would stay behind and keep others from opening
+        {
+            Log(x);
+            if (shot < 0) MessageBox.Show($"N1XLaunch could not open.\n\n{x.GetBaseException().Message}\n\nThe details are in {ErrorLog}", "N1XLaunch", MessageBoxButton.OK, MessageBoxImage.Error);
+            Shutdown(1);
+            return;
+        }
         MainWindow = w;
         if (shot >= 0)
         {
@@ -57,6 +63,24 @@ public partial class App : Application
                 Dispatcher.Invoke(i == 0 ? w.KeyPressed : w.BringUp);
             }
         }) { IsBackground = true }.Start();
+    }
+
+    static string ErrorLog => Path.Combine(Config.Dir, "errors.log");
+    static string _logged = "";
+
+    /// <summary>Saves an error. False when it is the same as the last one: a timer can repeat it every few seconds.</summary>
+    static bool Log(Exception x)
+    {
+        var text = x.ToString();
+        if (text == _logged) return false;
+        _logged = text;
+        try
+        {
+            Directory.CreateDirectory(Config.Dir);
+            File.AppendAllText(ErrorLog, $"{DateTime.Now:s} {text}\n");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return true;
     }
 
     /// <summary>--scan | --info | --start ID | --stop ID | --lan ID on|off | --port ID NUMBER | --signin on|off. Pipe the output to see it.</summary>
@@ -77,17 +101,19 @@ public partial class App : Application
         }
         if (a[0] == "--scan")
         {
-            var l = Native.Listeners(); var p = Native.Processes();
-            foreach (var v in vms)
+            foreach (var (v, s) in vms.Zip(Runner.Check(vms.Select(v => v.Tool).ToList(), Native.Listeners(), Native.Processes())))
             {
-                var s = Runner.Check(v.Tool, l, p);
                 Console.WriteLine($"{v.Tool.Id,-22}{v.Tool.Kind,-9}{(v.Tool.Port > 0 ? v.Tool.Port : ""),-6}{(s.Online ? "online" : "offline"),-8} " +
                     $"network={s.OnNetwork,-6}lan={v.Tool.Lan}:{v.LanWanted,-6}{(s.PortTakenBy != "" ? "port held by " + s.PortTakenBy : "")} pids={string.Join(",", s.Pids)} {v.Tool.Path}");
             }
             return;
         }
         var vm = vms.FirstOrDefault(v => v.Tool.Id == a[1]) ?? throw new ArgumentException("No tool called " + a[1]);
-        if (a[0] == "--start") Runner.Start(vm.Tool, vm.LanWanted)?.Dispose();
+        if (a[0] == "--start")
+        {
+            if (!vm.Trusted && Discovery.Doubt(vm.Tool) is { } doubt) throw new InvalidOperationException(doubt + " To start it anyway, use its card in the launcher once.");
+            Runner.Start(vm.Tool, vm.LanWanted)?.Dispose();
+        }
         if (a[0] == "--stop") await Runner.Stop(vm.Tool);
         if (a[0] == "--lan") { vm.SetLan(a[2] == "on"); config.Save(); }
         if (a[0] == "--port")
