@@ -17,7 +17,10 @@ if ($Uninstall) {
     return
 }
 Start-Sleep -Milliseconds 500
-dotnet publish "$PSScriptRoot\src\N1XLaunch.csproj" -c Release -r win-arm64 --self-contained false -o $target -v q --nologo
+# The PC's own processor; $env:PROCESSOR_ARCHITECTURE differs in an emulated PowerShell.
+$machine = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment').PROCESSOR_ARCHITECTURE
+$arch = if ($machine -eq 'ARM64') { 'arm64' } else { 'x64' }
+dotnet publish "$PSScriptRoot\src\N1XLaunch.csproj" -c Release -r "win-$arch" --self-contained false -o $target -v q --nologo
 if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
 $s = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
 $s.TargetPath = $exe; $s.WorkingDirectory = $target; $s.Save()

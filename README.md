@@ -7,7 +7,7 @@ Each card shows whether the tool is online, switches LAN sharing on or off, and 
 
 ## Install
 
-Needs Windows on ARM64 and the .NET 10 SDK. The install scripts do not build for x64 PCs.
+Needs Windows on x64 (AMD64) or ARM64, and the .NET 10 SDK. The scripts build for the processor of the PC they run on.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File install.ps1
