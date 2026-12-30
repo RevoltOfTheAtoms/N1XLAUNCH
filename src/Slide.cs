@@ -52,6 +52,7 @@ public partial class MainWindow
         // Hidden until it is below the screen, or it would flash at the top first.
         Cloak(true);
         WindowState = WindowState.Maximized;
+        Show();
         MoveTo(1);
         Cloak(false);
         Slide(up: true, from: 1);
@@ -135,10 +136,14 @@ public partial class MainWindow
 
     void Cloak(bool on) { int v = on ? 1 : 0; _ = DwmSetWindowAttribute(Handle, 13 /* DWMWA_CLOAK */, ref v, 4); }
 
-    /// <summary>Esc, the taskbar or a second start can change the window while it slides.</summary>
+    /// <summary>Esc, the tray icon or a second start can change the window while it slides.</summary>
     protected override void OnStateChanged(EventArgs e)
     {
-        if (WindowState == WindowState.Minimized) EndSlide();
+        if (WindowState == WindowState.Minimized)
+        {
+            EndSlide();
+            Hide(); // only the tray icon is left
+        }
         else if (WindowState == WindowState.Maximized && !_sliding) MoveTo(0); // it may have been minimised halfway
         base.OnStateChanged(e);
     }

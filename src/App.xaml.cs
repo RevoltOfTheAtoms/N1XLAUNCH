@@ -53,6 +53,7 @@ public partial class App : Application
             Shutdown();
             return;
         }
+        AddToTray(w, a.Contains("--boot"));
         if (a.Contains("--boot")) w.Show(); else w.ShowSliding();
         new Thread(() =>
         {
@@ -81,6 +82,22 @@ public partial class App : Application
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         return true;
+    }
+
+    static void AddToTray(MainWindow w, bool boot)
+    {
+        var menu = new System.Windows.Forms.ContextMenuStrip();
+        menu.Items.Add("Open", null, (_, _) => w.BringUp());
+        menu.Items.Add("Close", null, (_, _) => w.Close());
+        var tray = new System.Windows.Forms.NotifyIcon
+        {
+            Icon = System.Drawing.Icon.ExtractIcon(Environment.ProcessPath!, 0, smallIcon: true),
+            Text = "N1XLaunch", ContextMenuStrip = menu, Visible = true,
+        };
+        tray.MouseClick += (_, e) => { if (e.Button == System.Windows.Forms.MouseButtons.Left) w.KeyPressed(); };
+        w.Closed += (_, _) => tray.Dispose(); // or the icon stays until the mouse moves over it
+        // At sign-in Windows can be too busy to add the icon, and does not say so. Add it again.
+        if (boot) N1XLaunch.MainWindow.Every(20, () => { tray.Visible = false; tray.Visible = true; }, once: true);
     }
 
     /// <summary>--scan | --info | --start ID | --stop ID | --lan ID on|off | --port ID NUMBER | --signin on|off. Pipe the output to see it.</summary>

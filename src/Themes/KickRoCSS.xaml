@@ -16,7 +16,7 @@
 
   <SolidColorBrush x:Key="CardLine" Color="#47D4000B"/>
   <SolidColorBrush x:Key="CardHoverLine" Color="#A6D4000B"/>
-  <SolidColorBrush x:Key="CardTitle" Color="#D4000B"/>
+  <SolidColorBrush x:Key="CardTitle" Color="#E8E8E8"/>
   <CornerRadius x:Key="CardRadius">10</CornerRadius>
 
   <SolidColorBrush x:Key="ButtonBg" Color="#3D1719"/>
@@ -40,7 +40,7 @@
   <Thickness x:Key="HeaderEdge">0,0,0,1</Thickness>
   <Thickness x:Key="FooterEdge">0,1,0,0</Thickness>
   <Thickness x:Key="HeaderPadding">28,16,28,14</Thickness>
-  <Thickness x:Key="BodyMargin">28,18,20,8</Thickness>
+  <Thickness x:Key="BodyMargin">28,18,8,8</Thickness>
   <Thickness x:Key="FooterPadding">16,8,20,8</Thickness>
 
   <FontFamily x:Key="Head">Segoe UI</FontFamily>
