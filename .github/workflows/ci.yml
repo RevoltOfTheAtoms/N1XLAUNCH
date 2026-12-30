@@ -21,6 +21,8 @@ jobs:
           dotnet-version: 10.0.x
       - name: Test
         run: dotnet run --project tests
+      - name: Build launcher for x64
+        run: dotnet build src -c Release -r win-x64 --self-contained false
       - name: Build launcher for ARM64
         run: dotnet build src -c Release -r win-arm64 --self-contained false
       - name: Build and sign the Copilot key helper
