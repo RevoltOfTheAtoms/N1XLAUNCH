@@ -7,6 +7,11 @@ Each card shows whether the tool is online, switches LAN sharing on or off, and 
 
 ## Install
 
+Download the installer for your PC from [Releases](https://github.com/retr0gr4d3/N1XLAUNCH/releases): `arm64` for an
+RTX Spark, `x64` for Intel or AMD. It includes .NET. It is not signed, so Windows may warn about an unknown publisher.
+
+### From source
+
 Needs Windows on x64 (AMD64) or ARM64, and the .NET 10 SDK. The scripts build for the processor of the PC they run on.
 
 ```powershell
@@ -80,6 +85,11 @@ Sharing makes a tool reachable by everyone on the network. Many of these tools h
 Settings, logs and script copies are in `%LOCALAPPDATA%\N1XLaunch`.
 
 For testing: `N1XLaunch.exe --scan`, `--info`, `--start ID`, `--stop ID`, `--lan ID on|off`, `--port ID NUMBER`, `--signin on|off`, with the output sent to a file.
+
+## Making a release
+
+On GitHub, open **Actions > Release > Run workflow** and enter a version such as `1.0.1`. It runs the tests, builds and
+tries both installers, and puts them in a draft release. Check the draft, then publish it; that also creates the tag.
 
 ## License
 
