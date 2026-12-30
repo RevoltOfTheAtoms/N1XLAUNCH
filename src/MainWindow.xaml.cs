@@ -317,7 +317,7 @@ public partial class MainWindow : Window
         }
         if (vm.HasPage) Item("Open in browser", () => Browse(vm.Tool.OpenUrl), vm.Running);
         if (vm.Tool.Kind == Kind.Server) Item("View log", () => Shell(Runner.LogFile(vm.Tool)), File.Exists(Runner.LogFile(vm.Tool)));
-        if (Directory.Exists(vm.Tool.WorkDir)) Item("Open folder", () => Shell(vm.Tool.WorkDir));
+        if (Directory.Exists(vm.Tool.WorkDir)) Item("Open folder", () => OpenFolder(vm.Tool.WorkDir));
         menu.Items.Add(new Separator());
         Item(vm.Pinned ? "Unpin" : "Pin to top", () => { vm.Prefs.Pinned = !vm.Pinned; _config.Save(); ShowCards(); });
         if (vm.Tool.Kind == Kind.Server && vm.Tool.CanSetPort) Item("Change port", () => _ = AskPort(vm));
@@ -353,7 +353,7 @@ public partial class MainWindow : Window
         int a = await Ask(vm.Name, vm.Description, "Close", folder != "" ? "Open folder" : "");
         Fields.Children.Clear();
         AskBox.Width = 460;
-        if (a == 1) Shell(folder);
+        if (a == 1) OpenFolder(folder);
     }
 
     void HiddenClick(object sender, RoutedEventArgs e)
@@ -567,6 +567,9 @@ public partial class MainWindow : Window
     void CardsResized(object s, SizeChangedEventArgs e) => Columns = Math.Max(1, (int)(e.NewSize.Width / 285));
 
     static void Browse(string url) => Shell(url);
+    static void OpenFolder(string folder) => Shell(FolderPath(folder));
+    /// <summary>Ends in a backslash, or Windows would run ComfyUI.bat when asked to open a folder called ComfyUI next to it.</summary>
+    public static string FolderPath(string folder) => folder.TrimEnd('\\') + "\\";
     static void Shell(string what) => Process.Start(new ProcessStartInfo(what) { UseShellExecute = true })?.Dispose();
 
     /// <summary>Saves a picture of the window without taking over the screen. For checking the layout.</summary>
