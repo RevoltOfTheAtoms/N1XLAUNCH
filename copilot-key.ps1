@@ -42,7 +42,7 @@ $null = New-Item $work -ItemType Directory
 dotnet publish "$PSScriptRoot\key\N1XLaunchKey.csproj" -c Release -r "win-$arch" --self-contained false -o "$work\files" -v q --nologo
 if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
 $manifest = "$work\files\AppxManifest.xml"
-(Get-Content $manifest -Raw).Replace('ProcessorArchitecture="x64"', "ProcessorArchitecture=`"$arch`"") | Set-Content $manifest -Encoding utf8
+(Get-Content $manifest -Raw).Replace('ProcessorArchitecture="arm64"', "ProcessorArchitecture=`"$arch`"") | Set-Content $manifest -Encoding utf8
 $package = "$work\N1XLaunchKey.msix"
 $log = & "$sdk\makeappx.exe" pack /o /d "$work\files" /p $package
 if ($LASTEXITCODE -ne 0) { $log; throw 'Packaging failed.' }
@@ -54,7 +54,7 @@ try {
     $log = & "$sdk\signtool.exe" sign /fd SHA256 /sha1 $cert.Thumbprint $package
     if ($LASTEXITCODE -ne 0) { $log; throw 'Signing failed.' }
 }
-# Without the private key, nobody can sign anything else that this PC would trust.
+# Without the private key, nobody can sign anything else that this laptop would trust.
 finally {
     Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -DeleteKey
     Get-ChildItem Cert:\CurrentUser\CA | Where-Object Subject -eq $subject | Remove-Item  # public copy Windows adds

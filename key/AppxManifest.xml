@@ -4,7 +4,7 @@
          xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
          IgnorableNamespaces="uap uap3 rescap">
-  <Identity Name="N1XLaunch" Publisher="CN=N1XLaunch" Version="0.1.0.0" ProcessorArchitecture="x64" />
+  <Identity Name="N1XLaunch" Publisher="CN=N1XLaunch" Version="0.1.0.0" ProcessorArchitecture="arm64" />
   <Properties>
     <DisplayName>N1XLaunch</DisplayName>
     <PublisherDisplayName>N1XLaunch</PublisherDisplayName>
