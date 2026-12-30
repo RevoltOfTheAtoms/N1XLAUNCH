@@ -27,7 +27,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           fail() { echo "::error::$1"; exit 1; }
-          [ "$GITHUB_REF" = refs/heads/main ] || fail "Releases are made from main."
+          [ "$GITHUB_REF" = refs/heads/dev ] || fail "Releases are made from dev."
           n='(0|[1-9][0-9]{0,3})'
           id='(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)'
           [[ "$VERSION" =~ ^$n\.$n\.$n(-$id(\.$id)*)?$ ]] || fail "The version must look like 1.0.1 or 1.1.0-beta.1, without a v in front."
@@ -95,6 +95,8 @@ jobs:
           $found = (Get-Item "$app\N1XLaunch.exe").VersionInfo.ProductVersion
           Assert-That "it installs version $found" (($found -split '\+')[0] -eq $env:VERSION)
           Assert-That 'it opens at sign-in' (Get-SignIn)
+          $unlink = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Uninstall N1XLaunch.lnk"
+          Assert-That 'the Start menu has the uninstaller' (Test-Path $unlink)
           $key = Get-AppxPackage N1XLaunch
           Assert-That "the Copilot key helper $($key.Version) is installed" ($key.Version -eq "$($env:VERSION -replace '-.*').0" -and "$($key.Architecture)" -eq $env:ARCH)
           Assert-That 'its certificate is trusted' ((Get-Trusted) -eq 1)
@@ -114,7 +116,7 @@ jobs:
           Invoke-Program "$app\N1XLaunch.exe" '--signin on'
           Invoke-Program "$app\unins000.exe" $silent
           for ($i = 0; $i -lt 20 -and (Test-Path $app); $i++) { Start-Sleep -Milliseconds 500 }
-          Assert-That 'uninstalling removes it' (-not (Test-Path $app) -and -not (Get-SignIn))
+          Assert-That 'uninstalling removes it' (-not (Test-Path $app) -and -not (Test-Path $unlink) -and -not (Get-SignIn))
           Assert-That 'and the helper and its certificate' (-not (Get-AppxPackage N1XLaunch) -and (Get-Trusted) -eq 0)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
