@@ -587,6 +587,9 @@ public partial class MainWindow : Window
     void CardsResized(object s, SizeChangedEventArgs e) => Columns = Math.Max(1, (int)(e.NewSize.Width / 285));
 
     static void Browse(string url) => Shell(url);
+    static void OpenFolder(string folder) => Shell(FolderPath(folder));
+    /// <summary>Ends in a backslash, or Windows would run ComfyUI.bat when asked to open a folder called ComfyUI next to it.</summary>
+    public static string FolderPath(string folder) => folder.TrimEnd('\\') + "\\";
     static void Shell(string what) => Process.Start(new ProcessStartInfo(what) { UseShellExecute = true })?.Dispose();
     /// <summary>With a backslash at the end. For C:\tool, Windows would run C:\tool.bat when there is one.</summary>
     static void OpenFolder(string folder) => Shell(folder.TrimEnd('\\') + "\\");

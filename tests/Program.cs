@@ -200,6 +200,13 @@ await Test("A stop script that fails is reported", async () =>
     throw new Exception("Stop did not report the failure");
 });
 
+await Test("Opening a folder never means a script with the same name", () =>
+{
+    Equal(@"C:\tools\ComfyUI\", MainWindow.FolderPath(@"C:\tools\ComfyUI"));
+    Equal(@"C:\", MainWindow.FolderPath(@"C:\"));
+    return Task.CompletedTask;
+});
+
 await Test("Another program on the port is named and left running", async () =>
 {
     using var other = new TcpListener(IPAddress.Loopback, 0);
