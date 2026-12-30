@@ -18,19 +18,21 @@ await Test("A changed port is saved, and the normal port clears it", () =>
     config.Save();
     Equal(8123, new ToolVm(new() { Id = "detected", Port = 8000 }, Config.Load()).Tool.Port);
     vm.SetPort(8000);
-    Equal(null, vm.Prefs.Port);
+    config.Save();
+    Equal(null, Config.Load().For("detected").Port);
     return Task.CompletedTask;
 });
 
-await Test("The port of a tool added by hand is saved and used in its options", () =>
+await Test("The port of a tool added by hand is saved and used in its options", async () =>
 {
     var config = new Config();
     config.Custom.Add(new() { Id = "custom", Custom = true, Port = 8000, Args = "--port {port}" });
-    var vm = new ToolVm(new() { Id = "custom", Custom = true, Port = 8000, Args = "--port {port}" }, config);
+    var vm = new ToolVm(new() { Id = "custom", Custom = true, Path = Script("custom.bat", "@echo %*\r\n"), Port = 8000, Args = "--port {port}" }, config);
     vm.SetPort(8123);
-    Equal(8123, config.Custom[0].Port);
-    Equal("--port 8123", vm.Tool.FullArgs);
-    return Task.CompletedTask;
+    config.Save();
+    Equal(8123, Config.Load().Custom[0].Port);
+    await Start(vm.Tool).WaitForExitAsync();
+    Equal("--port 8123", File.ReadAllText(Runner.LogFile(vm.Tool)).Trim());
 });
 
 await Test("A script copy gets the new port and address, and the original stays as it is", () =>
@@ -95,8 +97,8 @@ await Test("Start passes a changed port as an option, once", async () =>
 
 await Test("Start opens the changed port, and Stop closes it", async () =>
 {
-    int port = FreePort();
     var script = Script("server.ps1", """
+        $ErrorActionPreference = 'Stop'
         $Port = 8000
         $server = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $Port)
         $server.Start()
@@ -104,9 +106,15 @@ await Test("Start opens the changed port, and Stop closes it", async () =>
         """);
     // The launcher runs a copy in run\ID, so that folder marks the process as this tool's.
     var vm = new ToolVm(new() { Id = "test-server", Path = script, Port = 8000, Owner = @"\\run\\test-server\\", Ports = PortMode.Script }, new());
-    vm.SetPort(port);
-    var process = Start(vm.Tool);
-    await Until(() => Check(vm.Tool).Online, "the server to open its port");
+    Process process;
+    int tries = 0;
+    do // Another program can take the free port first. The server then ends, so try another port.
+    {
+        vm.SetPort(FreePort());
+        process = Start(vm.Tool);
+        await Until(() => Check(vm.Tool).Online || process.HasExited, "the server to open its port");
+    } while (process.HasExited && ++tries < 5);
+    Equal(true, Check(vm.Tool).Online);
     Equal(false, Check(vm.Tool).OnNetwork);
     await Runner.Stop(vm.Tool);
     Equal(false, Check(vm.Tool).Online);
@@ -130,9 +138,14 @@ await Test("A stop script works while the tool is running", async () =>
 
 await Test("A stop script that fails is reported", async () =>
 {
-    var tool = new Tool { Id = "failing", Path = "unused", WorkDir = temp, StopScript = Script("fail.bat", "@exit /b 3\r\n") };
+    var ran = Path.Combine(temp, "stop-ran");
+    var tool = new Tool { Id = "failing", Path = "unused", WorkDir = temp, StopScript = Script("fail.bat", $"@echo ran> \"{ran}\"\r\n@exit /b 3\r\n") };
     try { await Runner.Stop(tool); }
-    catch (InvalidOperationException) { return; }
+    catch (InvalidOperationException e) when (e.Message.StartsWith("The stop script failed"))
+    {
+        Equal(true, File.Exists(ran));
+        return;
+    }
     throw new Exception("Stop did not report the failure");
 });
 
@@ -143,7 +156,7 @@ await Test("Another program on the port is named and left running", async () =>
     var tool = new Tool { Id = "blocked", Port = ((IPEndPoint)other.LocalEndpoint).Port, Owner = "no-such-program" };
     var status = Check(tool);
     Equal(false, status.Online);
-    Equal(true, status.PortTakenBy != "");
+    Equal(Path.GetFileName(Environment.ProcessPath), status.PortTakenBy); // this test program holds the port
     await Runner.Stop(tool);
     using var client = new TcpClient();
     await client.ConnectAsync(IPAddress.Loopback, tool.Port);

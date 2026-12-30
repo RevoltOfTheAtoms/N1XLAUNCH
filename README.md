@@ -38,7 +38,7 @@ Add `-Remove` to undo it.
 
 - ComfyUI (portable), Ollama, SillyTavern, Unsloth Studio, Paperclip and, on ARM64, vLLM for RTX Spark
 - Launch scripts for AI tools (`start*`, `launch*`, `run*`, `webui*`) in Documents, its subfolders and
-  `Documents\GitHub`, in your profile and in folders directly on `C:`
+  `Documents\GitHub`, in your profile and in folders directly on `C:` that no other user of the PC added to
 - Known AI desktop apps in the Start menu, and coding agents on the command line
 
 It scans at every start; **Scan again** or F5 does it on demand. Use **Add a tool** for anything it misses, and
