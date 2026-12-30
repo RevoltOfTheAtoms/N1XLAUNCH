@@ -55,6 +55,8 @@ first start of a script that was downloaded, or that other users of the PC can c
 **Stop** ends a tool and everything it started, except your browser. An app gets 5 seconds to close by itself, and stays
 open when it still shows a window, such as a question about unsaved work.
 
+Esc or **Go to desktop** hides the launcher in the system tray. Click its icon to bring it back; **Close** quits it.
+
 The info button on a card shows where the tool is installed, its version, addresses and running process.
 
 The header shows this laptop's internal IP. Click it to copy it.

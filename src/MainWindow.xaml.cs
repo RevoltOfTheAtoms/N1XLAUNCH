@@ -4,6 +4,7 @@ using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
@@ -31,6 +32,10 @@ public partial class MainWindow : Window
         InitializeComponent();
         SetTheme(_config.Theme);
         Boot.IsChecked = SignIn.Enabled;
+        // The build adds the commit as "version+hash". Without Git there is no hash.
+        var build = typeof(App).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+');
+        Build.Text = "v" + build[0] + (build.Length > 1 ? " · " + build[1][..7] : "");
+        Build.ToolTip = $"Version {build[0]}" + (build.Length > 1 ? $"\nCommit {build[1]}" : "");
         Scan();
         Tick();
         if (boot)
@@ -59,7 +64,7 @@ public partial class MainWindow : Window
         };
     }
 
-    static void Every(double seconds, Action run, bool once = false)
+    public static void Every(double seconds, Action run, bool once = false)
     {
         var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds) };
         t.Tick += (_, _) => { if (once) t.Stop(); run(); };
@@ -83,6 +88,7 @@ public partial class MainWindow : Window
     {
         if (_sliding) { EndSlide(); MoveTo(0); }
         WindowState = WindowState.Maximized;
+        Show();
         Activate();
     }
 

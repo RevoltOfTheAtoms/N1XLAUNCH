@@ -243,7 +243,7 @@ public static class Discovery
         {
             Id = "paperclip", Known = "paperclip", Name = "Paperclip", Description = "AI company, runs in Linux", Path = start, Args = "-NoBrowser", WorkDir = Docs,
             Port = 3100, Owner = "wslrelay|wslhost", StopScript = File.Exists(stop) ? stop : "",
-            LanNote = "Set up for this laptop only",
+            LanNote = "Set up for this PC only",
         };
     }
 
