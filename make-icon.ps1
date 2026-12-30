@@ -1,4 +1,4 @@
-# Draws the N1XLaunch icon: src\app.ico and the Copilot key helper's logos. Run it after changing the design.
+# Draws the N1XLaunch Dev icon: src\app.ico and the Copilot key helper's logos. Run it after changing the design.
 # Shapes sit on a 16-unit grid and snap to whole pixels, so the small sizes stay sharp.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationCore, WindowsBase
@@ -13,8 +13,8 @@ function Get-IconPng([int]$size) {
 
     $v = New-Object Windows.Media.DrawingVisual
     $d = $v.RenderOpen()
-    $d.DrawRoundedRectangle((& $brush '#1A1D20'), $null, (New-Object Windows.Rect 0, 0, $size, $size), 3.5 * $u, 3.5 * $u)
-    # The green stroke is the launcher's "online" colour.
+    $d.DrawRoundedRectangle((& $brush '#F1F3F4'), $null, (New-Object Windows.Rect 0, 0, $size, $size), 3.5 * $u, 3.5 * $u)
+    # The original's colours with light and dark swapped. The green is darker, to stand out on the light background.
     $w = 3.1 * $u
     $g = New-Object Windows.Media.StreamGeometry
     $c = $g.Open()
@@ -23,9 +23,9 @@ function Get-IconPng([int]$size) {
         $c.LineTo((New-Object Windows.Point $p[0], $p[1]), $true, $false)
     }
     $c.Close()
-    $d.DrawGeometry((& $brush '#5CCB7F'), $null, $g)
+    $d.DrawGeometry((& $brush '#2FA55A'), $null, $g)
     foreach ($x in $left, $right) {
-        $d.DrawRectangle((& $brush '#F1F3F4'), $null, (New-Object Windows.Rect $x, $top, $stem, ($bottom - $top)))
+        $d.DrawRectangle((& $brush '#1A1D20'), $null, (New-Object Windows.Rect $x, $top, $stem, ($bottom - $top)))
     }
     $d.Close()
 
