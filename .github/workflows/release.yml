@@ -81,7 +81,7 @@ jobs:
               if ($p.ExitCode -ne 0) { throw "$file $arguments ended with code $($p.ExitCode)" }
           }
           function Assert-That($what, $ok) { if (-not $ok) { throw "Failed: $what" }; "ok  $what" }
-          function Get-SignIn { [bool](Get-ScheduledTask N1XLaunch -ErrorAction SilentlyContinue) }
+          function Get-SignIn { [bool](Get-ScheduledTask 'N1XLaunch*' -ErrorAction SilentlyContinue) }
           function Get-Trusted { @(Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq 'CN=N1XLaunch').Count }
           $silent = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
 
@@ -103,6 +103,13 @@ jobs:
           Invoke-Program $setup $silent
           Assert-That 'an update keeps the sign-in choice' (-not (Get-SignIn))
           Assert-That 'an update keeps the Copilot key helper' ([bool](Get-AppxPackage N1XLaunch))
+          # The version from source has no .NET in its folder, so the files of the two must not get mixed.
+          .\install.ps1
+          Invoke-Program "$app\N1XLaunch.exe" '--scan'
+          'ok  install.ps1 can update it'
+          Invoke-Program $setup $silent
+          Invoke-Program "$app\N1XLaunch.exe" '--scan'
+          'ok  and the installer can update that'
           Invoke-Program "$app\N1XLaunch.exe" '--signin on'
           Invoke-Program "$app\unins000.exe" $silent
           for ($i = 0; $i -lt 20 -and (Test-Path $app); $i++) { Start-Sleep -Milliseconds 500 }

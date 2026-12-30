@@ -23,6 +23,15 @@ public record Proc(int Pid, int Parent, string Name)
 
 public static class Native
 {
+    /// <summary>
+    /// Windows' own programs, with their full path. By name alone, Windows can run a file with that name from the current
+    /// folder instead, and that can be a folder someone else made.
+    /// </summary>
+    public static readonly string Windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+        Explorer = Path.Combine(Windows, "explorer.exe"), Cmd = Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+        PowerShell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
+        NvidiaSmi = Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe");
+
     [DllImport("iphlpapi.dll")]
     static extern uint GetExtendedTcpTable(IntPtr table, ref int size, bool order, int family, int cls, uint reserved);
 
@@ -119,6 +128,16 @@ public static class Native
         }
         finally { Marshal.FreeHGlobal(buf); }
     });
+
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+    static extern int AssocQueryStringW(int flags, int what, string type, string verb, StringBuilder text, ref int size);
+
+    /// <summary>The program that opens web pages for this user. Empty when Windows does not name one.</summary>
+    public static string Browser()
+    {
+        int n = 2048; var sb = new StringBuilder(n);
+        return AssocQueryStringW(0, 2 /* ASSOCSTR_EXECUTABLE */, "http", "open", sb, ref n) == 0 ? sb.ToString() : "";
+    }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     static extern IntPtr CreateFileW(string file, uint access, int share, IntPtr security, int mode, uint flags, IntPtr template);

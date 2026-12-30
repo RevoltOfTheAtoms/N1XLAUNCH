@@ -68,6 +68,10 @@ Filename: "ms-settings:personalization-textinput-copilot-hardwarekey"; Descripti
 [UninstallRun]
 Filename: "{app}\N1XLaunch.exe"; Parameters: "--signin off"; Flags: runhidden; RunOnceId: "signin"
 
+[UninstallDelete]
+; install.ps1 adds a file that the installer does not know.
+Type: files; Name: "{app}\N1XLaunch.*"
+
 [Code]
 var New, KeyDone: Boolean;
 
