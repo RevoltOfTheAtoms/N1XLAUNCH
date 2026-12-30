@@ -426,6 +426,34 @@ await Test("A folder is not mistaken for one with a longer name", () =>
     return Task.CompletedTask;
 });
 
+await Test("Only a newer release with an installer for this processor is an update", () =>
+{
+    const string json = """{"tag_name":"v1.10.0","assets":[{"name":"N1XLaunch-1.10.0-arm64-setup.exe","browser_download_url":"a","digest":"sha256:1"},{"name":"N1XLaunch-1.10.0-x64-setup.exe","browser_download_url":"b","digest":"sha256:2"}]}""";
+    Equal(new Update("1.10.0", "b", "sha256:2"), Update.Read(json, "1.9.0", "x64"));
+    Equal(new Update("1.10.0", "a", "sha256:1"), Update.Read(json, "1.10.0-beta.1", "arm64"));
+    foreach (var current in new[] { "1.10.0", "1.11.0", "2.0.0", "1.11.0-beta.1" }) Equal(null, Update.Read(json, current, "x64"));
+    try { Update.Read(json, "1.9.0", "x86"); } catch (InvalidDataException) { return Task.CompletedTask; }
+    throw new Exception("A missing installer was not noticed");
+});
+
+await Test("A damaged update is deleted, and a good one is kept", async () =>
+{
+    int port = FreePort();
+    using var web = new HttpListener { Prefixes = { $"http://localhost:{port}/" } };
+    web.Start();
+    async Task<string> Get(string hash)
+    {
+        var download = new Update("1.0.0", $"http://localhost:{port}/", hash).Download();
+        var answer = (await web.GetContextAsync()).Response;
+        answer.Close("abc"u8.ToArray(), false);
+        return await download;
+    }
+    var path = await Get("sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    Equal("abc", File.ReadAllText(path));
+    try { await Get("sha256:0"); } catch (InvalidDataException) { Equal(false, File.Exists(path)); return; }
+    throw new Exception("A damaged download was accepted");
+});
+
 await Test("A script from the internet is noticed", () =>
 {
     var tool = new Tool { Path = Script("downloaded.bat", "@echo hi\r\n") };

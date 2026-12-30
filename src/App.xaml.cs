@@ -38,7 +38,7 @@ public partial class App : Application
         };
         if (a.Contains("--boot")) await SignIn.Desktop();
         MainWindow w;
-        try { w = new MainWindow(a.Contains("--boot")); }
+        try { w = new MainWindow(); }
         catch (Exception x) // without this, a launcher without a window would stay behind and keep others from opening
         {
             Log(x);
@@ -54,7 +54,7 @@ public partial class App : Application
             return;
         }
         AddToTray(w, a.Contains("--boot"));
-        if (a.Contains("--boot")) w.Show(); else w.ShowSliding();
+        if (a.Contains("--boot")) w.StayInTray(); else w.ShowSliding();
         new Thread(() =>
         {
             var signals = new WaitHandle[] { _key!, _open! };

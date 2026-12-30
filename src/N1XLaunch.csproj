@@ -8,7 +8,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>N1XLaunch</AssemblyName>
     <RootNamespace>N1XLaunch</RootNamespace>
-    <Version>0.1.0</Version>
+    <!-- The next release. Check for updates compares it with the latest one. -->
+    <Version>1.1.0</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>

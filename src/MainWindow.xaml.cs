@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Net;
+using System.Net.Http;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Reflection;
@@ -27,7 +28,7 @@ public partial class MainWindow : Window
     Task? _poll;
     bool _measuring;
 
-    public MainWindow(bool boot)
+    public MainWindow()
     {
         InitializeComponent();
         SetTheme(_config.Theme);
@@ -38,14 +39,6 @@ public partial class MainWindow : Window
         Build.ToolTip = $"Version {build[0]}" + (build.Length > 1 ? $"\nCommit {build[1]}" : "");
         Scan();
         Tick();
-        if (boot)
-        {
-            // Other startup programs would cover the launcher, so stay in front until it is used.
-            Topmost = true;
-            void Release(object? s, EventArgs e) => Topmost = false;
-            PreviewMouseDown += Release; PreviewKeyDown += Release;
-            Every(30, () => Topmost = false, once: true);
-        }
         Every(1, Tick);
         Every(2, async () => { if (!_sliding) await Poll(again: false); });
         Every(3, async () => { if (!_sliding) await Gauges(); });
@@ -588,6 +581,27 @@ public partial class MainWindow : Window
     }
 
     void ScanClick(object s, RoutedEventArgs e) => Scan();
+    async void UpdateClick(object s, RoutedEventArgs e)
+    {
+        var normal = UpdateButton.Content;
+        UpdateButton.IsEnabled = false;
+        try
+        {
+            UpdateButton.Content = "Checking...";
+            var current = typeof(App).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
+            if (await Update.Check(current) is not { } update) { Tell("You have the latest version", "Version " + current); return; }
+            if (await Ask($"Version {update.Version} is available", $"You have version {current}. This downloads the installer from GitHub and opens it. " +
+                "The launcher closes while it installs; your tools keep running.", "Update", "Cancel") != 0) return;
+            UpdateButton.Content = "Downloading...";
+            Process.Start(await update.Download())?.Dispose();
+        }
+        catch (Exception x) when (x is HttpRequestException or OperationCanceledException or IOException or InvalidDataException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            Tell("Could not update", x is OperationCanceledException ? "GitHub did not answer in time. Try again." : x.Message);
+        }
+        finally { UpdateButton.Content = normal; UpdateButton.IsEnabled = true; }
+    }
+
     void DesktopClick(object s, RoutedEventArgs e) => WindowState = WindowState.Minimized;
     void CloseClick(object s, RoutedEventArgs e) => Close();
     void BootToggled(object s, RoutedEventArgs e)

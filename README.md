@@ -19,9 +19,16 @@ Needs Windows on x64 (AMD64) or ARM64, and the .NET 10 SDK. The scripts build fo
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-Run it again to update. Add `-Uninstall` to remove it.
+Run it again to update. **Check for updates** in the launcher installs the latest release instead. It only contacts
+GitHub when you press it.
 
-**Open when I sign in** uses a scheduled task, because Windows starts normal startup programs one after another.
+**Open when I sign in** starts the launcher in the system tray. It uses a scheduled task, because Windows starts normal
+startup programs one after another.
+
+### Uninstall
+
+Open **Uninstall N1XLaunch** in the Start menu. It also removes the Copilot key helper, which asks for administrator
+approval, and keeps your settings.
 
 ## Copilot key
 

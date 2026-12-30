@@ -35,6 +35,13 @@ public partial class MainWindow
         public double At = from;
     }
 
+    /// <summary>At sign-in there is only the tray icon. The window gets its handle now, because sliding up needs it.</summary>
+    public void StayInTray()
+    {
+        WindowState = WindowState.Minimized;
+        new WindowInteropHelper(this).EnsureHandle();
+    }
+
     /// <summary>The first time the launcher opens, except at sign-in.</summary>
     public void ShowSliding()
     {

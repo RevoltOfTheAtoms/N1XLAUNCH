@@ -54,6 +54,7 @@ Source: "{#Key}\N1XLaunchKey.msix"; Flags: dontcopy
 
 [Icons]
 Name: "{userprograms}\{#Name}"; Filename: "{app}\N1XLaunch.exe"; WorkingDir: "{app}"
+Name: "{userprograms}\Uninstall {#Name}"; Filename: "{uninstallexe}"
 
 [Tasks]
 ; Only asked the first time. An update keeps the choice made with the switch in the launcher.
@@ -69,8 +70,9 @@ Filename: "ms-settings:personalization-textinput-copilot-hardwarekey"; Descripti
 Filename: "{app}\N1XLaunch.exe"; Parameters: "--signin off"; Flags: runhidden; RunOnceId: "signin"
 
 [UninstallDelete]
-; install.ps1 adds a file that the installer does not know.
+; install.ps1 adds files that the installer does not know.
 Type: files; Name: "{app}\N1XLaunch.*"
+Type: filesandordirs; Name: "{app}\uninstall"
 
 [Code]
 var New, KeyDone: Boolean;
