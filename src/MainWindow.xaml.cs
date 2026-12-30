@@ -591,8 +591,6 @@ public partial class MainWindow : Window
     /// <summary>Ends in a backslash, or Windows would run ComfyUI.bat when asked to open a folder called ComfyUI next to it.</summary>
     public static string FolderPath(string folder) => folder.TrimEnd('\\') + "\\";
     static void Shell(string what) => Process.Start(new ProcessStartInfo(what) { UseShellExecute = true })?.Dispose();
-    /// <summary>With a backslash at the end. For C:\tool, Windows would run C:\tool.bat when there is one.</summary>
-    static void OpenFolder(string folder) => Shell(folder.TrimEnd('\\') + "\\");
     /// <summary>In a menu, one underscore only marks the next letter as a shortcut.</summary>
     static string Plain(string text) => text.Replace("_", "__");
     bool Copy(string text)
