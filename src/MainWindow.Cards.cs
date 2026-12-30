@@ -23,7 +23,10 @@ public partial class MainWindow
             return vm;
         }).ToList();
         if (_config.Unsaved)
-            try { _config.Save(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // the next change tries again
+        {
+            try { _config.Save(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // the next change tries again
+        }
         ShowCards();
         _ = Poll();
     }
@@ -40,7 +43,9 @@ public partial class MainWindow
         HiddenButton.Visibility = hidden > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    /// <summary>Updates what the cards show. A look that is already under way can be too old for the caller; again waits for a new one.</summary>
+    /// <summary>
+    /// Updates what the cards show. A look that is already under way can be too old for the caller; again waits for a new one.
+    /// </summary>
     async Task Poll(bool again = true)
     {
         while (_poll is { IsCompleted: false } busy)
@@ -55,7 +60,8 @@ public partial class MainWindow
     {
         var tools = _tools;
         long now = Environment.TickCount64;
-        var found = await Task.Run(() => Runner.Check(tools.Select(t => t.Tool).ToList(), Native.Listeners(), Native.Processes()));
+        var found = await Task.Run(() =>
+            Runner.Check(tools.Select(t => t.Tool).ToList(), Native.Listeners(), Native.Processes()));
         for (int i = 0; i < tools.Count; i++) tools[i].Apply(found[i], now);
         int online = _tools.Count(t => t.Running), shared = _tools.Count(t => t.Running && t.OnNetwork);
         Summary.Text = $"{online} online, {shared} shared on LAN";
@@ -66,8 +72,16 @@ public partial class MainWindow
     async void MainClick(object sender, RoutedEventArgs e)
     {
         var vm = Vm(sender);
-        if (vm.State == State.Online && vm.HasPage && !vm.Tool.OpensManager) { Browse(vm.Tool.OpenUrl); return; }
-        if (vm.State == State.Online && vm.Tool.ApiOnly) { if (Copy(vm.ApiUrl)) Tell("API address copied", vm.ApiUrl); return; }
+        if (vm.State == State.Online && vm.HasPage && !vm.Tool.OpensManager)
+        {
+            Browse(vm.Tool.OpenUrl);
+            return;
+        }
+        if (vm.State == State.Online && vm.Tool.ApiOnly)
+        {
+            if (Copy(vm.ApiUrl)) Tell("API address copied", vm.ApiUrl);
+            return;
+        }
         if (vm.Busy) return; // a double click must not start it twice
         vm.Busy = true;
         vm.OpenWhenReady = vm.HasPage && !vm.Tool.OpensManager;
@@ -82,34 +96,60 @@ public partial class MainWindow
         {
             await Poll();
             if (vm.State == State.Online && !t.OpensManager) return;
-            if (vm.PortTakenBy != "")
-            {
-                var holder = _tools.FirstOrDefault(o => o != vm && o.Running && o.Tool.Kind == Kind.Server && o.Tool.Port == t.Port);
-                int free = t.CanSetPort ? FreePort(t.Port) : 0;
-                int a = await Ask($"{holder?.Name ?? vm.PortTakenBy} is using port {t.Port}",
-                    free > 0 ? $"{t.Name} is set to the same port. On port {free} both can run. The launcher remembers the new port."
-                        : holder != null ? $"{t.Name} needs the same port, so only one of them can run." : $"{t.Name} needs that port. Close the other program first.",
-                    free > 0 ? $"Use port {free}" : "", holder != null ? "Stop " + holder.Name : "", t.OpensManager ? "Open anyway" : "Cancel");
-                if (a == 0) { await ChangePort(vm, free, start: true); return; }
-                if (a == 1) { if (!await StopTool(holder!)) return; }
-                else if (a < 0 || !t.OpensManager) return;
-            }
+            if (vm.PortTakenBy != "" && !await AskAboutTakenPort(vm)) return;
         }
         if (!vm.Trusted && await Task.Run(() => Discovery.Doubt(t)) is { } doubt)
         {
-            if (await Ask($"Start {t.Name}?", doubt + " Starting it runs it with your permissions, so only do that when you trust it.", "Cancel", "Start anyway") != 1) return;
+            var text = doubt + " Starting it runs it with your permissions, so only do that when you trust it.";
+            if (await Ask($"Start {t.Name}?", text, "Cancel", "Start anyway") != 1) return;
             vm.Prefs.Trusted = true;
             _config.Save();
         }
         try
         {
             var p = Runner.Start(t, vm.LanWanted);
-            if (vm.HasStatus && !(t.OpensManager || vm.Running)) vm.Begin(p); else p?.Dispose();
+            if (vm.HasStatus && !(t.OpensManager || vm.Running)) vm.Begin(p);
+            else p?.Dispose();
         }
-        catch (Exception x) when (x is IOException or InvalidOperationException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+        catch (Exception x) when (x is IOException or InvalidOperationException or UnauthorizedAccessException
+            or System.ComponentModel.Win32Exception)
         {
             vm.Set(State.Failed);
             Tell($"{t.Name} did not start", x.Message);
+        }
+    }
+
+    /// <summary>
+    /// Asks what to do when another program has the tool's port. True means that the tool can be started now. After
+    /// "Use port" it is false, because changing the port already starts the tool.
+    /// </summary>
+    async Task<bool> AskAboutTakenPort(ToolVm vm)
+    {
+        var t = vm.Tool;
+        var holder = _tools.FirstOrDefault(o => o != vm && o.Running && o.Tool.Kind == Kind.Server && o.Tool.Port == t.Port);
+        int free = t.CanSetPort ? FreePort(t.Port) : 0;
+
+        string text;
+        if (free > 0) text = $"{t.Name} is set to the same port. On port {free} both can run. The launcher remembers the new port.";
+        else if (holder != null) text = $"{t.Name} needs the same port, so only one of them can run.";
+        else text = $"{t.Name} needs that port. Close the other program first.";
+
+        // A button without a text is left out, and the others keep their numbers.
+        int answer = await Ask($"{holder?.Name ?? vm.PortTakenBy} is using port {t.Port}", text,
+            free > 0 ? $"Use port {free}" : "",
+            holder != null ? "Stop " + holder.Name : "",
+            t.OpensManager ? "Open anyway" : "Cancel");
+        switch (answer)
+        {
+            case 0:
+                await ChangePort(vm, free, start: true);
+                return false;
+            case 1:
+                return await StopTool(holder!);
+            case 2:
+                return t.OpensManager;
+            default: // Esc
+                return false;
         }
     }
 
@@ -142,7 +182,11 @@ public partial class MainWindow
             vm.SetPort(port);
             _config.Save();
         }
-        catch (Exception x) when (x is IOException or UnauthorizedAccessException) { Tell("The port was not changed", x.Message); return; }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException)
+        {
+            Tell("The port was not changed", x.Message);
+            return;
+        }
         if (start) await StartTool(vm);
         else await Poll();
     }
@@ -153,9 +197,15 @@ public partial class MainWindow
         var port = Field("Port", t.Port.ToString());
         while (true)
         {
-            var note = t.Ports == PortMode.VllmYaml ? "This changes every profile in vLLM Monitor. Programs that connect to vLLM need the new port too."
-                : (t.Port != t.DefaultPort ? $"Normally {t.DefaultPort}. " : "") + "Programs that connect to it need the new port too.";
-            if (await Ask($"Change the port of {t.Name}", note, "Save", "Cancel") != 0) { Fields.Children.Clear(); return; }
+            var normally = t.Port != t.DefaultPort ? $"Normally {t.DefaultPort}. " : "";
+            var note = t.Ports == PortMode.VllmYaml
+                ? "This changes every profile in vLLM Monitor. Programs that connect to vLLM need the new port too."
+                : normally + "Programs that connect to it need the new port too.";
+            if (await Ask($"Change the port of {t.Name}", note, "Save", "Cancel") != 0)
+            {
+                Fields.Children.Clear();
+                return;
+            }
             if (ReadPort(port, out int p) && p > 0)
             {
                 Fields.Children.Clear();
@@ -170,8 +220,9 @@ public partial class MainWindow
     {
         if (vm.OpenWhenReady) Browse(vm.Tool.OpenUrl);
         vm.OpenWhenReady = false;
-        if (vm.Exposed) Tell($"{vm.Name} is open to your network", "It was started as Local only, but other computers can reach it anyway, so another setting " +
-            "in the tool itself decides that. Stop it if you do not want this.");
+        if (vm.Exposed)
+            Tell($"{vm.Name} is open to your network", "It was started as Local only, but other computers can reach it anyway, " +
+                "so another setting in the tool itself decides that. Stop it if you do not want this.");
     }
 
     async void StopClick(object sender, RoutedEventArgs e) => await StopTool(Vm(sender));
@@ -253,15 +304,25 @@ public partial class MainWindow
             Item("Copy LAN address  " + url, () => Copy(url));
         }
         if (vm.HasPage) Item("Open in browser", () => Browse(vm.Tool.OpenUrl), vm.Running);
-        if (vm.Tool.Kind == Kind.Server) Item("View log", () => Shell(Runner.LogFile(vm.Tool)), File.Exists(Runner.LogFile(vm.Tool)));
+        var log = Runner.LogFile(vm.Tool);
+        if (vm.Tool.Kind == Kind.Server) Item("View log", () => Shell(log), File.Exists(log));
         if (Directory.Exists(vm.Tool.WorkDir)) Item("Open folder", () => OpenFolder(vm.Tool.WorkDir));
         menu.Items.Add(new Separator());
         Item(vm.Pinned ? "Unpin" : "Pin to top", () => { vm.Prefs.Pinned = !vm.Pinned; _config.Save(); ShowCards(); });
         if (vm.Tool.Kind == Kind.Server && vm.Tool.CanSetPort) Item("Change port", () => _ = AskPort(vm));
         Item("Edit", () => _ = Edit(vm), vm.State != State.Stopping); // stopping still needs the old settings
-        if (vm.Tool.Custom) Item("Remove from launcher", () => { _config.Custom.RemoveAll(t => t.Id == vm.Tool.Id); _config.Tools.Remove(vm.Tool.Id); _config.Save(); Scan(); });
+        if (vm.Tool.Custom) Item("Remove from launcher", () => Remove(vm.Tool.Id));
         else Item("Hide", () => { vm.Prefs.Hidden = true; _config.Save(); ShowCards(); });
         menu.IsOpen = true;
+    }
+
+    /// <summary>Forgets a tool that was added by hand, with its settings.</summary>
+    void Remove(string id)
+    {
+        _config.Custom.RemoveAll(t => t.Id == id);
+        _config.Tools.Remove(id);
+        _config.Save();
+        Scan();
     }
 
     async void InfoClick(object sender, RoutedEventArgs e) => await ShowInfo(Vm(sender));
@@ -278,12 +339,24 @@ public partial class MainWindow
         {
             var name = new TextBlock { Text = label, Foreground = (Brush)FindResource("Dim"), Margin = new(0, 5, 0, 5) };
             // Read-only boxes so that any value can be selected and copied.
-            var text = new TextBox { Text = value, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, BorderThickness = new(0), Background = Brushes.Transparent, Padding = new(0), Margin = new(0, 5, 0, 5) };
+            var text = new TextBox
+            {
+                Text = value,
+                IsReadOnly = true,
+                TextWrapping = TextWrapping.Wrap,
+                BorderThickness = new(0),
+                Background = Brushes.Transparent,
+                Padding = new(0),
+                Margin = new(0, 5, 0, 5),
+            };
             System.Windows.Automation.AutomationProperties.SetName(text, label);
-            Grid.SetColumn(text, 1);
-            Grid.SetRow(name, grid.RowDefinitions.Count); Grid.SetRow(text, grid.RowDefinitions.Count);
+            int row = grid.RowDefinitions.Count;
             grid.RowDefinitions.Add(new() { Height = GridLength.Auto });
-            grid.Children.Add(name); grid.Children.Add(text);
+            Grid.SetRow(name, row);
+            Grid.SetRow(text, row);
+            Grid.SetColumn(text, 1);
+            grid.Children.Add(name);
+            grid.Children.Add(text);
         }
         Fields.Children.Add(grid);
         AskBox.Width = 620;

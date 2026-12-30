@@ -83,7 +83,11 @@ public partial class MainWindow
         var window = Handle;
         var screen = ScreenBounds();
         // A thread of its own, in step with the screen: WPF's own frames come too unevenly for this.
-        var thread = new Thread(() => Run(move, window, screen, turning ? 0 : 2)) { IsBackground = true, Priority = ThreadPriority.Highest };
+        var thread = new Thread(() => Run(move, window, screen, framesToSkip: turning ? 0 : 2))
+        {
+            IsBackground = true,
+            Priority = ThreadPriority.Highest,
+        };
         // Loaded comes after drawing, so a window that was minimised has its content before it moves.
         Dispatcher.BeginInvoke(thread.Start, DispatcherPriority.Loaded);
     }
@@ -138,8 +142,11 @@ public partial class MainWindow
 
     void MoveTo(double at) => Place(Handle, ScreenBounds(), at);
 
-    static void Place(IntPtr window, Bounds screen, double at) =>
-        SetWindowPos(window, 0, screen.Left, screen.Top + (int)Math.Round((screen.Bottom - screen.Top) * at), 0, 0, 0x15); // keep size, order and focus
+    static void Place(IntPtr window, Bounds screen, double at)
+    {
+        int top = screen.Top + (int)Math.Round((screen.Bottom - screen.Top) * at);
+        SetWindowPos(window, 0, screen.Left, top, 0, 0, 0x15 /* keep size, order and focus */);
+    }
 
     void Cloak(bool on) { int v = on ? 1 : 0; _ = DwmSetWindowAttribute(Handle, 13 /* DWMWA_CLOAK */, ref v, 4); }
 

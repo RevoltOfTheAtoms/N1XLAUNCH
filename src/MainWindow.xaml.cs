@@ -13,10 +13,12 @@ namespace N1XLaunch;
 public partial class MainWindow : Window
 {
     /// <summary>The build adds the commit as "version+hash". Without Git there is no hash.</summary>
-    static readonly string[] Release = typeof(App).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+');
+    static readonly string[] Release = typeof(App).Assembly
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+');
     readonly Config _config = Config.Load();
     List<ToolVm> _tools = new();
-    public static readonly DependencyProperty ColumnsProperty = DependencyProperty.Register(nameof(Columns), typeof(int), typeof(MainWindow), new(3));
+    public static readonly DependencyProperty ColumnsProperty =
+        DependencyProperty.Register(nameof(Columns), typeof(int), typeof(MainWindow), new(3));
     public int Columns { get => (int)GetValue(ColumnsProperty); set => SetValue(ColumnsProperty, value); }
     TaskCompletionSource<int>? _asking;
     Task? _poll;
@@ -44,8 +46,17 @@ public partial class MainWindow : Window
         Loaded += async (_, _) => { Activate(); await Poll(); await Gauges(); };
         PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape) { if (_asking != null) Answer(-1); else WindowState = WindowState.Minimized; e.Handled = true; }
-            else if (e.Key == Key.F5 && _asking == null) { Scan(); e.Handled = true; }
+            if (e.Key == Key.Escape)
+            {
+                if (_asking != null) Answer(-1);
+                else WindowState = WindowState.Minimized;
+                e.Handled = true;
+            }
+            else if (e.Key == Key.F5 && _asking == null)
+            {
+                Scan();
+                e.Handled = true;
+            }
         };
     }
 
@@ -81,15 +92,26 @@ public partial class MainWindow : Window
 
     static void Browse(string url) => Shell(url);
     static void OpenFolder(string folder) => Shell(FolderPath(folder));
-    /// <summary>Ends in a backslash, or Windows would run ComfyUI.bat when asked to open a folder called ComfyUI next to it.</summary>
+    /// <summary>
+    /// Ends in a backslash, or Windows would run ComfyUI.bat when asked to open a folder called ComfyUI next to it.
+    /// </summary>
     public static string FolderPath(string folder) => folder.TrimEnd('\\') + "\\";
     static void Shell(string what) => Process.Start(new ProcessStartInfo(what) { UseShellExecute = true })?.Dispose();
     /// <summary>In a menu, one underscore only marks the next letter as a shortcut.</summary>
     static string Plain(string text) => text.Replace("_", "__");
+
     bool Copy(string text)
     {
-        try { Clipboard.SetText(text); return true; }
-        catch (System.Runtime.InteropServices.ExternalException) { Tell("Could not copy", "Another program is using the clipboard. Try again."); return false; }
+        try
+        {
+            Clipboard.SetText(text);
+            return true;
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            Tell("Could not copy", "Another program is using the clipboard. Try again.");
+            return false;
+        }
     }
 
     /// <summary>Saves a picture of the window without taking over the screen. For checking the layout.</summary>

@@ -14,7 +14,8 @@ public partial class MainWindow
     Task<int> Ask(string title, string text, params string[] buttons)
     {
         if (_asking != null) return Task.FromResult(-1);
-        AskTitle.Text = title; AskText.Text = text;
+        AskTitle.Text = title;
+        AskText.Text = text;
         AskText.Visibility = text == "" ? Visibility.Collapsed : Visibility.Visible;
         AskButtons.Children.Clear();
         for (int i = 0; i < buttons.Length; i++)
@@ -32,13 +33,25 @@ public partial class MainWindow
         return (_asking = new()).Task;
     }
 
-    void Answer(int n) { var a = _asking; _asking = null; Overlay.Visibility = Visibility.Collapsed; a?.SetResult(n); }
+    void Answer(int n)
+    {
+        var asked = _asking;
+        _asking = null; // first, because the code that waits for the answer may ask the next question at once
+        Overlay.Visibility = Visibility.Collapsed;
+        asked?.SetResult(n);
+    }
 
     TextBox Field(string label, string value)
     {
         var box = new TextBox { Text = value };
         System.Windows.Automation.AutomationProperties.SetName(box, label);
-        Fields.Children.Add(new TextBlock { Text = label, Foreground = (Brush)FindResource("Dim"), Margin = new(0, 10, 0, 4), TextWrapping = TextWrapping.Wrap });
+        Fields.Children.Add(new TextBlock
+        {
+            Text = label,
+            Foreground = (Brush)FindResource("Dim"),
+            Margin = new(0, 10, 0, 4),
+            TextWrapping = TextWrapping.Wrap,
+        });
         Fields.Children.Add(box);
         return box;
     }

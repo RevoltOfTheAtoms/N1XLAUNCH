@@ -31,15 +31,22 @@ public partial class MainWindow
         {
             try
             {
-                using var p = Process.Start(new ProcessStartInfo(Native.NvidiaSmi, "--id=0 --query-gpu=memory.used,memory.total --format=csv,noheader,nounits") { RedirectStandardOutput = true, CreateNoWindow = true, UseShellExecute = false })!;
+                var query = new ProcessStartInfo(Native.NvidiaSmi, "--id=0 --query-gpu=memory.used,memory.total --format=csv,noheader,nounits")
+                {
+                    RedirectStandardOutput = true,
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                };
+                using var p = Process.Start(query)!;
                 if (!p.WaitForExit(5000)) { p.Kill(); return ""; }
                 return p.StandardOutput.ReadLine() ?? "";
             }
             catch (Exception) { return ""; } // no NVIDIA driver
         });
         _measuring = false;
-        var v = line.Split(',');
-        if (v.Length == 2 && double.TryParse(v[0], CultureInfo.InvariantCulture, out var used) && double.TryParse(v[1], CultureInfo.InvariantCulture, out var all) && all > 0)
+        static bool Number(string text, out double value) => double.TryParse(text, CultureInfo.InvariantCulture, out value);
+        var values = line.Split(',');
+        if (values.Length == 2 && Number(values[0], out var used) && Number(values[1], out var all) && all > 0)
         {
             GpuText.Text = $"{used / 1024:0.0} of {all / 1024:0} GB";
             GpuBar.Width = 190 * used / all;
@@ -61,6 +68,7 @@ public partial class MainWindow
     }
 
     void ScanClick(object s, RoutedEventArgs e) => Scan();
+
     async void UpdateClick(object s, RoutedEventArgs e)
     {
         var normal = UpdateButton.Content;
@@ -69,13 +77,19 @@ public partial class MainWindow
         {
             UpdateButton.Content = "Checking...";
             var current = Release[0];
-            if (await Update.Check(current) is not { } update) { Tell("You have the latest version", "Version " + current); return; }
-            if (await Ask($"Version {update.Version} is available", $"You have version {current}. This downloads the installer from GitHub and opens it. " +
-                "The launcher closes while it installs; your tools keep running.", "Update", "Cancel") != 0) return;
+            if (await Update.Check(current) is not { } update)
+            {
+                Tell("You have the latest version", "Version " + current);
+                return;
+            }
+            var text = $"You have version {current}. This downloads the installer from GitHub and opens it. " +
+                "The launcher closes while it installs; your tools keep running.";
+            if (await Ask($"Version {update.Version} is available", text, "Update", "Cancel") != 0) return;
             UpdateButton.Content = "Downloading...";
             Process.Start(await update.Download())?.Dispose();
         }
-        catch (Exception x) when (x is HttpRequestException or OperationCanceledException or IOException or InvalidDataException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        catch (Exception x) when (x is HttpRequestException or OperationCanceledException or IOException or InvalidDataException
+            or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
             Tell("Could not update", x is OperationCanceledException ? "GitHub did not answer in time. Try again." : x.Message);
         }
@@ -90,7 +104,8 @@ public partial class MainWindow
         if (_config.NewsSeen == Release[0] || _asking != null) return;
         await ShowNews();
         _config.NewsSeen = Release[0];
-        try { _config.Save(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // it shows once more next time
+        try { _config.Save(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // it shows once more next time
     }
 
     /// <summary>The first line of whats-new.txt is the version, and every other line is one change.</summary>
@@ -118,6 +133,7 @@ public partial class MainWindow
 
     void DesktopClick(object s, RoutedEventArgs e) => WindowState = WindowState.Minimized;
     void CloseClick(object s, RoutedEventArgs e) => Close();
+
     void BootToggled(object s, RoutedEventArgs e)
     {
         bool on = Boot.IsChecked == true;
