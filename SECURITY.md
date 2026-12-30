@@ -2,13 +2,13 @@
 
 ## Supported versions
 
-Only the latest code on `main` gets security fixes. There are no separate releases. To update, pull the latest code
-and run `install.ps1` again. Fixes to the Copilot key helper also need `copilot-key.ps1` to be run again.
+Only the latest release and the latest code on `main` get security fixes. To update, run the newest installer, or pull
+the latest code and run `install.ps1` again. Fixes to the Copilot key helper also need `copilot-key.ps1` to be run again.
 
 ## Reporting a vulnerability
 
 Please do not open a public issue. Use
-[**Report a vulnerability**](https://github.com/RevoltOfTheAtoms/N1XLAUNCH/security/advisories/new) on the Security tab,
+[**Report a vulnerability**](https://github.com/retr0gr4d3/N1XLAUNCH/security/advisories/new) on the Security tab,
 which keeps the report private until there is a fix.
 
 It helps to include:

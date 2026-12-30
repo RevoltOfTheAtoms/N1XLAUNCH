@@ -290,7 +290,7 @@ public static class Runner
             File.WriteAllText(f, Regex.Replace(File.ReadAllText(f), @"(?m)^port:[ \t]*\d+", "port: " + port));
     }
 
-    /// <summary>This PC's address on the home network: the adapter that has a gateway.</summary>
+    /// <summary>This laptop's address on the home network: the adapter that has a gateway.</summary>
     public static string LanAddress()
     {
         foreach (var n in NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up

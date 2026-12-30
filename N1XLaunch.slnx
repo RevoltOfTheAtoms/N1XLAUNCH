@@ -1,5 +1,0 @@
-<Solution>
-  <Project Path="src/N1XLaunch.csproj" />
-  <Project Path="key/N1XLaunchKey.csproj" />
-  <Project Path="tests/N1XLaunch.Tests.csproj" />
-</Solution>
