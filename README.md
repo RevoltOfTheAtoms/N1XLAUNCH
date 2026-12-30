@@ -9,6 +9,7 @@ Each card shows whether the tool is online, switches LAN sharing on or off, and 
 
 Download the installer for your PC from [Releases](https://github.com/retr0gr4d3/N1XLAUNCH/releases): `arm64` for an
 RTX Spark, `x64` for Intel or AMD. It includes .NET. It is not signed, so Windows may warn about an unknown publisher.
+Tick **Set up the Copilot key** to open the launcher with that key.
 
 ### From source
 
@@ -24,7 +25,9 @@ Run it again to update. Add `-Uninstall` to remove it.
 
 ## Copilot key
 
-Windows only offers signed, packaged apps for the Copilot key. This installs a small helper that qualifies:
+Windows only offers signed, packaged apps for the Copilot key, so it needs a small helper. The installer has a box for
+it. Its certificate is made for that release only, and the private key is deleted right after signing. From source, this
+makes a certificate on your own PC instead:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File copilot-key.ps1

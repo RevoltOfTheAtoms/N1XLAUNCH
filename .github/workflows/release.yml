@@ -62,13 +62,17 @@ jobs:
       # Self-contained, so that people do not need .NET.
       - name: Build the launcher
         run: dotnet publish src -c Release -r "win-$env:ARCH" --self-contained true -p:Version=$env:VERSION -p:DebugType=none -o publish
+      # Signs the helper with a certificate made for this release only. Its private key is deleted right after.
+      - name: Build the Copilot key helper
+        run: .\copilot-key.ps1 -Release $env:VERSION
       - name: Build the installer
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { $iscc = (Get-Command ISCC.exe).Source }
-          & $iscc /Qp "/DVersion=$env:VERSION" "/DArch=$env:ARCH" "/DFiles=$PWD\publish" "/O$PWD\out" installer\N1XLaunch.iss
+          & $iscc /Qp "/DVersion=$env:VERSION" "/DArch=$env:ARCH" "/DFiles=$PWD\publish" "/DKey=$env:LOCALAPPDATA\N1XLaunch\copilot-key" "/O$PWD\out" installer\N1XLaunch.iss
           exit $LASTEXITCODE
       - name: Try the installer
+        timeout-minutes: 8
         run: |
           $setup = "$PWD\out\N1XLaunch-$env:VERSION-$env:ARCH-setup.exe"
           $app = "$env:LOCALAPPDATA\Programs\N1XLaunch"
@@ -78,21 +82,32 @@ jobs:
           }
           function Assert-That($what, $ok) { if (-not $ok) { throw "Failed: $what" }; "ok  $what" }
           function Get-SignIn { [bool](Get-ScheduledTask N1XLaunch -ErrorAction SilentlyContinue) }
+          function Get-Trusted { @(Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq 'CN=N1XLaunch').Count }
           $silent = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
 
-          Invoke-Program $setup $silent
+          $show = [Threading.EventWaitHandle]::new($false, 'AutoReset', 'N1XLaunch.Show')
+          Invoke-Program "$env:LOCALAPPDATA\N1XLaunch\copilot-key\files\N1XLaunchKey.exe" '-'
+          Assert-That 'the Copilot key helper signals the launcher' $show.WaitOne(0)
+          $show.Dispose()
+
+          Invoke-Program $setup "$silent /TASKS=signin,copilotkey"
           $found = (Get-Item "$app\N1XLaunch.exe").VersionInfo.ProductVersion
           Assert-That "it installs version $found" (($found -split '\+')[0] -eq $env:VERSION)
           Assert-That 'it opens at sign-in' (Get-SignIn)
+          $key = Get-AppxPackage N1XLaunch
+          Assert-That "the Copilot key helper $($key.Version) is installed" ($key.Version -eq "$($env:VERSION -replace '-.*').0" -and "$($key.Architecture)" -eq $env:ARCH)
+          Assert-That 'its certificate is trusted' ((Get-Trusted) -eq 1)
           Invoke-Program "$app\N1XLaunch.exe" '--scan'
           'ok  the installed launcher runs'
           Invoke-Program "$app\N1XLaunch.exe" '--signin off'
           Invoke-Program $setup $silent
           Assert-That 'an update keeps the sign-in choice' (-not (Get-SignIn))
+          Assert-That 'an update keeps the Copilot key helper' ([bool](Get-AppxPackage N1XLaunch))
           Invoke-Program "$app\N1XLaunch.exe" '--signin on'
           Invoke-Program "$app\unins000.exe" $silent
           for ($i = 0; $i -lt 20 -and (Test-Path $app); $i++) { Start-Sleep -Milliseconds 500 }
           Assert-That 'uninstalling removes it' (-not (Test-Path $app) -and -not (Get-SignIn))
+          Assert-That 'and the helper and its certificate' (-not (Get-AppxPackage N1XLaunch) -and (Get-Trusted) -eq 0)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installer-${{ matrix.arch }}

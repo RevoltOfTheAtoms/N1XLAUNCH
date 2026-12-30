@@ -1,24 +1,28 @@
 # Lets you choose N1XLaunch for the Copilot key in Windows Settings.
 # Windows only lists signed, packaged apps there, so this packages a small helper and signs it with a new
 # certificate. Trusting that certificate needs administrator approval. -Remove undoes everything.
-# -BuildOnly makes the signed package without installing it.
-param([switch]$Remove, [switch]$BuildOnly)
+# -BuildOnly makes the signed package without installing it. -Release 1.0.1 does that for the installer: the package
+# includes .NET and gets that version, and the installer's administrator commands are saved next to it.
+param([switch]$Remove, [switch]$BuildOnly, [string]$Release)
 $ErrorActionPreference = 'Stop'
 $subject = 'CN=N1XLaunch'
 $work = "$env:LOCALAPPDATA\N1XLaunch\copilot-key"
 
-# Replaces the trusted certificate as administrator; without a new one, only removes the old. Everything the step needs
-# is in its command line: files and modules in the user's folders could be swapped by another program while Windows asks
-# for approval. That is why it uses .NET and full paths instead of cmdlets such as Import-Certificate.
-function Set-TrustedCertificate([byte[]]$new) {
+# The administrator command that replaces the trusted certificate, encoded for PowerShell. Without a new certificate it
+# only removes the old one. Everything the step needs is in its command line: files and modules in the user's folders
+# could be swapped by another program while Windows asks for approval. That is why it uses .NET and full paths instead
+# of cmdlets such as Import-Certificate.
+function Get-TrustCommand([byte[]]$new) {
     $command = "`$s = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPeople', 'LocalMachine'); `$s.Open('ReadWrite'); " +
         "foreach (`$c in @(`$s.Certificates)) { if (`$c.Subject -eq '$subject') { `$s.Remove(`$c) } }"
     if ($new) { $command += "; `$s.Add([Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String('$([Convert]::ToBase64String($new))')))" }
     # The exit code is the Windows error code, so no log file is needed.
     $command = "`$ErrorActionPreference = 'Stop'; try { $command } catch { `$e = `$_.Exception.GetBaseException().HResult; if (`$e -eq 0) { `$e = 1 }; exit `$e }"
-    $code = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+    [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+}
+function Set-TrustedCertificate([byte[]]$new) {
     $p = Start-Process "$([Environment]::SystemDirectory)\WindowsPowerShell\v1.0\powershell.exe" -Verb RunAs -WindowStyle Hidden -Wait -PassThru `
-        -ArgumentList "-NoProfile -NonInteractive -EncodedCommand $code"
+        -ArgumentList "-NoProfile -NonInteractive -EncodedCommand $(Get-TrustCommand $new)"
     if ($p.ExitCode -ne 0) { throw "The administrator step failed: $([ComponentModel.Win32Exception]::new($p.ExitCode).Message) ($($p.ExitCode))" }
 }
 
@@ -39,10 +43,13 @@ if (-not $sdk) { throw 'The Windows SDK signing tools were not found.' }
 
 if (Test-Path $work) { Remove-Item $work -Recurse }
 $null = New-Item $work -ItemType Directory
-dotnet publish "$PSScriptRoot\key\N1XLaunchKey.csproj" -c Release -r "win-$arch" --self-contained false -o "$work\files" -v q --nologo
+$dotnet = if ($Release) { '--self-contained', 'true', '-p:PublishSingleFile=true', '-p:PublishTrimmed=true' } else { '--self-contained', 'false' }
+dotnet publish "$PSScriptRoot\key\N1XLaunchKey.csproj" -c Release -r "win-$arch" @dotnet -o "$work\files" -v q --nologo
 if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
 $manifest = "$work\files\AppxManifest.xml"
-(Get-Content $manifest -Raw).Replace('ProcessorArchitecture="arm64"', "ProcessorArchitecture=`"$arch`"") | Set-Content $manifest -Encoding utf8
+$text = (Get-Content $manifest -Raw).Replace('ProcessorArchitecture="arm64"', "ProcessorArchitecture=`"$arch`"")
+if ($Release) { $text = $text.Replace('Version="0.1.0.0"', "Version=`"$($Release -replace '-.*').0`"") }
+Set-Content $manifest $text -Encoding utf8
 $package = "$work\N1XLaunchKey.msix"
 $log = & "$sdk\makeappx.exe" pack /o /d "$work\files" /p $package
 if ($LASTEXITCODE -ne 0) { $log; throw 'Packaging failed.' }
@@ -59,7 +66,11 @@ finally {
     Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -DeleteKey
     Get-ChildItem Cert:\CurrentUser\CA | Where-Object Subject -eq $subject | Remove-Item  # public copy Windows adds
 }
-if ($BuildOnly) {
+if ($Release) {
+    [IO.File]::WriteAllText("$work\trust.txt", (Get-TrustCommand $cert.RawData))
+    [IO.File]::WriteAllText("$work\untrust.txt", (Get-TrustCommand))
+}
+if ($BuildOnly -or $Release) {
     $null = Export-Certificate -Cert $cert -FilePath "$work\N1XLaunch.cer"  # for installing the package by hand
     "Built: $package"
     return
