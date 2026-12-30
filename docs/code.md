@@ -1,0 +1,73 @@
+# How the code works
+
+Read this before your first change. It takes about five minutes.
+
+The launcher is one C# program on .NET 10, with a WPF window and no packages. It keeps no list of running tools. It looks
+at Windows' own list of processes and open ports every two seconds, so what a card shows is what is really running.
+
+## The four main parts
+
+| Part | File | Job |
+|---|---|---|
+| Tool | `src/Model.cs` | What the launcher knows about a tool: its script, port, folder and how to share it |
+| Discovery | `src/Discovery.cs` | Searches the PC and makes a `Tool` for everything it finds. It only reads. |
+| Runner | `src/Runner.cs` | Checks, starts and stops a tool, and changes its network setting |
+| Card | `src/ToolVm.cs` | One tool as the window shows it: its state, texts and buttons |
+
+`src/MainWindow.xaml` is the layout. `src/MainWindow.xaml.cs` connects the buttons to the parts above, and also has the
+dialogs, the header and the footer.
+
+## Follow a click
+
+**When the launcher opens:** `App.OnStartup` makes the window. `MainWindow.Scan` calls `Discovery.Scan` and makes a card
+for each tool.
+
+**Every two seconds:** `MainWindow.Poll` calls `Runner.Check` for all tools, and `ToolVm.Apply` updates each card.
+
+**When you press Start:**
+
+1. `MainWindow.MainClick` calls `StartTool`.
+2. `StartTool` asks first if the port is taken, or if the script was downloaded or can be changed by others.
+3. `Runner.Start` runs the tool without a window and writes its output to a log file.
+4. The card shows **Starting** until a check finds the tool on its port.
+
+**When you press Stop:** `Runner.Stop` runs the tool's own stop script if it has one. Otherwise it ends the tool's
+processes, but not your browser.
+
+## The other files
+
+| File | What it does |
+|---|---|
+| `src/App.xaml.cs` | Starts the program, the tray icon and the test commands |
+| `src/App.xaml` | How buttons, switches and menus look |
+| `src/Themes/` | Colours, fonts and shapes of each theme |
+| `src/LaunchScript.cs` | Finds the address and port in the text of a launch script, and changes them in a copy |
+| `src/Info.cs` | The details behind a card's info button |
+| `src/Native.cs` | All calls to Windows: processes, ports, icons |
+| `src/Slide.cs` | The slide animation of the Copilot key |
+| `src/SignIn.cs` | The scheduled task for **Open when I sign in** |
+| `src/Update.cs` | **Check for updates** |
+| `tests/Program.cs` | All tests |
+| `key/`, `copilot-key.ps1` | The Copilot key helper |
+| `installer/`, `install.ps1` | The two ways to install |
+
+## Where to make a change
+
+| You want to | Start in |
+|---|---|
+| Find another desktop app or command-line agent | `KnownApps` or `KnownCommands` at the top of `src/Discovery.cs` |
+| Support a tool that needs its own rules | `Scan` in `src/Discovery.cs`; `SillyTavern` is a short example |
+| Change what a card says | "What the card shows" in `src/ToolVm.cs` |
+| Change the look | `src/Themes/`, then `src/App.xaml` |
+| Add a setting | `Config` at the end of `src/Model.cs` |
+
+## Things that are easy to break
+
+- **Settings.** An older `config.json` has to keep loading. If one value cannot be read, the launcher starts with empty
+  settings and keeps the old file as `config.json.broken`.
+- **Safety.** Anyone can publish a folder that looks like a known tool. Names, scripts and settings found on the PC can be
+  hostile, so finding a tool must never run anything or contact another computer.
+- **Other people's scripts.** Never edit them. `Runner.ScriptCopy` makes a changed copy.
+- **The original N1XLaunch.** Both can be installed. Anything that Windows keeps by name uses `App.Id`, and the original's
+  settings are only read.
+- **Themes.** Every theme needs the same keys. In XAML, use `DynamicResource` and never a fixed colour.

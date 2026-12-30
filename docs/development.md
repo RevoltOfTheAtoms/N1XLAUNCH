@@ -1,0 +1,73 @@
+# Development
+
+## Install from source
+
+You need Windows on x64 (AMD64) or ARM64, and the .NET 10 SDK. The scripts build for the processor of the PC they run on.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+Run it again to update. **Check for updates** in the launcher installs the latest release over your own build instead.
+
+The [Copilot key](copilot-key.md#from-source) has its own script.
+
+## Branches
+
+- `dev` is this project. All work goes here.
+- `main` is an exact copy of the [original](https://github.com/retr0gr4d3/N1XLAUNCH). Do not commit to it. Its changes reach
+  `dev` by merging `main`.
+
+## Make a change
+
+New here? Read [how the code works](code.md) first.
+
+- Make one change per commit, and finish it: the code, a test and the text in `docs/`.
+- Write code that the next person can read without help. Give a step a name instead of fitting it on one line, and use a
+  comment to say why.
+- Do not add packages. The launcher and its tests only use .NET and Windows.
+- It has to work on x64 and ARM64. GitHub builds and tests both for every push to `dev`.
+- Scripts run in Windows PowerShell 5.1.
+- Have a larger change reviewed before you push it.
+- Texts in the launcher use plain, short words and British spelling.
+
+## Test
+
+```powershell
+dotnet run --project tests
+dotnet build src -c Release
+```
+
+The tests start and stop real processes, with settings of their own. The build has to give no warnings.
+
+To try a build without touching the launcher's own settings, give it another folder. This also saves a picture of the window
+without opening it on the screen:
+
+```powershell
+$env:N1XLAUNCH_DATA = "$env:TEMP\n1x-try"
+src\bin\Release\net10.0-windows\N1XLaunch.exe --shot "$env:TEMP\n1x.png"
+```
+
+Add `--news`, `--edit` or `--info ID` to open that dialog in the picture. For the other theme, set `Theme` to `KickRoCSS` in
+`N1XLaunchDev\config.json` in that folder.
+
+The launcher also has commands for testing. They only print when their output goes to a file or a pipe:
+
+| Command | What it does |
+|---|---|
+| `N1XLaunch.exe --scan` | Lists the tools it finds, with their IDs |
+| `--info` | Shows the details of every tool |
+| `--start ID`, `--stop ID` | Starts or stops a tool. `--start` refuses one that the window would ask about first. |
+| `--lan ID on\|off` | Switches LAN sharing |
+| `--port ID NUMBER` | Changes the port |
+| `--signin on\|off` | Switches opening at sign-in |
+
+## Make a release
+
+1. Update `src/whats-new.txt`, which the launcher shows once after an update. The first line is the version without
+   `-beta.1`, and has to match `<Version>` in `src/N1XLaunch.csproj`. Each other line is one change that people will
+   notice, in plain words.
+2. On GitHub, open **Actions > Release > Run workflow** on `dev` and enter a version such as `1.0.1` or `1.1.0-beta.1`. It
+   runs the tests, builds and tries both installers, and puts them in a draft release.
+3. Add the technical details to the draft's notes. What's new links to them.
+4. Check the draft and publish it. That also creates the tag.

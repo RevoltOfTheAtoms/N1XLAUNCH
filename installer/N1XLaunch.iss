@@ -1,4 +1,4 @@
-; The installer for people without the .NET SDK. The release workflow builds it; see README.md, "Making a release".
+; The installer for people without the .NET SDK. The release workflow builds it; see docs/development.md.
 ; It installs to the same place as install.ps1, so either one updates the other, and the Copilot key helper finds it.
 ; Needs /DVersion=1.2.3 /DArch=x64|arm64 /DFiles=<folder with the published launcher>
 ; /DKey=<folder that copilot-key.ps1 -Release wrote to>

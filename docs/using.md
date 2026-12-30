@@ -1,0 +1,52 @@
+# Using the launcher
+
+## What it finds
+
+- ComfyUI (portable), Ollama, SillyTavern, vLLM for RTX Spark, Unsloth Studio and Paperclip
+- Known AI desktop apps in the Start menu, and coding agents on the command line
+- Launch scripts for AI tools (`start*`, `launch*`, `run*`, `webui*`) in:
+  - Documents, its subfolders and `Documents\GitHub`
+  - your profile
+  - folders directly on `C:` that no other user of the PC added to
+
+It scans at every start. Press F5 or **Scan again** to do it at any time. If it misses something, use **Add a tool**.
+
+## Cards
+
+A card shows whether its tool is online. The **...** menu renames, pins, hides or edits it. Pinned tools get their own
+row at the top.
+
+- **Info button:** shows where the tool is installed, its version, addresses and running process.
+- **Name:** point at it to see the file that the card starts. Tools with the same name get their folder behind it.
+- **Stop:** ends the tool and everything it started, except your browser. An app gets 5 seconds to close by itself. It
+  stays open if it still shows a window, such as a question about unsaved work.
+
+The launcher asks before the first start of a script that was downloaded, or that other users of the PC can change.
+
+The header shows this PC's internal IP. Click it to copy it.
+
+## Hide, close and open at sign-in
+
+- Esc or **Go to desktop** hides the launcher in the system tray. Click its icon to bring it back.
+- **Close** quits it. Your tools keep running.
+- **Open when I sign in** starts it in the system tray. It uses a scheduled task, because Windows starts normal startup
+  programs one after another.
+
+## Themes
+
+**Theme** at the bottom switches between the original look and one based on
+[KickRoCSS](https://github.com/retr0gr4d3/kickrocss).
+
+## Updates
+
+**Check for updates** installs the latest release, or the newest beta if you have a beta. It only contacts GitHub when
+you press it.
+
+## Settings and logs
+
+They are in `%LOCALAPPDATA%\N1XLaunchDev`, together with the script copies it makes.
+
+## Uninstall
+
+Open **Uninstall N1XLaunch Dev** in the Start menu. It keeps your settings. It also removes the Copilot key helper, which
+asks for administrator approval.
