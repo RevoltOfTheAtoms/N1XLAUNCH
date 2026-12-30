@@ -7,17 +7,24 @@ $ErrorActionPreference = 'Stop'
 $subject = 'CN=N1XLaunch'
 $work = "$env:LOCALAPPDATA\N1XLaunch\copilot-key"
 
-# Uses no files: another program could swap them while the approval prompt is open.
-function Invoke-Elevated([string]$command) {
-    $code = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("`$ErrorActionPreference='Stop'; try { $command } catch { exit `$_.Exception.HResult }"))
-    $p = Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList "-NoProfile -EncodedCommand $code"
-    if ($p.ExitCode -ne 0) { throw "The administrator step failed. $([ComponentModel.Win32Exception]::new($p.ExitCode).Message)" }
+# Replaces the trusted certificate as administrator; without a new one, only removes the old. Everything the step needs
+# is in its command line: files and modules in the user's folders could be swapped by another program while Windows asks
+# for approval. That is why it uses .NET and full paths instead of cmdlets such as Import-Certificate.
+function Set-TrustedCertificate([byte[]]$new) {
+    $command = "`$s = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPeople', 'LocalMachine'); `$s.Open('ReadWrite'); " +
+        "foreach (`$c in @(`$s.Certificates)) { if (`$c.Subject -eq '$subject') { `$s.Remove(`$c) } }"
+    if ($new) { $command += "; `$s.Add([Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String('$([Convert]::ToBase64String($new))')))" }
+    # The exit code is the Windows error code, so no log file is needed.
+    $command = "`$ErrorActionPreference = 'Stop'; try { $command } catch { `$e = `$_.Exception.GetBaseException().HResult; if (`$e -eq 0) { `$e = 1 }; exit `$e }"
+    $code = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+    $p = Start-Process "$([Environment]::SystemDirectory)\WindowsPowerShell\v1.0\powershell.exe" -Verb RunAs -WindowStyle Hidden -Wait -PassThru `
+        -ArgumentList "-NoProfile -NonInteractive -EncodedCommand $code"
+    if ($p.ExitCode -ne 0) { throw "The administrator step failed: $([ComponentModel.Win32Exception]::new($p.ExitCode).Message) ($($p.ExitCode))" }
 }
-$forget = "Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq '$subject' | Remove-Item"
 
 if ($Remove) {
     Get-AppxPackage N1XLaunch | Remove-AppxPackage
-    if (Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq $subject) { Invoke-Elevated $forget }
+    if (Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq $subject) { Set-TrustedCertificate }
     'The Copilot key helper and its certificate were removed.'
     return
 }
@@ -46,17 +53,19 @@ $cert = New-SelfSignedCertificate -Type Custom -Subject $subject -FriendlyName '
 try {
     $log = & "$sdk\signtool.exe" sign /fd SHA256 /sha1 $cert.Thumbprint $package
     if ($LASTEXITCODE -ne 0) { $log; throw 'Signing failed.' }
-    $public = [Convert]::ToBase64String($cert.RawData)
 }
 # Without the private key, nobody can sign anything else that this PC would trust.
 finally {
     Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -DeleteKey
     Get-ChildItem Cert:\CurrentUser\CA | Where-Object Subject -eq $subject | Remove-Item  # public copy Windows adds
 }
-if ($BuildOnly) { "Built: $package"; return }
+if ($BuildOnly) {
+    $null = Export-Certificate -Cert $cert -FilePath "$work\N1XLaunch.cer"  # for installing the package by hand
+    "Built: $package"
+    return
+}
 
-Invoke-Elevated ("$forget; `$store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPeople', 'LocalMachine'); `$store.Open('ReadWrite'); " +
-    "`$store.Add([Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String('$public')))")
+Set-TrustedCertificate $cert.RawData
 Get-AppxPackage N1XLaunch | Remove-AppxPackage
 Add-AppxPackage $package
 'Done. In Settings > Bluetooth & devices > Keyboard, set the Copilot key to "Open an app" and select N1XLaunch.'
