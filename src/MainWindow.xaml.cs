@@ -20,6 +20,8 @@ namespace N1XLaunch;
 
 public partial class MainWindow : Window
 {
+    /// <summary>The build adds the commit as "version+hash". Without Git there is no hash.</summary>
+    static readonly string[] Release = typeof(App).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+');
     readonly Config _config = Config.Load();
     List<ToolVm> _tools = new();
     public static readonly DependencyProperty ColumnsProperty = DependencyProperty.Register(nameof(Columns), typeof(int), typeof(MainWindow), new(3));
@@ -33,10 +35,8 @@ public partial class MainWindow : Window
         InitializeComponent();
         SetTheme(_config.Theme);
         Boot.IsChecked = SignIn.Enabled;
-        // The build adds the commit as "version+hash". Without Git there is no hash.
-        var build = typeof(App).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+');
-        Build.Text = "Dev v" + build[0] + (build.Length > 1 ? " · " + build[1][..7] : "");
-        Build.ToolTip = $"Version {build[0]}" + (build.Length > 1 ? $"\nCommit {build[1]}" : "");
+        Build.Content = "Dev v" + Release[0] + (Release.Length > 1 ? " · " + Release[1][..7] : "");
+        Build.ToolTip = $"See what's new\nVersion {Release[0]}" + (Release.Length > 1 ? $"\nCommit {Release[1]}" : "");
         Scan();
         Tick();
         Every(1, Tick);
@@ -588,7 +588,7 @@ public partial class MainWindow : Window
         try
         {
             UpdateButton.Content = "Checking...";
-            var current = typeof(App).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
+            var current = Release[0];
             if (await Update.Check(current) is not { } update) { Tell("You have the latest version", "Version " + current); return; }
             if (await Ask($"Version {update.Version} is available", $"You have version {current}. This downloads the installer from GitHub and opens it. " +
                 "The launcher closes while it installs; your tools keep running.", "Update", "Cancel") != 0) return;
@@ -600,6 +600,40 @@ public partial class MainWindow : Window
             Tell("Could not update", x is OperationCanceledException ? "GitHub did not answer in time. Try again." : x.Message);
         }
         finally { UpdateButton.Content = normal; UpdateButton.IsEnabled = true; }
+    }
+
+    async void NewsClick(object s, RoutedEventArgs e) => await ShowNews();
+
+    /// <summary>Shows What's new by itself the first time a version opens.</summary>
+    public async void ShowNewsOnce()
+    {
+        if (_config.NewsSeen == Release[0] || _asking != null) return;
+        await ShowNews();
+        _config.NewsSeen = Release[0];
+        try { _config.Save(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // it shows once more next time
+    }
+
+    /// <summary>The first line of whats-new.txt is the version, and every other line is one change.</summary>
+    public static string[] News()
+    {
+        using var file = new StreamReader(typeof(App).Assembly.GetManifestResourceStream("whats-new.txt")!);
+        return file.ReadToEnd().Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+    }
+
+    async Task ShowNews()
+    {
+        if (_asking != null) return;
+        var news = News();
+        foreach (var change in news.Skip(1))
+            Fields.Children.Add(new BulletDecorator
+            {
+                Bullet = new TextBlock { Text = "•", Foreground = (Brush)FindResource("Dim") },
+                Child = new TextBlock { Text = change, TextWrapping = TextWrapping.Wrap, Margin = new(10, 0, 0, 0) },
+                Margin = new(0, 8, 0, 0),
+            });
+        int a = await Ask("What's new in " + news[0], "", "Close", "Full release notes");
+        Fields.Children.Clear();
+        if (a == 1) Browse("https://github.com/RevoltOfTheAtoms/N1XLAUNCH/releases/tag/v" + Release[0]);
     }
 
     void DesktopClick(object s, RoutedEventArgs e) => WindowState = WindowState.Minimized;
@@ -648,13 +682,14 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Saves a picture of the window without taking over the screen. For checking the layout.</summary>
-    public async Task Shoot(string file, bool edit, string? info)
+    public async Task Shoot(string file, bool edit, bool news, string? info)
     {
         WindowState = WindowState.Normal; ShowInTaskbar = false; ShowActivated = false;
         Left = -5000; Top = 0; Width = 960; Height = 600;
         Show();
         await Poll(); await Gauges();
         if (edit) _ = Edit(_tools[0]);
+        if (news) _ = ShowNews();
         if (info != null) _ = ShowInfo(_tools.First(t => t.Tool.Id == info));
         await Task.Delay(2500);
         var bmp = new RenderTargetBitmap(1920, 1200, 192, 192, PixelFormats.Pbgra32);

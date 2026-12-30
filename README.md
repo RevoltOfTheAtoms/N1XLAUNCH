@@ -114,6 +114,10 @@ For testing: `N1XLaunch.exe --scan`, `--info`, `--start ID`, `--stop ID`, `--lan
 
 ## Making a release
 
+First update `src/whats-new.txt`, which the launcher shows once after an update. The first line is the version without
+`-beta.1`, and each other line is one change that people will notice, in plain words. Technical details go in the release
+notes on GitHub, which it links to.
+
 On GitHub, open **Actions > Release > Run workflow** and enter a version such as `1.0.1`. It runs the tests, builds and
 tries both installers, and puts them in a draft release. Check the draft, then publish it; that also creates the tag.
 

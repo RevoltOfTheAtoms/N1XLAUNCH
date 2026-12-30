@@ -51,11 +51,12 @@ public partial class App : Application
         MainWindow = w;
         if (shot >= 0)
         {
-            await w.Shoot(a[shot + 1], a.Contains("--edit"), Array.IndexOf(a, "--info") is > 0 and var n ? a[n + 1] : null);
+            await w.Shoot(a[shot + 1], a.Contains("--edit"), a.Contains("--news"), Array.IndexOf(a, "--info") is > 0 and var n ? a[n + 1] : null);
             Shutdown();
             return;
         }
         AddToTray(w, a.Contains("--boot"));
+        w.Loaded += (_, _) => w.ShowNewsOnce(); // at sign-in that is when it is first opened from the tray
         if (a.Contains("--boot")) w.StayInTray(); else w.ShowSliding();
         new Thread(() =>
         {

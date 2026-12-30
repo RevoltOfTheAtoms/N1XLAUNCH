@@ -123,6 +123,8 @@ public class Config
     /// <summary>Extra folders to search for launch scripts.</summary>
     public List<string> Folders { get; set; } = new();
     public Theme Theme { get; set; }
+    /// <summary>The last version whose What's new was shown.</summary>
+    public string? NewsSeen { get; set; }
     /// <summary>A scan noted something that is worth saving.</summary>
     [JsonIgnore] public bool Unsaved { get; set; }
 

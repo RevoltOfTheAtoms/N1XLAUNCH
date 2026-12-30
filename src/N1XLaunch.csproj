@@ -16,6 +16,7 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="whats-new.txt" LogicalName="whats-new.txt"/>
     <!-- Windows Forms is only there for the tray icon, and many of its names are also in WPF. -->
     <Using Remove="System.Windows.Forms"/>
     <Using Remove="System.Drawing"/>

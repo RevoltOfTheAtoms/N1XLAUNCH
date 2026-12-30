@@ -11,6 +11,14 @@ Environment.SetEnvironmentVariable("NoDefaultCurrentDirectoryInExePath", null); 
 var started = new List<Process>();
 int failed = 0;
 
+await Test("What's new is for this version and lists its changes", () =>
+{
+    var news = MainWindow.News();
+    Equal(typeof(MainWindow).Assembly.GetName().Version!.ToString(3), news[0]);
+    Equal(true, news.Length > 1);
+    return Task.CompletedTask;
+});
+
 await Test("A changed port is saved, and the normal port clears it", () =>
 {
     var config = new Config();
