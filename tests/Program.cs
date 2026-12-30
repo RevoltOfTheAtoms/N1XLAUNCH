@@ -35,6 +35,21 @@ await Test("The port of a tool added by hand is saved and used in its options", 
     Equal("--port 8123", File.ReadAllText(Runner.LogFile(vm.Tool)).Trim());
 });
 
+await Test("Editing a tool added by hand moves it, and keeps what the window does not show", () =>
+{
+    var tool = new Tool { Id = "edited", Custom = true };
+    tool.SetUp("App", @"C:\old\app.exe", 0, "", "");
+    Equal(Kind.App, tool.Kind);
+    tool.SetUp("Server", @"C:\new\run.bat", 8000, "--port {port}", "--host {host}");
+    Equal((Kind.Server, @"C:\new", @"C:\\new", "", LanMode.Args), (tool.Kind, tool.WorkDir, tool.Owner, tool.Process, tool.Lan));
+    tool.Owner = tool.WorkDir = "set in config.json";
+    tool.SetUp("Renamed", @"C:\new\run.bat", 8001, "", "--host {host}");
+    Equal(("Renamed", 8001, "", "set in config.json"), (tool.Name, tool.Port, tool.Args, tool.Owner));
+    tool.SetUp("App", @"C:\new\run.bat", 0, "", "--host {host}");
+    Equal((Kind.App, "", LanMode.None, "set in config.json"), (tool.Kind, tool.Owner, tool.Lan, tool.WorkDir));
+    return Task.CompletedTask;
+});
+
 await Test("A script copy gets the new port and address, and the original stays as it is", () =>
 {
     const string text = "rem --port 8000\r\nserver.exe --host 127.0.0.1 --port 8000\r\n";

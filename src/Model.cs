@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace N1XLaunch;
 
@@ -65,6 +66,27 @@ public class Tool
     [JsonIgnore] public string FullArgs => Args.Replace("{port}", Port.ToString());
     [JsonIgnore] public bool CanSetPort => Ports != PortMode.None || Args.Contains("{port}");
     [JsonIgnore] public string OpenUrl => Url != "" ? Url : Port > 0 ? $"http://127.0.0.1:{Port}" : "";
+
+    /// <summary>Applies the settings of a tool added by hand. What did not change stays, because config.json can hold more than the window shows.</summary>
+    public void SetUp(string name, string file, int port, string args, string lan)
+    {
+        bool added = Path == "", server = port > 0, kind = added || server != Port > 0;
+        if (kind) Kind = server ? Kind.Server : Kind.App;
+        if (kind || file != Path)
+        {
+            var folder = System.IO.Path.GetDirectoryName(file)!;
+            if (file != Path) WorkDir = folder;
+            Owner = server ? Regex.Escape(folder) : "";
+            Process = server ? "" : Regex.Escape(file);
+            Icon = file;
+        }
+        if (kind || lan != LanArgs)
+        {
+            Lan = server && lan.Contains("{host}") ? LanMode.Args : LanMode.None;
+            LanNote = server ? "No network option set" : "Managed inside the app";
+        }
+        (Name, Path, Port, Args, LanArgs) = (name, file, port, args, lan);
+    }
 }
 
 /// <summary>The user's changes to a detected tool. Null means "use what was detected".</summary>

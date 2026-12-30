@@ -321,7 +321,7 @@ public partial class MainWindow : Window
         menu.Items.Add(new Separator());
         Item(vm.Pinned ? "Unpin" : "Pin to top", () => { vm.Prefs.Pinned = !vm.Pinned; _config.Save(); ShowCards(); });
         if (vm.Tool.Kind == Kind.Server && vm.Tool.CanSetPort) Item("Change port", () => _ = AskPort(vm));
-        Item("Edit", () => _ = Edit(vm));
+        Item("Edit", () => _ = Edit(vm), vm.State != State.Stopping); // stopping still needs the old settings
         if (vm.Tool.Custom) Item("Remove from launcher", () => { _config.Custom.RemoveAll(t => t.Id == vm.Tool.Id); _config.Tools.Remove(vm.Tool.Id); _config.Save(); Scan(); });
         else Item("Hide", () => { vm.Prefs.Hidden = true; _config.Save(); ShowCards(); });
         menu.IsOpen = true;
@@ -373,33 +373,24 @@ public partial class MainWindow : Window
     async Task Edit(ToolVm vm)
     {
         var t = vm.Tool;
-        // A batch file that never uses %* would silently ignore extra options.
-        bool takesArgs = (t.Kind == Kind.Server || t.Custom) && !t.OpensManager && !t.Path.StartsWith("shell:") &&
-            (!Regex.IsMatch(t.Path, @"\.(bat|cmd)$", RegexOptions.IgnoreCase) || File.Exists(t.Path) && File.ReadAllText(t.Path).Contains("%*"));
+        if (t.Custom) { await EditCustom(vm); return; }
+        bool takesArgs = t.Kind == Kind.Server && !t.OpensManager && !t.Path.StartsWith("shell:") && TakesArgs(t.Path);
         var name = Field("Name", t.Name);
         var port = t.Kind == Kind.Server ? Field(t.CanSetPort ? "Port" : "Port the launcher checks and opens (change it in the tool itself too)", t.Port > 0 ? t.Port.ToString() : "") : null;
         var args = takesArgs ? Field("Extra start options", t.Args) : null;
         int newPort = t.Port;
         while (true)
         {
-            int a = await Ask("Edit " + t.Name, "", "Save", t.Custom ? "Cancel" : "Use detected values", t.Custom ? "" : "Cancel");
-            if (a == 1 && !t.Custom) { var o = vm.Prefs; o.Name = null; o.Args = null; newPort = t.DefaultPort; }
+            int a = await Ask("Edit " + t.Name, "", "Save", "Use detected values", "Cancel");
+            if (a == 1) { var o = vm.Prefs; o.Name = null; o.Args = null; newPort = t.DefaultPort; }
             else if (a == 0)
             {
                 if (!ReadPort(port, out int p)) continue;
-                if (port != null) newPort = p > 0 || t.Custom ? p : t.DefaultPort;
-                if (t.Custom)
-                {
-                    var c = _config.Custom.First(x => x.Id == t.Id);
-                    c.Name = name.Text.Trim() is { Length: > 0 } n ? n : c.Name; if (args != null) c.Args = args.Text.Trim();
-                }
-                else
-                {
-                    // Store only what differs, so later changes to the tool are still detected.
-                    var o = vm.Prefs;
-                    if (name.Text.Trim() is { Length: > 0 } n && n != t.Name) o.Name = n;
-                    if (args != null && args.Text.Trim() != t.Args) o.Args = args.Text.Trim();
-                }
+                if (port != null) newPort = p > 0 ? p : t.DefaultPort;
+                // Store only what differs, so later changes to the tool are still detected.
+                var o = vm.Prefs;
+                if (name.Text.Trim() is { Length: > 0 } n && n != t.Name) o.Name = n;
+                if (args != null && args.Text.Trim() != t.Args) o.Args = args.Text.Trim();
             }
             break;
         }
@@ -409,33 +400,66 @@ public partial class MainWindow : Window
         Scan();
     }
 
+    /// <summary>A batch file that never uses %* would silently ignore extra options.</summary>
+    static bool TakesArgs(string file) => !Regex.IsMatch(file, @"\.(bat|cmd)$", RegexOptions.IgnoreCase) || File.Exists(file) && File.ReadAllText(file).Contains("%*");
+
+    async Task EditCustom(ToolVm vm)
+    {
+        var t = vm.Tool;
+        if (await AskCustom("Edit " + t.Name, "Save", t, t.Path) is not { } n) return;
+        bool moved = n.File != t.Path, restart = (moved || n.Port != t.Port) && (vm.Running || vm.State == State.Starting);
+        // Stop it with its old settings, or it would no longer be found.
+        if (restart && (await Ask($"Restart {t.Name} with the new settings?", "Anything it is working on now will be interrupted.", "Restart now", "Cancel") != 0
+            || !await StopTool(vm))) return;
+        if (moved) vm.Prefs.TrustFolder = false; // that answer was about the old folder
+        t.SetUp(n.Name, n.File, n.Port, n.Args, n.Lan);
+        try { _config.Save(); }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException) { await Ask("The changes were not saved", x.Message + " They last until the launcher closes.", "OK"); }
+        if (restart) await StartTool(vm); // before Scan, whose own check would make this one skip whether the port is free
+        Scan();
+    }
+
     async void AddClick(object sender, RoutedEventArgs e)
     {
-        var pick = new OpenFileDialog { Title = "Choose the program or script that starts the tool", Filter = "Programs and scripts|*.exe;*.bat;*.cmd;*.ps1;*.lnk|All files|*.*" };
-        if (pick.ShowDialog(this) != true) return;
-        var file = pick.FileName;
-        var name = Field("Name", Path.GetFileNameWithoutExtension(file));
-        var port = Field("Port, if it opens in the browser (leave empty for a normal app)", "");
-        var args = Field("Start options (optional). {port} is replaced with the port above, for example --port {port}", "");
-        var lan = Field("Option that sets its network address (optional), for example --host {host}", "");
-        while (true)
-        {
-            if (await Ask("Add a tool", file, "Add", "Cancel") != 0) break;
-            if (!ReadPort(port, out int p)) continue;
-            var dir = Path.GetDirectoryName(file)!;
-            bool server = p > 0;
-            _config.Custom.Add(new()
-            {
-                Id = "custom-" + Guid.NewGuid().ToString("N")[..8], Custom = true, Name = name.Text.Trim() is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(file),
-                Description = "Added by you", Kind = server ? Kind.Server : Kind.App, Path = file, Args = args.Text.Trim(), WorkDir = dir, Port = p,
-                Owner = server ? Regex.Escape(dir) : "", Process = server ? "" : Regex.Escape(file), Icon = file,
-                Lan = server && lan.Text.Contains("{host}") ? LanMode.Args : LanMode.None, LanArgs = lan.Text.Trim(), LanNote = server ? "No network option set" : "Managed inside the app",
-            });
-            _config.Save();
-            break;
-        }
-        Fields.Children.Clear();
+        if (PickFile() is not { } file) return;
+        var t = new Tool { Id = "custom-" + Guid.NewGuid().ToString("N")[..8], Custom = true, Name = Path.GetFileNameWithoutExtension(file), Description = "Added by you" };
+        if (await AskCustom("Add a tool", "Add", t, file) is not { } n) return;
+        t.SetUp(n.Name, n.File, n.Port, n.Args, n.Lan);
+        _config.Custom.Add(t);
+        _config.Save();
         Scan();
+    }
+
+    string? PickFile(string current = "")
+    {
+        var pick = new OpenFileDialog { Title = "Choose the program or script that starts the tool", Filter = "Programs and scripts|*.exe;*.bat;*.cmd;*.ps1;*.lnk|All files|*.*" };
+        if (Path.GetDirectoryName(current) is { Length: > 0 } dir && Directory.Exists(dir)) pick.InitialDirectory = dir;
+        return pick.ShowDialog(this) == true ? pick.FileName : null;
+    }
+
+    /// <summary>The settings of a tool added by hand. Null when cancelled.</summary>
+    async Task<(string Name, string File, int Port, string Args, string Lan)?> AskCustom(string title, string save, Tool t, string file)
+    {
+        var name = Field("Name", t.Name);
+        var path = Field("Location of the program or script", file);
+        var browse = new Button { Content = "Browse", HorizontalAlignment = HorizontalAlignment.Right, Margin = new(0, 6, 0, 0) };
+        browse.Click += (_, _) => { if (PickFile(path.Text) is { } f) path.Text = f; };
+        Fields.Children.Add(browse);
+        var port = Field("Port, if it opens in the browser (leave empty for a normal app)", t.Port > 0 ? t.Port.ToString() : "");
+        var args = Field("Start options (optional). {port} is replaced with the port above, for example --port {port}", t.Args);
+        var lan = Field("Option that sets its network address (optional), for example --host {host}", t.LanArgs);
+        try
+        {
+            while (await Ask(title, File.Exists(file) && !TakesArgs(file) ? "This script ignores start options, because it never uses %*." : "", save, "Cancel") == 0)
+            {
+                file = path.Text.Trim().Trim('"'); // "Copy as path" adds quotes
+                bool found = file != "" && (file == t.Path || Path.IsPathFullyQualified(file) && File.Exists(file));
+                if (!found) { path.BorderBrush = (Brush)FindResource("Bad"); path.ToolTip = "There is no such file"; }
+                if (ReadPort(port, out int p) && found) return (name.Text.Trim() is { Length: > 0 } n ? n : t.Name, file, p, args.Text.Trim(), lan.Text.Trim());
+            }
+            return null;
+        }
+        finally { Fields.Children.Clear(); }
     }
 
     TextBox Field(string label, string value)
