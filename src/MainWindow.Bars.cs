@@ -1,0 +1,146 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+
+namespace N1XLaunch;
+
+/// <summary>The bars at the top and bottom: clock, memory, address, updates, What's new and theme.</summary>
+public partial class MainWindow
+{
+    void Tick()
+    {
+        Clock.Text = DateTime.Now.ToString("HH:mm");
+        Date.Text = DateTime.Now.ToString("dddd d MMMM", CultureInfo.CurrentCulture);
+    }
+
+    async Task Gauges()
+    {
+        if (WindowState == WindowState.Minimized || _measuring) return;
+        var (free, total) = Native.Commit();
+        RamText.Text = $"{free:0.0} GB free";
+        RamBar.Width = 190 * (1 - free / total);
+        RamBar.SetResourceReference(Border.BackgroundProperty, free < 8 ? "Wait" : "Gauge");
+        _measuring = true;
+        var line = await Task.Run(() =>
+        {
+            try
+            {
+                using var p = Process.Start(new ProcessStartInfo(Native.NvidiaSmi, "--id=0 --query-gpu=memory.used,memory.total --format=csv,noheader,nounits") { RedirectStandardOutput = true, CreateNoWindow = true, UseShellExecute = false })!;
+                if (!p.WaitForExit(5000)) { p.Kill(); return ""; }
+                return p.StandardOutput.ReadLine() ?? "";
+            }
+            catch (Exception) { return ""; } // no NVIDIA driver
+        });
+        _measuring = false;
+        var v = line.Split(',');
+        if (v.Length == 2 && double.TryParse(v[0], CultureInfo.InvariantCulture, out var used) && double.TryParse(v[1], CultureInfo.InvariantCulture, out var all) && all > 0)
+        {
+            GpuText.Text = $"{used / 1024:0.0} of {all / 1024:0} GB";
+            GpuBar.Width = 190 * used / all;
+        }
+        else GpuText.Text = "Not available";
+    }
+
+    async Task Addresses() =>
+        InternalIp.Content = await Task.Run(Runner.LanAddress) is { Length: > 0 } ip ? ip : "Not connected";
+
+    async void IpClick(object s, RoutedEventArgs e)
+    {
+        var b = (Button)s;
+        if (b.Content is not string ip || !IPAddress.TryParse(ip, out _)) return;
+        if (!Copy(ip)) return;
+        b.Content = "Copied";
+        await Task.Delay(900);
+        if (b.Content is "Copied") b.Content = ip;
+    }
+
+    void ScanClick(object s, RoutedEventArgs e) => Scan();
+    async void UpdateClick(object s, RoutedEventArgs e)
+    {
+        var normal = UpdateButton.Content;
+        UpdateButton.IsEnabled = false;
+        try
+        {
+            UpdateButton.Content = "Checking...";
+            var current = Release[0];
+            if (await Update.Check(current) is not { } update) { Tell("You have the latest version", "Version " + current); return; }
+            if (await Ask($"Version {update.Version} is available", $"You have version {current}. This downloads the installer from GitHub and opens it. " +
+                "The launcher closes while it installs; your tools keep running.", "Update", "Cancel") != 0) return;
+            UpdateButton.Content = "Downloading...";
+            Process.Start(await update.Download())?.Dispose();
+        }
+        catch (Exception x) when (x is HttpRequestException or OperationCanceledException or IOException or InvalidDataException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            Tell("Could not update", x is OperationCanceledException ? "GitHub did not answer in time. Try again." : x.Message);
+        }
+        finally { UpdateButton.Content = normal; UpdateButton.IsEnabled = true; }
+    }
+
+    async void NewsClick(object s, RoutedEventArgs e) => await ShowNews();
+
+    /// <summary>Shows What's new by itself the first time a version opens.</summary>
+    public async void ShowNewsOnce()
+    {
+        if (_config.NewsSeen == Release[0] || _asking != null) return;
+        await ShowNews();
+        _config.NewsSeen = Release[0];
+        try { _config.Save(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // it shows once more next time
+    }
+
+    /// <summary>The first line of whats-new.txt is the version, and every other line is one change.</summary>
+    public static string[] News()
+    {
+        using var file = new StreamReader(typeof(App).Assembly.GetManifestResourceStream("whats-new.txt")!);
+        return file.ReadToEnd().Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+    }
+
+    async Task ShowNews()
+    {
+        if (_asking != null) return;
+        var news = News();
+        foreach (var change in news.Skip(1))
+            Fields.Children.Add(new BulletDecorator
+            {
+                Bullet = new TextBlock { Text = "•", Foreground = (Brush)FindResource("Dim") },
+                Child = new TextBlock { Text = change, TextWrapping = TextWrapping.Wrap, Margin = new(10, 0, 0, 0) },
+                Margin = new(0, 8, 0, 0),
+            });
+        int a = await Ask("What's new in " + news[0], "", "Close", "Full release notes");
+        Fields.Children.Clear();
+        if (a == 1) Browse("https://github.com/RevoltOfTheAtoms/N1XLAUNCH/releases/tag/v" + Release[0]);
+    }
+
+    void DesktopClick(object s, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+    void CloseClick(object s, RoutedEventArgs e) => Close();
+    void BootToggled(object s, RoutedEventArgs e)
+    {
+        bool on = Boot.IsChecked == true;
+        if (!IsLoaded || on == SignIn.Enabled) return; // set by the constructor, or put back below
+        try { SignIn.Set(on); }
+        catch (Exception x) // from the Windows task scheduler
+        {
+            Boot.IsChecked = !on;
+            Tell("Opening at sign-in was not changed", x.Message);
+        }
+    }
+
+    void SetTheme(Theme theme)
+    {
+        App.Current.Resources.MergedDictionaries[0] = new() { Source = new($"Themes/{theme}.xaml", UriKind.Relative) };
+        ThemeButton.Content = "Theme: " + theme;
+        foreach (var t in _tools) t.Refresh(); // the status colours are looked up by the cards
+    }
+
+    void ThemeClick(object s, RoutedEventArgs e)
+    {
+        _config.Theme = _config.Theme == Theme.N1X ? Theme.KickRoCSS : Theme.N1X;
+        SetTheme(_config.Theme);
+        _config.Save();
+    }
+}

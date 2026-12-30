@@ -14,8 +14,18 @@ at Windows' own list of processes and open ports every two seconds, so what a ca
 | Runner | `src/Runner.cs` | Checks, starts and stops a tool, and changes its network setting |
 | Card | `src/ToolVm.cs` | One tool as the window shows it: its state, texts and buttons |
 
-`src/MainWindow.xaml` is the layout. `src/MainWindow.xaml.cs` connects the buttons to the parts above, and also has the
-dialogs, the header and the footer.
+## The window
+
+`src/MainWindow.xaml` is the layout. The code behind it is one class, split into a file per topic:
+
+| File | What is in it |
+|---|---|
+| `src/MainWindow.xaml.cs` | Opening the window, its timers and keys, and small helpers |
+| `src/MainWindow.Cards.cs` | Finding the tools, updating the cards, and their buttons and menus |
+| `src/MainWindow.Edit.cs` | Adding a tool and changing its settings |
+| `src/MainWindow.Dialogs.cs` | The box that asks a question, with its text fields |
+| `src/MainWindow.Bars.cs` | The top and bottom bars: clock, memory, address, updates, What's new and theme |
+| `src/MainWindow.Slide.cs` | The slide animation of the Copilot key |
 
 ## Follow a click
 
@@ -44,7 +54,6 @@ processes, but not your browser.
 | `src/LaunchScript.cs` | Finds the address and port in the text of a launch script, and changes them in a copy |
 | `src/Info.cs` | The details behind a card's info button |
 | `src/Native.cs` | All calls to Windows: processes, ports, icons |
-| `src/Slide.cs` | The slide animation of the Copilot key |
 | `src/SignIn.cs` | The scheduled task for **Open when I sign in** |
 | `src/Update.cs` | **Check for updates** |
 | `tests/Program.cs` | All tests |
