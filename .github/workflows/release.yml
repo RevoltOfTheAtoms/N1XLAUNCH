@@ -58,6 +58,7 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Test
+        shell: pwsh # as in CI; started from Windows PowerShell, the test scripts take 20 seconds each on ARM64
         run: dotnet run --project tests
       # Self-contained, so that people do not need .NET.
       - name: Build the launcher
