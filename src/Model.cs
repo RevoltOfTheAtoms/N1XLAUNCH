@@ -75,7 +75,13 @@ public class Tool
         if (kind || file != Path)
         {
             var folder = System.IO.Path.GetDirectoryName(file)!;
-            if (file != Path) WorkDir = folder;
+            if (file != Path)
+            {
+                WorkDir = folder;
+                // A stop script in the old folder is for the old copy. Without one, the tool is stopped by its processes.
+                if (!added && System.IO.Path.GetDirectoryName(Path) is { } old && !old.Equals(folder, StringComparison.OrdinalIgnoreCase)
+                    && StopScript.StartsWith(old.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) StopScript = "";
+            }
             Owner = server ? Regex.Escape(folder) : "";
             Process = server ? "" : Regex.Escape(file);
             Icon = file;

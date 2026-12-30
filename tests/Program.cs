@@ -40,7 +40,11 @@ await Test("Editing a tool added by hand moves it, and keeps what the window doe
     var tool = new Tool { Id = "edited", Custom = true };
     tool.SetUp("App", @"C:\old\app.exe", 0, "", "");
     Equal(Kind.App, tool.Kind);
+    tool.StopScript = @"C:\old\stop.bat";
+    tool.SetUp("App", @"C:\old\other.exe", 0, "", "");
+    Equal(@"C:\old\stop.bat", tool.StopScript);
     tool.SetUp("Server", @"C:\new\run.bat", 8000, "--port {port}", "--host {host}");
+    Equal("", tool.StopScript);
     Equal((Kind.Server, @"C:\new", @"C:\\new", "", LanMode.Args), (tool.Kind, tool.WorkDir, tool.Owner, tool.Process, tool.Lan));
     tool.Owner = tool.WorkDir = "set in config.json";
     tool.SetUp("Renamed", @"C:\new\run.bat", 8001, "", "--host {host}");

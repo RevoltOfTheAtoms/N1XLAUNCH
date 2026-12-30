@@ -415,8 +415,12 @@ public partial class MainWindow : Window
         t.SetUp(n.Name, n.File, n.Port, n.Args, n.Lan);
         try { _config.Save(); }
         catch (Exception x) when (x is IOException or UnauthorizedAccessException) { await Ask("The changes were not saved", x.Message + " They last until the launcher closes.", "OK"); }
-        if (restart) await StartTool(vm); // before Scan, whose own check would make this one skip whether the port is free
-        Scan();
+        Scan(); // makes a new card, so a check still running with the old settings cannot change it
+        if (restart && _tools.FirstOrDefault(v => v.Tool.Id == t.Id) is { } now)
+        {
+            while (_polling) await Task.Delay(50); // or StartTool would skip its own check of the port
+            await StartTool(now);
+        }
     }
 
     async void AddClick(object sender, RoutedEventArgs e)
@@ -452,11 +456,14 @@ public partial class MainWindow : Window
         {
             while (await Ask(title, File.Exists(file) && !TakesArgs(file) ? "This script ignores start options, because it never uses %*." : "", save, "Cancel") == 0)
             {
+                var shown = file;
                 file = path.Text.Trim().Trim('"'); // "Copy as path" adds quotes
                 bool found = file != "" && (file == t.Path || Path.IsPathFullyQualified(file) && File.Exists(file));
                 if (found && file != t.Path) file = Path.GetFullPath(file); // running programs are matched by their exact path
                 if (!found) { path.BorderBrush = (Brush)FindResource("Bad"); path.ToolTip = "There is no such file"; }
-                if (ReadPort(port, out int p) && found) return (name.Text.Trim() is { Length: > 0 } n ? n : t.Name, file, p, args.Text.Trim(), lan.Text.Trim());
+                // Another script that ignores the options: ask once more, now with the note about it.
+                bool ignored = found && file != shown && args.Text.Trim() + lan.Text.Trim() != "" && !TakesArgs(file);
+                if (ReadPort(port, out int p) && found && !ignored) return (name.Text.Trim() is { Length: > 0 } n ? n : t.Name, file, p, args.Text.Trim(), lan.Text.Trim());
             }
             return null;
         }
