@@ -1,0 +1,96 @@
+using System.IO;
+using static N1XLaunch.Tests.Helpers;
+
+namespace N1XLaunch.Tests;
+
+/// <summary>What is saved, and what a card shows of it.</summary>
+static class SettingsTests
+{
+    public static async Task Run()
+    {
+        await Test("A changed port is saved, and the normal port clears it", () =>
+        {
+            var config = new Config();
+            var vm = new ToolVm(new() { Id = "detected", Port = 8000, Ports = PortMode.Args }, config);
+            vm.SetPort(8123);
+            config.Save();
+            Equal(8123, new ToolVm(new() { Id = "detected", Port = 8000 }, Config.Load()).Tool.Port);
+            vm.SetPort(8000);
+            config.Save();
+            Equal(null, Config.Load().For("detected").Port);
+            return Task.CompletedTask;
+        });
+
+        await Test("The port of a tool added by hand is saved and used in its options", async () =>
+        {
+            var config = new Config();
+            config.Custom.Add(new() { Id = "custom", Custom = true, Port = 8000, Args = "--port {port}" });
+            var vm = new ToolVm(new() { Id = "custom", Custom = true, Path = Script("custom.bat", "@echo %*\r\n"), Port = 8000, Args = "--port {port}" }, config);
+            vm.SetPort(8123);
+            config.Save();
+            Equal(8123, Config.Load().Custom[0].Port);
+            await Start(vm.Tool).WaitForExitAsync();
+            Equal("--port 8123", File.ReadAllText(Runner.LogFile(vm.Tool)).Trim());
+        });
+
+        await Test("Editing a tool added by hand moves it, and keeps what the window does not show", () =>
+        {
+            var tool = new Tool { Id = "edited", Custom = true };
+            tool.SetUp("App", @"C:\old\app.exe", 0, "", "");
+            Equal(Kind.App, tool.Kind);
+            tool.StopScript = @"C:\old\stop.bat";
+            tool.SetUp("App", @"C:\old\other.exe", 0, "", "");
+            Equal(@"C:\old\stop.bat", tool.StopScript);
+            tool.SetUp("Server", @"C:\new\run.bat", 8000, "--port {port}", "--host {host}");
+            Equal("", tool.StopScript);
+            Equal((Kind.Server, @"C:\new", Discovery.Inside(@"C:\new"), "", LanMode.Args), (tool.Kind, tool.WorkDir, tool.Owner, tool.Process, tool.Lan));
+            tool.Owner = tool.WorkDir = "set in config.json";
+            tool.SetUp("Renamed", @"C:\new\run.bat", 8001, "", "--host {host}");
+            Equal(("Renamed", 8001, "", "set in config.json"), (tool.Name, tool.Port, tool.Args, tool.Owner));
+            tool.SetUp("App", @"C:\new\run.bat", 0, "", "--host {host}");
+            Equal((Kind.App, "", LanMode.None, "set in config.json"), (tool.Kind, tool.Owner, tool.Lan, tool.WorkDir));
+            return Task.CompletedTask;
+        });
+
+        await Test("Opening a folder never means a script with the same name", () =>
+        {
+            Equal(@"C:\tools\ComfyUI\", MainWindow.FolderPath(@"C:\tools\ComfyUI"));
+            Equal(@"C:\", MainWindow.FolderPath(@"C:\"));
+            return Task.CompletedTask;
+        });
+
+        await Test("The original's settings are copied once, and never changed", () =>
+        {
+            Directory.CreateDirectory(Config.Original);
+            var (theirs, mine) = (Path.Combine(Config.Original, "config.json"), Path.Combine(Config.Dir, "config.json"));
+            var kept = File.Exists(mine) ? File.ReadAllText(mine) : null;
+            File.Delete(mine);
+            File.WriteAllText(theirs, """{"Folders":["C:\\AI"]}""");
+            var before = File.ReadAllText(theirs);
+            var config = Config.Load();
+            Equal(@"C:\AI", config.Folders.Single());
+            config.Folders.Clear();
+            config.Save();
+            Equal(before, File.ReadAllText(theirs));
+            Equal(0, Config.Load().Folders.Count);
+            File.Delete(theirs);
+            if (kept != null) File.WriteAllText(mine, kept); else File.Delete(mine);
+            return Task.CompletedTask;
+        });
+
+        await Test("A card ignores what was measured before its last change, and notices a tool that did not stay local", () =>
+        {
+            var vm = new ToolVm(new() { Id = "card", Port = 8000, Lan = LanMode.Script, Path = Script("card.bat", "x --host 127.0.0.1\r\n") }, new());
+            var running = new Status(true, true, [1], "");
+            int ready = 0;
+            vm.Ready += _ => ready++;
+            vm.Begin(null);
+            vm.Apply(running, Environment.TickCount64 - 5000); // from before the start, so of an earlier run
+            Equal((State.Starting, 0), (vm.State, ready));
+            vm.Apply(running, Environment.TickCount64);
+            Equal((State.Online, 1, true), (vm.State, ready, vm.Exposed));
+            Equal("Online, port 8000, open to your LAN", vm.StatusText);
+            return Task.CompletedTask;
+        });
+    }
+}

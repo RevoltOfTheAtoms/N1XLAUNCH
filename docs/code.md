@@ -56,7 +56,7 @@ processes, but not your browser.
 | `src/Native.cs` | All calls to Windows: processes, ports, icons |
 | `src/SignIn.cs` | The scheduled task for **Open when I sign in** |
 | `src/Update.cs` | **Check for updates** |
-| `tests/Program.cs` | All tests |
+| `tests/` | The tests, with a file per topic. `Helpers.cs` has what they share, and `Program.cs` runs them. |
 | `key/`, `copilot-key.ps1` | The Copilot key helper |
 | `installer/`, `install.ps1` | The two ways to install |
 
@@ -69,6 +69,7 @@ processes, but not your browser.
 | Change what a card says | "What the card shows" in `src/ToolVm.cs` |
 | Change the look | `src/Themes/`, then `src/App.xaml` |
 | Add a setting | `Config` at the end of `src/Model.cs` |
+| Add a test | The file for its topic in `tests/`. Copy a short test there and change it. |
 
 ## Things that are easy to break
 
