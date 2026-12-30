@@ -1,12 +1,12 @@
-# Lets you choose N1XLaunch for the Copilot key in Windows Settings.
+# Lets you choose N1XLaunch Dev for the Copilot key in Windows Settings.
 # Windows only lists signed, packaged apps there, so this packages a small helper and signs it with a new
 # certificate. Trusting that certificate needs administrator approval. -Remove undoes everything.
 # -BuildOnly makes the signed package without installing it. -Release 1.0.1 does that for the installer: the package
 # includes .NET and gets that version, and the installer's administrator commands are saved next to it.
 param([switch]$Remove, [switch]$BuildOnly, [string]$Release)
 $ErrorActionPreference = 'Stop'
-$subject = 'CN=N1XLaunch'
-$work = "$env:LOCALAPPDATA\N1XLaunch\copilot-key"
+$subject = 'CN=N1XLaunchDev'
+$work = "$env:LOCALAPPDATA\N1XLaunchDev\copilot-key"
 
 # The administrator command that replaces the trusted certificate, encoded for PowerShell. Without a new certificate it
 # only removes the old one. Everything the step needs is in its command line: files and modules in the user's folders
@@ -27,7 +27,7 @@ function Set-TrustedCertificate([byte[]]$new) {
 }
 
 if ($Remove) {
-    Get-AppxPackage N1XLaunch | Remove-AppxPackage
+    Get-AppxPackage N1XLaunchDev | Remove-AppxPackage
     if (Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq $subject) { Set-TrustedCertificate }
     'The Copilot key helper and its certificate were removed.'
     return
@@ -54,7 +54,7 @@ $package = "$work\N1XLaunchKey.msix"
 $log = & "$sdk\makeappx.exe" pack /o /d "$work\files" /p $package
 if ($LASTEXITCODE -ne 0) { $log; throw 'Packaging failed.' }
 
-$cert = New-SelfSignedCertificate -Type Custom -Subject $subject -FriendlyName 'N1XLaunch Copilot key helper' `
+$cert = New-SelfSignedCertificate -Type Custom -Subject $subject -FriendlyName 'N1XLaunch Dev Copilot key helper' `
     -CertStoreLocation Cert:\CurrentUser\My -KeyUsage DigitalSignature -KeyExportPolicy NonExportable -NotAfter (Get-Date).AddYears(5) `
     -TextExtension '2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}'
 try {
@@ -77,7 +77,7 @@ if ($BuildOnly -or $Release) {
 }
 
 Set-TrustedCertificate $cert.RawData
-Get-AppxPackage N1XLaunch | Remove-AppxPackage
+Get-AppxPackage N1XLaunchDev | Remove-AppxPackage
 Add-AppxPackage $package
-'Done. In Settings > Bluetooth & devices > Keyboard, set the Copilot key to "Open an app" and select N1XLaunch.'
+'Done. In Settings > Bluetooth & devices > Keyboard, set the Copilot key to "Open an app" and select N1XLaunch Dev.'
 Start-Process 'ms-settings:personalization-textinput-copilot-hardwarekey'

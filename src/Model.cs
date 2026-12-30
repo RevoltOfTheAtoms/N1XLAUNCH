@@ -126,9 +126,10 @@ public class Config
     /// <summary>A scan noted something that is worth saving.</summary>
     [JsonIgnore] public bool Unsaved { get; set; }
 
-    public static readonly string Dir = System.IO.Path.Combine(
-        Environment.GetEnvironmentVariable("N1XLAUNCH_DATA")
-        ?? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "N1XLaunch"));
+    static readonly string Data = Environment.GetEnvironmentVariable("N1XLAUNCH_DATA") ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+    public static readonly string Dir = System.IO.Path.Combine(Data, App.Id);
+    /// <summary>The folder of the original N1XLaunch. Only read, never changed.</summary>
+    public static readonly string Original = System.IO.Path.Combine(Data, "N1XLaunch");
     static string File => System.IO.Path.Combine(Dir, "config.json");
     static readonly JsonSerializerOptions Json = new()
     {
@@ -141,7 +142,13 @@ public class Config
 
     public static Config Load()
     {
-        if (!System.IO.File.Exists(File)) return new();
+        if (!System.IO.File.Exists(File))
+        {
+            var original = System.IO.Path.Combine(Original, "config.json");
+            if (!System.IO.File.Exists(original)) return new();
+            Directory.CreateDirectory(Dir);
+            System.IO.File.Copy(original, File); // once; after this the two have their own settings
+        }
         try { return JsonSerializer.Deserialize<Config>(System.IO.File.ReadAllText(File), Json) ?? new(); }
         catch (JsonException)
         {

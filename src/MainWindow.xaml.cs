@@ -35,7 +35,7 @@ public partial class MainWindow : Window
         Boot.IsChecked = SignIn.Enabled;
         // The build adds the commit as "version+hash". Without Git there is no hash.
         var build = typeof(App).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+');
-        Build.Text = "v" + build[0] + (build.Length > 1 ? " · " + build[1][..7] : "");
+        Build.Text = "Dev v" + build[0] + (build.Length > 1 ? " · " + build[1][..7] : "");
         Build.ToolTip = $"Version {build[0]}" + (build.Length > 1 ? $"\nCommit {build[1]}" : "");
         Scan();
         Tick();

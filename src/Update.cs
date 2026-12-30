@@ -27,7 +27,7 @@ public record Update(string Version, string Url, string Hash)
         int newer = System.Version.Parse(version).CompareTo(System.Version.Parse(have[0]));
         if (newer < 0 || newer == 0 && have.Length == 1) return null; // 1.1.0 is newer than 1.1.0-beta.1
         foreach (var file in release.RootElement.GetProperty("assets").EnumerateArray())
-            if (file.GetProperty("name").GetString() == $"N1XLaunch-{version}-{processor}-setup.exe")
+            if (file.GetProperty("name").GetString() == $"{App.Id}-{version}-{processor}-setup.exe")
                 return new(version, file.GetProperty("browser_download_url").GetString()!, file.GetProperty("digest").GetString()!);
         throw new InvalidDataException($"Version {version} has no installer for this PC.");
     }

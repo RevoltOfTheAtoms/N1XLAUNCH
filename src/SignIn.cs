@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Security;
 using System.Security.Principal;
-using Microsoft.Win32;
 
 namespace N1XLaunch;
 
@@ -12,10 +11,7 @@ namespace N1XLaunch;
 public static class SignIn
 {
     /// <summary>One for each user of the PC: Windows does not let one user replace the task of another.</summary>
-    static readonly string Name = "N1XLaunch-" + User();
-    /// <summary>What earlier versions called the task, and their value in the Run key.</summary>
-    const string OldName = "N1XLaunch";
-    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    static readonly string Name = App.Id + "-" + User();
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string? title);
 
@@ -34,7 +30,7 @@ public static class SignIn
         catch { return false; } // there is no such task, or it belongs to someone else
     }
 
-    public static bool Enabled => Has(Name) || Has(OldName);
+    public static bool Enabled => Has(Name);
 
     public static void Set(bool on)
     {
@@ -44,7 +40,7 @@ public static class SignIn
             // Priority 5 is normal; the default for tasks is lower and the tools would inherit it.
             Folder().RegisterTask(Name, $"""
                 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-                  <RegistrationInfo><Description>Opens N1XLaunch at sign-in.</Description></RegistrationInfo>
+                  <RegistrationInfo><Description>Opens {App.Title} at sign-in.</Description></RegistrationInfo>
                   <Triggers><LogonTrigger><UserId>{user}</UserId></LogonTrigger></Triggers>
                   <Principals><Principal id="Me"><UserId>{user}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
                   <Settings>
@@ -58,10 +54,6 @@ public static class SignIn
                 """, 6 /* create or update */, null, null, 3 /* interactive token */);
         }
         else if (Has(Name)) Folder().DeleteTask(Name, 0);
-        if (Has(OldName)) Folder().DeleteTask(OldName, 0);
-        // Versions before the task used this.
-        using var k = Registry.CurrentUser.CreateSubKey(RunKey);
-        k.DeleteValue(OldName, false);
     }
 
     /// <summary>The task can run before the desktop exists; wait for the taskbar, at most 15 seconds.</summary>

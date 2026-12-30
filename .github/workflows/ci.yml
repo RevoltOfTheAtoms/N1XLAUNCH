@@ -38,7 +38,7 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
         run: |
-          $files = "$env:LOCALAPPDATA\N1XLaunch\copilot-key\files"
+          $files = "$env:LOCALAPPDATA\N1XLaunchDev\copilot-key\files"
           $manifest = ([xml](Get-Content "$files\AppxManifest.xml" -Raw)).Package.Identity.ProcessorArchitecture
           $bytes = [IO.File]::ReadAllBytes("$files\N1XLaunchKey.exe")
           $machine = [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 60) + 4)

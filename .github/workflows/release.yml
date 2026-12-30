@@ -70,24 +70,24 @@ jobs:
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { $iscc = (Get-Command ISCC.exe).Source }
-          & $iscc /Qp "/DVersion=$env:VERSION" "/DArch=$env:ARCH" "/DFiles=$PWD\publish" "/DKey=$env:LOCALAPPDATA\N1XLaunch\copilot-key" "/O$PWD\out" installer\N1XLaunch.iss
+          & $iscc /Qp "/DVersion=$env:VERSION" "/DArch=$env:ARCH" "/DFiles=$PWD\publish" "/DKey=$env:LOCALAPPDATA\N1XLaunchDev\copilot-key" "/O$PWD\out" installer\N1XLaunch.iss
           exit $LASTEXITCODE
       - name: Try the installer
         timeout-minutes: 8
         run: |
-          $setup = "$PWD\out\N1XLaunch-$env:VERSION-$env:ARCH-setup.exe"
-          $app = "$env:LOCALAPPDATA\Programs\N1XLaunch"
+          $setup = "$PWD\out\N1XLaunchDev-$env:VERSION-$env:ARCH-setup.exe"
+          $app = "$env:LOCALAPPDATA\Programs\N1XLaunchDev"
           function Invoke-Program($file, $arguments) {
               $p = Start-Process $file $arguments -Wait -PassThru
               if ($p.ExitCode -ne 0) { throw "$file $arguments ended with code $($p.ExitCode)" }
           }
           function Assert-That($what, $ok) { if (-not $ok) { throw "Failed: $what" }; "ok  $what" }
-          function Get-SignIn { [bool](Get-ScheduledTask 'N1XLaunch*' -ErrorAction SilentlyContinue) }
-          function Get-Trusted { @(Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq 'CN=N1XLaunch').Count }
+          function Get-SignIn { [bool](Get-ScheduledTask 'N1XLaunchDev*' -ErrorAction SilentlyContinue) }
+          function Get-Trusted { @(Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq 'CN=N1XLaunchDev').Count }
           $silent = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
 
-          $show = [Threading.EventWaitHandle]::new($false, 'AutoReset', 'N1XLaunch.Show')
-          Invoke-Program "$env:LOCALAPPDATA\N1XLaunch\copilot-key\files\N1XLaunchKey.exe" '-'
+          $show = [Threading.EventWaitHandle]::new($false, 'AutoReset', 'N1XLaunchDev.Show')
+          Invoke-Program "$env:LOCALAPPDATA\N1XLaunchDev\copilot-key\files\N1XLaunchKey.exe" '-'
           Assert-That 'the Copilot key helper signals the launcher' $show.WaitOne(0)
           $show.Dispose()
 
@@ -95,9 +95,9 @@ jobs:
           $found = (Get-Item "$app\N1XLaunch.exe").VersionInfo.ProductVersion
           Assert-That "it installs version $found" (($found -split '\+')[0] -eq $env:VERSION)
           Assert-That 'it opens at sign-in' (Get-SignIn)
-          $unlink = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Uninstall N1XLaunch.lnk"
+          $unlink = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Uninstall N1XLaunch Dev.lnk"
           Assert-That 'the Start menu has the uninstaller' (Test-Path $unlink)
-          $key = Get-AppxPackage N1XLaunch
+          $key = Get-AppxPackage N1XLaunchDev
           Assert-That "the Copilot key helper $($key.Version) is installed" ($key.Version -eq "$($env:VERSION -replace '-.*').0" -and "$($key.Architecture)" -eq $env:ARCH)
           Assert-That 'its certificate is trusted' ((Get-Trusted) -eq 1)
           Invoke-Program "$app\N1XLaunch.exe" '--scan'
@@ -105,7 +105,7 @@ jobs:
           Invoke-Program "$app\N1XLaunch.exe" '--signin off'
           Invoke-Program $setup $silent
           Assert-That 'an update keeps the sign-in choice' (-not (Get-SignIn))
-          Assert-That 'an update keeps the Copilot key helper' ([bool](Get-AppxPackage N1XLaunch))
+          Assert-That 'an update keeps the Copilot key helper' ([bool](Get-AppxPackage N1XLaunchDev))
           # The version from source has no .NET in its folder, so the files of the two must not get mixed.
           .\install.ps1
           Invoke-Program "$app\N1XLaunch.exe" '--scan'
@@ -117,7 +117,7 @@ jobs:
           Invoke-Program "$app\unins000.exe" $silent
           for ($i = 0; $i -lt 20 -and (Test-Path $app); $i++) { Start-Sleep -Milliseconds 500 }
           Assert-That 'uninstalling removes it' (-not (Test-Path $app) -and -not (Test-Path $unlink) -and -not (Get-SignIn))
-          Assert-That 'and the helper and its certificate' (-not (Get-AppxPackage N1XLaunch) -and (Get-Trusted) -eq 0)
+          Assert-That 'and the helper and its certificate' (-not (Get-AppxPackage N1XLaunchDev) -and (Get-Trusted) -eq 0)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installer-${{ matrix.arch }}
@@ -146,14 +146,14 @@ jobs:
           cat > ../notes.md <<EOF
           | PC | Installer |
           |---|---|
-          | ARM64, such as RTX Spark (N1X) | \`N1XLaunch-$VERSION-arm64-setup.exe\` |
-          | x64 (Intel or AMD) | \`N1XLaunch-$VERSION-x64-setup.exe\` |
+          | ARM64, such as RTX Spark (N1X) | \`N1XLaunchDev-$VERSION-arm64-setup.exe\` |
+          | x64 (Intel or AMD) | \`N1XLaunchDev-$VERSION-x64-setup.exe\` |
 
           .NET is included. The installers are not signed, so Windows may warn about an unknown publisher.
           \`SHA256SUMS.txt\` has their checksums.
           EOF
           options=()
           if [[ "$VERSION" == *-* ]]; then options+=(--prerelease); fi
-          gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "N1XLaunch $VERSION" \
+          gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "N1XLaunch Dev $VERSION" \
             --notes-file ../notes.md --generate-notes "${options[@]}" *-setup.exe SHA256SUMS.txt
           echo "The draft is on https://github.com/$GH_REPO/releases" >> "$GITHUB_STEP_SUMMARY"

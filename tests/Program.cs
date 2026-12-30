@@ -426,9 +426,28 @@ await Test("A folder is not mistaken for one with a longer name", () =>
     return Task.CompletedTask;
 });
 
+await Test("The original's settings are copied once, and never changed", () =>
+{
+    Directory.CreateDirectory(Config.Original);
+    var (theirs, mine) = (Path.Combine(Config.Original, "config.json"), Path.Combine(Config.Dir, "config.json"));
+    var kept = File.Exists(mine) ? File.ReadAllText(mine) : null;
+    File.Delete(mine);
+    File.WriteAllText(theirs, """{"Folders":["C:\\AI"]}""");
+    var before = File.ReadAllText(theirs);
+    var config = Config.Load();
+    Equal(@"C:\AI", config.Folders.Single());
+    config.Folders.Clear();
+    config.Save();
+    Equal(before, File.ReadAllText(theirs));
+    Equal(0, Config.Load().Folders.Count);
+    File.Delete(theirs);
+    if (kept != null) File.WriteAllText(mine, kept); else File.Delete(mine);
+    return Task.CompletedTask;
+});
+
 await Test("Only a newer release with an installer for this processor is an update", () =>
 {
-    const string json = """{"tag_name":"v1.10.0","assets":[{"name":"N1XLaunch-1.10.0-arm64-setup.exe","browser_download_url":"a","digest":"sha256:1"},{"name":"N1XLaunch-1.10.0-x64-setup.exe","browser_download_url":"b","digest":"sha256:2"}]}""";
+    const string json = """{"tag_name":"v1.10.0","assets":[{"name":"N1XLaunchDev-1.10.0-arm64-setup.exe","browser_download_url":"a","digest":"sha256:1"},{"name":"N1XLaunchDev-1.10.0-x64-setup.exe","browser_download_url":"b","digest":"sha256:2"}]}""";
     Equal(new Update("1.10.0", "b", "sha256:2"), Update.Read(json, "1.9.0", "x64"));
     Equal(new Update("1.10.0", "a", "sha256:1"), Update.Read(json, "1.10.0-beta.1", "arm64"));
     foreach (var current in new[] { "1.10.0", "1.11.0", "2.0.0", "1.11.0-beta.1" }) Equal(null, Update.Read(json, current, "x64"));

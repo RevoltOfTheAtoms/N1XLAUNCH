@@ -5,6 +5,8 @@ namespace N1XLaunch;
 
 public partial class App : Application
 {
+    /// <summary>This version is installed next to the original N1XLaunch, so nothing that Windows keeps by name may be shared.</summary>
+    public const string Id = "N1XLaunchDev", Title = "N1XLaunch Dev";
     static Mutex? _single;
     static EventWaitHandle? _key, _open;
 
@@ -25,10 +27,10 @@ public partial class App : Application
         int shot = Array.IndexOf(a, "--shot");
         if (shot < 0)
         {
-            _single = new Mutex(true, "N1XLaunch.Single", out bool first);
+            _single = new Mutex(true, Id + ".Single", out bool first);
             // The installed Copilot key helper knows the first name, so changing it means signing a new helper.
-            _key = new EventWaitHandle(false, EventResetMode.AutoReset, "N1XLaunch.Show");
-            _open = new EventWaitHandle(false, EventResetMode.AutoReset, "N1XLaunch.Open");
+            _key = new EventWaitHandle(false, EventResetMode.AutoReset, Id + ".Show");
+            _open = new EventWaitHandle(false, EventResetMode.AutoReset, Id + ".Open");
             if (!first) { _open.Set(); Shutdown(); return; }
         }
         DispatcherUnhandledException += (_, x) =>
@@ -42,7 +44,7 @@ public partial class App : Application
         catch (Exception x) // without this, a launcher without a window would stay behind and keep others from opening
         {
             Log(x);
-            if (shot < 0) MessageBox.Show($"N1XLaunch could not open.\n\n{x.GetBaseException().Message}\n\nThe details are in {ErrorLog}", "N1XLaunch", MessageBoxButton.OK, MessageBoxImage.Error);
+            if (shot < 0) MessageBox.Show($"{Title} could not open.\n\n{x.GetBaseException().Message}\n\nThe details are in {ErrorLog}", Title, MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(1);
             return;
         }
@@ -92,7 +94,7 @@ public partial class App : Application
         var tray = new System.Windows.Forms.NotifyIcon
         {
             Icon = System.Drawing.Icon.ExtractIcon(Environment.ProcessPath!, 0, smallIcon: true),
-            Text = "N1XLaunch", ContextMenuStrip = menu, Visible = true,
+            Text = Title, ContextMenuStrip = menu, Visible = true,
         };
         tray.MouseClick += (_, e) => { if (e.Button == System.Windows.Forms.MouseButtons.Left) w.KeyPressed(); };
         w.Closed += (_, _) => tray.Dispose(); // or the icon stays until the mouse moves over it

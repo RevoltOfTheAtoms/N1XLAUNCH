@@ -53,7 +53,7 @@ public static class Runner
         foreach (var p in Chain(pid, procs))
         {
             if (IsOwner(t, p)) return Claim.Sure;
-            if (IsCmd(p) && p.Command.Contains($"> \"{Path.Combine(Config.Dir, "logs")}\\", StringComparison.OrdinalIgnoreCase)) return Claim.None; // the launcher started it for another tool
+            if (IsCmd(p) && LogsTo(p, @"logs\")) return Claim.None; // the launcher started it for another tool
         }
         return named ? Claim.Name : Claim.None;
     }
@@ -65,7 +65,9 @@ public static class Runner
     static bool IsShell(Proc p) => Regex.IsMatch(p.Name, @"^(cmd|powershell|pwsh)\.exe$", I);
 
     /// <summary>The cmd from Hidden. Its log file names the tool, also when it runs a copy of the script from another folder.</summary>
-    static bool StartedHere(Tool t, Proc p) => IsCmd(p) && p.Command.Contains($"> \"{LogFile(t)}\"", StringComparison.OrdinalIgnoreCase);
+    static bool StartedHere(Tool t, Proc p) => IsCmd(p) && LogsTo(p, $"logs\\{t.Id}.log\"");
+    /// <summary>The original N1XLaunch can have started it too.</summary>
+    static bool LogsTo(Proc p, string log) => new[] { Config.Dir, Config.Original }.Any(d => p.Command.Contains($"> \"{d}\\{log}", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Whether a process is the tool itself: its program, a shell that runs its script, or a program in its folder that the script names.</summary>
     static bool Runs(Tool t, Proc p) => t.Path != "" && (StartedHere(t, p) || p.Path.Equals(t.Path, StringComparison.OrdinalIgnoreCase)

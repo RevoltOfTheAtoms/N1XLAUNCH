@@ -3,26 +3,27 @@
 ; Needs /DVersion=1.2.3 /DArch=x64|arm64 /DFiles=<folder with the published launcher>
 ; /DKey=<folder that copilot-key.ps1 -Release wrote to>
 #ifndef Name
-  #define Name "N1XLaunch"
+  #define Name "N1XLaunch Dev"
 #endif
+#define Id StringChange(Name, " ", "")
 ; Tests change these, and Name, to stay away from an installed helper and from the administrator prompt.
 #ifndef KeyPackage
-  #define KeyPackage "N1XLaunch"
+  #define KeyPackage "N1XLaunchDev"
 #endif
 #ifndef KeyVerb
   #define KeyVerb "runas"
 #endif
 #define ReadLine(str File) Local[0] = FileOpen(File), Local[1] = FileRead(Local[0]), FileClose(Local[0]), Local[1]
-#define Dir "{localappdata}\Programs\" + Name
+#define Dir "{localappdata}\Programs\" + Id
 #define NumericVersion Pos("-", Version) > 0 ? Copy(Version, 1, Pos("-", Version) - 1) : Version
 
 [Setup]
-AppId={#Name}
+AppId={#Id}
 AppName={#Name}
 AppVersion={#Version}
 AppVerName={#Name} {#Version}
-AppPublisher=retr0gr4d3
-AppPublisherURL=https://github.com/retr0gr4d3/N1XLAUNCH
+AppPublisher=RevoltOfTheAtoms
+AppPublisherURL=https://github.com/RevoltOfTheAtoms/N1XLAUNCH
 VersionInfoVersion={#NumericVersion}
 ; x64os rather than x64compatible: ARM64 PCs should get the ARM64 installer.
 #if Arch == "x64"
@@ -45,7 +46,7 @@ SetupIconFile=..\src\app.ico
 WizardStyle=modern
 Compression=lzma2/max
 SolidCompression=yes
-OutputBaseFilename={#Name}-{#Version}-{#Arch}-setup
+OutputBaseFilename={#Id}-{#Version}-{#Arch}-setup
 
 [Files]
 Source: "{#Files}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
@@ -64,7 +65,7 @@ Name: copilotkey; Description: "Set up the Copilot key (asks for administrator a
 [Run]
 Filename: "{app}\N1XLaunch.exe"; Parameters: "--signin on"; Tasks: signin; Flags: runhidden
 Filename: "{app}\N1XLaunch.exe"; Description: "Open {#Name}"; Flags: nowait postinstall skipifsilent
-Filename: "ms-settings:personalization-textinput-copilot-hardwarekey"; Description: "Choose N1XLaunch for the Copilot key in Settings"; Check: KeyReady; Flags: shellexec nowait postinstall skipifsilent
+Filename: "ms-settings:personalization-textinput-copilot-hardwarekey"; Description: "Choose {#Name} for the Copilot key in Settings"; Check: KeyReady; Flags: shellexec nowait postinstall skipifsilent
 
 [UninstallRun]
 Filename: "{app}\N1XLaunch.exe"; Parameters: "--signin off"; Flags: runhidden; RunOnceId: "signin"

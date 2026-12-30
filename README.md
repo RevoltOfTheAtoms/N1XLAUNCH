@@ -1,13 +1,16 @@
-# N1XLaunch
+# N1XLaunch Dev
 
 A full-screen launcher for the AI tools on an RTX Spark (N1X) Windows laptop. It opens when you sign in
 and finds your tools by itself.
 
 Each card shows whether the tool is online, switches LAN sharing on or off, and starts, opens or stops it.
 
+This is a separate version of [N1XLaunch](https://github.com/retr0gr4d3/N1XLAUNCH), on the `dev` branch. Both can be installed
+at the same time. On its first start it copies the settings of the original, and it never changes them.
+
 ## Install
 
-Download the installer for your PC from [Releases](https://github.com/retr0gr4d3/N1XLAUNCH/releases): `arm64` for an
+Download the installer for your PC from [Releases](https://github.com/RevoltOfTheAtoms/N1XLAUNCH/releases): `arm64` for an
 RTX Spark, `x64` for Intel or AMD. It includes .NET. It is not signed, so Windows may warn about an unknown publisher.
 Tick **Set up the Copilot key** to open the launcher with that key.
 
@@ -27,7 +30,7 @@ startup programs one after another.
 
 ### Uninstall
 
-Open **Uninstall N1XLaunch** in the Start menu. It also removes the Copilot key helper, which asks for administrator
+Open **Uninstall N1XLaunch Dev** in the Start menu. It also removes the Copilot key helper, which asks for administrator
 approval, and keeps your settings.
 
 ## Copilot key
@@ -42,7 +45,7 @@ powershell -ExecutionPolicy Bypass -File copilot-key.ps1
 
 It needs the Windows SDK and asks for administrator approval once, to trust the certificate it makes for the
 helper. The certificate's private key is deleted right after signing. Then open **Settings > Bluetooth &
-devices > Keyboard**, set **Customise Copilot key on keyboard** to **Open an app**, and select N1XLaunch.
+devices > Keyboard**, set **Customise Copilot key on keyboard** to **Open an app**, and select N1XLaunch Dev.
 The key slides the launcher up from the bottom of the screen, and back down when it is already in front.
 Add `-Remove` to undo it.
 
@@ -104,7 +107,7 @@ Sharing makes a tool reachable by everyone on the network. Many of these tools h
 
 ## Files
 
-Settings, logs and script copies are in `%LOCALAPPDATA%\N1XLaunch`.
+Settings, logs and script copies are in `%LOCALAPPDATA%\N1XLaunchDev`.
 
 For testing: `N1XLaunch.exe --scan`, `--info`, `--start ID`, `--stop ID`, `--lan ID on|off`, `--port ID NUMBER`, `--signin on|off`, with the output sent to a file.
 `--start` refuses a tool that the window would ask about first.

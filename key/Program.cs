@@ -6,9 +6,9 @@ using System.Runtime.InteropServices;
 [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
 
 AllowSetForegroundWindow(-1); // let the launcher come to the front
-if (EventWaitHandle.TryOpenExisting("N1XLaunch.Show", out var show)) { show.Set(); return; }
+if (EventWaitHandle.TryOpenExisting("N1XLaunchDev.Show", out var show)) { show.Set(); return; }
 
 // Explorer starts it, which keeps it outside this package.
-var launcher = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "N1XLaunch", "N1XLaunch.exe");
+var launcher = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "N1XLaunchDev", "N1XLaunch.exe");
 var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
 Process.Start(Path.Combine(windows, "explorer.exe"), $"\"{launcher}\"");

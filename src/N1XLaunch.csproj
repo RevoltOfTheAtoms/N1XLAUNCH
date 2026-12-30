@@ -7,6 +7,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>N1XLaunch</AssemblyName>
+    <AssemblyTitle>N1XLaunch Dev</AssemblyTitle>
     <RootNamespace>N1XLaunch</RootNamespace>
     <!-- The next release. Check for updates compares it with the latest one. -->
     <Version>1.1.0</Version>
