@@ -1,5 +1,5 @@
 1.1.0
 N1XLaunch Dev is now a separate app with its own icon. It copies your settings from the original.
 Go to desktop now sends it to the system tray. If it opens at sign-in, it starts there too.
-You can check for updates from the bottom bar.
+You can check for updates from the bottom bar. If you have a beta, that includes newer betas.
 There's an uninstaller in the Start menu.

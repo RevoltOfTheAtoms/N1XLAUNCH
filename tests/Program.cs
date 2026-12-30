@@ -463,6 +463,19 @@ await Test("Only a newer release with an installer for this processor is an upda
     throw new Exception("A missing installer was not noticed");
 });
 
+await Test("A beta is updated to the newest beta or full release", () =>
+{
+    static string Json(params string[] versions) => "[" + string.Join(",", versions.Select(v =>
+        $$"""{"tag_name":"v{{v}}","assets":[{"name":"N1XLaunchDev-{{v}}-x64-setup.exe","browser_download_url":"a","digest":"b"}]}""")) + "]";
+    void Finds(string? expected, string current, params string[] versions) => Equal(expected, Update.Read(Json(versions), current, "x64")?.Version);
+    Finds("1.1.0-beta.10", "1.1.0-beta.2", "1.0.0", "1.1.0-beta.10", "1.1.0-beta.9", "nightly");
+    Finds("1.1.0", "1.1.0-beta.2", "1.1.0-beta.3", "1.1.0", "1.1.0-beta.10");
+    Finds("1.2.0-beta.1", "1.1.0-beta.2", "1.1.0", "1.2.0-beta.1");
+    Finds(null, "1.1.0-beta.10", "1.1.0-beta.10", "1.1.0-beta.9", "1.0.0");
+    Finds(null, "1.1.0-beta.1");
+    return Task.CompletedTask;
+});
+
 await Test("A damaged update is deleted, and a good one is kept", async () =>
 {
     int port = FreePort();

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Net.Http;
 using System.Runtime.InteropServices;
@@ -9,27 +10,39 @@ namespace N1XLaunch;
 /// <summary>A newer release on GitHub, with its installer for this PC's processor.</summary>
 public record Update(string Version, string Url, string Hash)
 {
-    const string Latest = "https://api.github.com/repos/RevoltOfTheAtoms/N1XLAUNCH/releases/latest";
+    const string Releases = "https://api.github.com/repos/RevoltOfTheAtoms/N1XLAUNCH/releases";
     static readonly HttpClient Http = new() { DefaultRequestHeaders = { { "User-Agent", "N1XLaunch" } } }; // GitHub refuses requests without one
 
-    /// <summary>Null when this version is the latest.</summary>
+    /// <summary>Null when this version is the latest. Only a beta gets newer betas; GitHub leaves them out of "latest".</summary>
     public static async Task<Update?> Check(string current)
     {
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        return Read(await Http.GetStringAsync(Latest, limit.Token), current, RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "arm64" : "x64");
+        return Read(await Http.GetStringAsync(Releases + (current.Contains('-') ? "?per_page=20" : "/latest"), limit.Token), current, RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "arm64" : "x64");
     }
 
     public static Update? Read(string json, string current, string processor)
     {
-        using var release = JsonDocument.Parse(json);
-        var version = release.RootElement.GetProperty("tag_name").GetString()!.TrimStart('v');
-        var have = current.Split('-');
-        int newer = System.Version.Parse(version).CompareTo(System.Version.Parse(have[0]));
-        if (newer < 0 || newer == 0 && have.Length == 1) return null; // 1.1.0 is newer than 1.1.0-beta.1
-        foreach (var file in release.RootElement.GetProperty("assets").EnumerateArray())
+        using var answer = JsonDocument.Parse(json);
+        var (version, newest) = (current, default(JsonElement));
+        foreach (var release in answer.RootElement is { ValueKind: JsonValueKind.Array } list ? list.EnumerateArray().ToArray() : [answer.RootElement])
+        {
+            var tag = release.GetProperty("tag_name").GetString()!.TrimStart('v');
+            if (System.Version.TryParse(tag.Split('-')[0], out _) && Compare(tag, version) > 0) (version, newest) = (tag, release);
+        }
+        if (version == current) return null;
+        foreach (var file in newest.GetProperty("assets").EnumerateArray())
             if (file.GetProperty("name").GetString() == $"{App.Id}-{version}-{processor}-setup.exe")
                 return new(version, file.GetProperty("browser_download_url").GetString()!, file.GetProperty("digest").GetString()!);
         throw new InvalidDataException($"Version {version} has no installer for this PC.");
+    }
+
+    /// <summary>1.1.0 is newer than 1.1.0-beta.10, which is newer than 1.1.0-beta.2.</summary>
+    static int Compare(string a, string b)
+    {
+        var (x, y) = (a.Split('-', 2), b.Split('-', 2));
+        int newer = System.Version.Parse(x[0]).CompareTo(System.Version.Parse(y[0]));
+        if (newer == 0) newer = y.Length - x.Length;
+        return newer != 0 || x.Length == 1 ? newer : string.Compare(x[1], y[1], CultureInfo.InvariantCulture, CompareOptions.NumericOrdering);
     }
 
     /// <summary>Returns the path of the installer. Each download replaces the last one.</summary>
