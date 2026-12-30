@@ -454,6 +454,7 @@ public partial class MainWindow : Window
             {
                 file = path.Text.Trim().Trim('"'); // "Copy as path" adds quotes
                 bool found = file != "" && (file == t.Path || Path.IsPathFullyQualified(file) && File.Exists(file));
+                if (found && file != t.Path) file = Path.GetFullPath(file); // running programs are matched by their exact path
                 if (!found) { path.BorderBrush = (Brush)FindResource("Bad"); path.ToolTip = "There is no such file"; }
                 if (ReadPort(port, out int p) && found) return (name.Text.Trim() is { Length: > 0 } n ? n : t.Name, file, p, args.Text.Trim(), lan.Text.Trim());
             }
