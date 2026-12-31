@@ -46,6 +46,16 @@ static class ScriptTests
             return Task.CompletedTask;
         });
 
+        await Test("Editing a found tool does not read a script that is too big", () =>
+        {
+            var normal = Script("takes.bat", "@echo %*\r\n");
+            var big = Script("takes-big.bat", "@echo %*\r\n" + new string('x', Files.MaxSize));
+            Equal((true, false, true), (MainWindow.TakesArgs(normal, found: true), MainWindow.TakesArgs(big, found: true), MainWindow.TakesArgs(big, found: false)));
+            Equal(false, MainWindow.TakesArgs(Script("ignores.bat", "@echo hi\r\n"), found: true));
+            Equal(true, MainWindow.TakesArgs(Script("takes.ps1", ""), found: true));
+            return Task.CompletedTask;
+        });
+
         await Test("A script copy keeps the original's bytes", () =>
         {
             foreach (var encoding in new[] { System.Text.Encoding.Latin1, new System.Text.UTF8Encoding(true), System.Text.Encoding.Unicode })

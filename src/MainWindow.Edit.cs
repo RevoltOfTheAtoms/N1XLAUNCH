@@ -14,7 +14,7 @@ public partial class MainWindow
     {
         var t = vm.Tool;
         if (t.Custom) { await EditCustom(vm); return; }
-        bool takesArgs = t.Kind == Kind.Server && !t.OpensManager && !t.InStartMenu && TakesArgs(t.Path);
+        bool takesArgs = t.Kind == Kind.Server && !t.OpensManager && !t.InStartMenu && TakesArgs(t.Path, found: true);
         bool couldSetPort = t.CanSetPort; // {port} in the start options decides this too, and those can change below
         var name = Field("Name", t.Name);
         var portLabel = couldSetPort ? "Port" : "Port the launcher checks and opens (change it in the tool itself too)";
@@ -55,11 +55,15 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>A batch file that never uses %* would silently ignore extra options.</summary>
-    static bool TakesArgs(string file)
+    /// <summary>
+    /// A batch file that never uses %* would silently ignore extra options. Anyone can have written one that the search found,
+    /// so that is read with care. One that the user chose can also be on another computer.
+    /// </summary>
+    public static bool TakesArgs(string file, bool found)
     {
-        bool batch = Regex.IsMatch(file, @"\.(bat|cmd)$", RegexOptions.IgnoreCase);
-        return !batch || File.Exists(file) && File.ReadAllText(file).Contains("%*");
+        if (!Regex.IsMatch(file, @"\.(bat|cmd)$", RegexOptions.IgnoreCase)) return true;
+        if (found) return Files.Read(Path.GetDirectoryName(file)!, Path.GetFileName(file)).Contains("%*");
+        return File.Exists(file) && File.ReadAllText(file).Contains("%*");
     }
 
     static string PortText(Tool t) => t.Port > 0 ? t.Port.ToString() : "";
@@ -125,7 +129,7 @@ public partial class MainWindow
         var args = Field("Start options (optional). {port} is replaced with the port above, for example --port {port}", t.Args);
         var lan = Field("Option that sets its network address (optional), for example --host {host}", t.LanArgs);
         static string Note(string file) =>
-            File.Exists(file) && !TakesArgs(file) ? "This script ignores start options, because it never uses %*." : "";
+            File.Exists(file) && !TakesArgs(file, found: false) ? "This script ignores start options, because it never uses %*." : "";
         try
         {
             while (await Ask(title, Note(file), save, "Cancel") == 0)
@@ -140,7 +144,7 @@ public partial class MainWindow
                     path.ToolTip = "There is no such file";
                 }
                 // Another script that ignores the options: ask once more, now with the note about it.
-                bool ignored = found && file != shown && args.Text.Trim() + lan.Text.Trim() != "" && !TakesArgs(file);
+                bool ignored = found && file != shown && args.Text.Trim() + lan.Text.Trim() != "" && !TakesArgs(file, found: false);
                 if (!ReadPort(port, out int p) || !found || ignored) continue;
                 var newName = name.Text.Trim();
                 return (newName != "" ? newName : t.Name, file, p, args.Text.Trim(), lan.Text.Trim());
