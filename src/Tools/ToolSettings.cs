@@ -60,12 +60,15 @@ public static class ToolSettings
         return Files.StaysLocal(Local, Path.GetRelativePath(Local, configs)) ? VllmProfiles(configs) : [];
     }
 
-    /// <summary>The profiles in a folder. Links are skipped, because one can lead to another computer.</summary>
-    public static IEnumerable<string> VllmProfiles(string configs)
+    /// <summary>The profiles in a folder and its subfolders. One can be a link to a file elsewhere on this PC.</summary>
+    public static IEnumerable<string> VllmProfiles(string configs) =>
+        !Directory.Exists(configs) ? [] : YamlFiles(configs).Where(f => Regex.IsMatch(ReadYaml(f), @"(?m)^host:")).Order();
+
+    /// <summary>Does not enter linked folders. They can lead to another computer or back here, or hold settings of other programs.</summary>
+    static IEnumerable<string> YamlFiles(string folder)
     {
-        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
-        return !Directory.Exists(configs) ? [] :
-            Directory.EnumerateFiles(configs, "*.yaml", options).Where(f => Regex.IsMatch(ReadYaml(f), @"(?m)^host:")).Order();
+        var inside = Directory.GetDirectories(folder).Where(d => (File.GetAttributes(d) & FileAttributes.ReparsePoint) == 0);
+        return Directory.GetFiles(folder, "*.yaml").Concat(inside.SelectMany(YamlFiles));
     }
 
     static string ReadYaml(string file) => Files.Read(Path.GetDirectoryName(file)!, Path.GetFileName(file));

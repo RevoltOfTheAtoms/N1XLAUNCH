@@ -79,16 +79,19 @@ static class ScriptTests
             return Task.CompletedTask;
         });
 
-        await Test("vLLM profiles that are links or too big are left alone", () =>
+        await Test("A vLLM profile can be a link to a file on this PC, but not to another computer, in a linked folder or too big", () =>
         {
             var configs = Directory.CreateDirectory(Path.Combine(temp, "configs", "more")).Parent!.FullName;
-            string normal = Script(@"configs\more\normal.yaml", "host: 127.0.0.1\n");
+            Directory.CreateDirectory(Path.Combine(temp, "elsewhere"));
+            Script(@"elsewhere\other.yaml", "host: 0.0.0.0\n");
+            Script(@"configs\more\normal.yaml", "host: 127.0.0.1\n");
             Script(@"configs\no-host.yaml", "port: 8000\n");
             Script(@"configs\big.yaml", "host: 0.0.0.0\n" + new string('#', Files.MaxSize));
-            var elsewhere = Directory.CreateDirectory(Path.Combine(temp, "elsewhere")).FullName;
-            File.CreateSymbolicLink(Path.Combine(configs, "link.yaml"), Script(@"elsewhere\other.yaml", "host: 0.0.0.0\n"));
-            Directory.CreateSymbolicLink(Path.Combine(configs, "linked"), elsewhere);
-            Equal(normal, string.Join("|", ToolSettings.VllmProfiles(configs)));
+            try { File.CreateSymbolicLink(Path.Combine(configs, "link.yaml"), @"..\elsewhere\other.yaml"); }
+            catch (IOException) { Console.WriteLine("      skipped: making links needs Developer Mode or an administrator"); return Task.CompletedTask; }
+            Directory.CreateSymbolicLink(Path.Combine(configs, "linked"), @"..\elsewhere");
+            File.CreateSymbolicLink(Path.Combine(configs, "remote.yaml"), @"\\n1x.invalid\share\x.yaml");
+            Equal(@"link.yaml|more\normal.yaml", string.Join("|", ToolSettings.VllmProfiles(configs).Select(f => Path.GetRelativePath(configs, f))));
             return Task.CompletedTask;
         });
 
