@@ -14,9 +14,14 @@ The [Copilot key](copilot-key.md#from-source) has its own script.
 
 ## Branches
 
-- `dev` is this project. All work goes here.
-- `main` is an exact copy of the [original](https://github.com/retr0gr4d3/N1XLAUNCH). Do not commit to it. Its changes reach
-  `dev` by merging `main`.
+- `dev` is this project, with its own name, look and structure. All work goes here.
+- `main` is an exact copy of the [original](https://github.com/retr0gr4d3/N1XLAUNCH). Do not commit to it.
+- A change for the original goes on a branch from `main`, with a pull request to the original. Never start it from `dev`, or
+  it brings everything in `dev` along.
+
+Merge `main` into `dev` when the original has something new, and always before a stable release: small merges are easy.
+`git log dev..main` shows what is new. In a conflict, `dev` keeps its own structure: put what the change does where that code
+is now, and leave out what does not fit this project.
 
 ## Make a change
 
@@ -70,4 +75,6 @@ The launcher also has commands for testing. They only print when their output go
 2. On GitHub, open **Actions > Release > Run workflow** on `dev` and enter a version such as `1.0.1` or `1.1.0-beta.1`. It
    runs the tests, builds and tries both installers, and puts them in a draft release.
 3. Add the technical details to the draft's notes. What's new links to them.
-4. Check the draft and publish it. That also creates the tag.
+4. Check the draft and publish it. That also creates the tag. People on the beta channel get betas and full releases, and
+   everyone else only full releases.
+5. After a full release, raise `<Version>` and the first line of `src/whats-new.txt` to the next version.

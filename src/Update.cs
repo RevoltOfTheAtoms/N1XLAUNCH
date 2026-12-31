@@ -13,11 +13,16 @@ public record Update(string Version, string Url, string Hash)
     const string Releases = "https://api.github.com/repos/RevoltOfTheAtoms/N1XLAUNCH/releases";
     static readonly HttpClient Http = new() { DefaultRequestHeaders = { { "User-Agent", "N1XLaunch" } } }; // GitHub refuses requests without one
 
-    /// <summary>Null when this version is the latest. Only a beta gets newer betas; GitHub leaves them out of "latest".</summary>
-    public static async Task<Update?> Check(string current)
+    /// <summary>A pre-release, such as 1.1.0-beta.3.</summary>
+    public static bool IsBeta(string version) => version.Contains('-');
+
+    /// <summary>Null when this version is the latest. The beta channel gets betas and full releases, stable only full releases.</summary>
+    public static async Task<Update?> Check(string current, bool beta)
     {
+        var list = beta ? "?per_page=20" : "/latest"; // GitHub leaves pre-releases out of "latest"
+        var processor = RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "arm64" : "x64";
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        return Read(await Http.GetStringAsync(Releases + (current.Contains('-') ? "?per_page=20" : "/latest"), limit.Token), current, RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "arm64" : "x64");
+        return Read(await Http.GetStringAsync(Releases + list, limit.Token), current, processor);
     }
 
     public static Update? Read(string json, string current, string processor)
