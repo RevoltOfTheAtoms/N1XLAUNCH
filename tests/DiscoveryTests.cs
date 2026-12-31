@@ -169,23 +169,26 @@ static class DiscoveryTests
 
         await Test("A script from the internet is noticed", () =>
         {
+            void Mark(string file) => File.WriteAllText(file + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
+            bool Asks(Tool t, string about, bool start, bool stop) => Trust.Doubt(t, start, stop)?.Contains(about + " as downloaded from the internet") == true;
             var tool = new Tool { Path = Script("downloaded.bat", "@echo hi\r\n") };
-            Equal(null, Trust.Doubt(tool));
-            File.WriteAllText(tool.Path + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
-            Equal(true, Trust.Doubt(tool)?.Contains("downloaded from the internet"));
-            Equal(null, Trust.StopDoubt(tool));
+            Equal(null, Trust.Doubt(tool, start: true, stop: true));
+            Mark(tool.Path);
+            Equal(true, Asks(tool, "downloaded.bat", start: true, stop: true));
+            Equal(null, Trust.Doubt(tool, start: false, stop: true)); // there is no stop script
 
             // A stop script runs too, so it counts even when the start script is fine.
             tool = new() { Path = Script("fine.bat", "@echo hi\r\n"), StopScript = Script("downloaded-stop.bat", "@echo bye\r\n") };
-            Equal((null, null), (Trust.Doubt(tool), Trust.StopDoubt(tool)));
-            File.WriteAllText(tool.StopScript + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
-            Equal((true, true), (Trust.Doubt(tool)?.Contains("downloaded-stop.bat"), Trust.StopDoubt(tool)?.Contains("downloaded-stop.bat")));
+            Equal(null, Trust.Doubt(tool, start: true, stop: true));
+            Mark(tool.StopScript);
+            Equal((true, true), (Asks(tool, "downloaded-stop.bat", start: true, stop: true), Asks(tool, "downloaded-stop.bat", start: false, stop: true)));
+            Equal(null, Trust.Doubt(tool, start: true, stop: false)); // the user already said yes to it
             tool.StopScript = "downloaded-stop.bat"; // as written in config.json, so it is in the folder of the tool
-            Equal(true, Trust.StopDoubt(tool)?.Contains("downloaded-stop.bat"));
-            // The question before a start is about both, so it has to name both.
-            tool.Path = Script("downloaded.bat", "@echo hi\r\n");
-            File.WriteAllText(tool.Path + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
-            Equal(true, Trust.Doubt(tool)?.Contains("downloaded.bat and downloaded-stop.bat"));
+            Equal(true, Asks(tool, "downloaded-stop.bat", start: false, stop: true));
+
+            // One yes counts for both, so the question has to name both.
+            tool.Path = Path.Combine(temp, "downloaded.bat");
+            Equal(true, Asks(tool, "downloaded.bat and downloaded-stop.bat", start: true, stop: true));
             return Task.CompletedTask;
         });
 

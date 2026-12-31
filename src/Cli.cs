@@ -37,12 +37,12 @@ static class Cli
         switch (args[0])
         {
             case "--start":
-                if (!vm.Trusted && Trust.Doubt(vm.Tool) is { } doubt)
+                if (!vm.Trusted && Trust.Doubt(vm.Tool, start: true, stop: !vm.StopTrusted) is { } doubt)
                     throw new InvalidOperationException(doubt + " To start it anyway, use its card in the launcher once.");
                 Runner.Start(vm.Tool, vm.LanWanted)?.Dispose();
                 break;
             case "--stop":
-                if (!vm.StopTrusted && Trust.StopDoubt(vm.Tool) is { } stopDoubt)
+                if (!vm.StopTrusted && Trust.Doubt(vm.Tool, start: false, stop: true) is { } stopDoubt)
                     throw new InvalidOperationException(stopDoubt + " To stop it anyway, use its card in the launcher once.");
                 await Runner.Stop(vm.Tool);
                 break;

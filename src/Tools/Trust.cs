@@ -28,31 +28,27 @@ public static class Trust
     static bool IsPerson(string sid) => sid.StartsWith("S-1-5-21-") || sid.StartsWith("S-1-12-1-");
 
     /// <summary>
-    /// Why the user should think twice before the first start of a tool. Null when there is no reason, or when Windows asks
-    /// by itself.
+    /// Why the user should think twice before a tool's start script, stop script or both run. It gives every reason, because
+    /// a yes counts for all that was asked about. Null when there is none, or when Windows asks by itself.
     /// </summary>
-    public static string? Doubt(Tool t)
+    public static string? Doubt(Tool t, bool start, bool stop)
     {
+        var files = new List<string>();
+        if (start && !t.InStartMenu) files.Add(InFolder(t, t.Path));
+        if (stop && t.StopScript != "") files.Add(InFolder(t, t.StopScript));
+        files.RemoveAll(f => !Path.IsPathFullyQualified(f)); // it cannot be found, so there is nothing to look at
         bool windowsAsks = t.Kind == Kind.App && !LaunchScript.IsPowerShell(t.Path);
-        return Doubt([t.Path, StopScript(t)], windowsAsks ? t.Path : "");
+
+        var open = Others().Count == 0 ? [] : files.Where(OthersCanChange).Select(Path.GetDirectoryName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var marked = files.Where(f => Downloaded(f) && !(windowsAsks && f == t.Path)).Select(Path.GetFileName).ToList();
+        var reasons = new List<string>();
+        if (open.Count > 0) reasons.Add($"Other users of this PC can change its files, which are in {string.Join(" and ", open)}. Moving it to your own user folder prevents that.");
+        if (marked.Count > 0) reasons.Add($"Windows marked {string.Join(" and ", marked)} as downloaded from the internet, and would normally warn before running that.");
+        return reasons.Count > 0 ? string.Join(" ", reasons) : null;
     }
 
-    /// <summary>The same for the stop script alone, because a tool can be stopped that was started outside the launcher.</summary>
-    public static string? StopDoubt(Tool t) => Doubt([StopScript(t)], "");
-
-    static string? Doubt(string[] scripts, string windowsAsks)
-    {
-        var files = scripts.Where(Path.IsPathFullyQualified).ToList(); // so no Start menu entry, and no missing stop script
-        if (Others().Count > 0 && files.Find(OthersCanChange) is { } open)
-            return $"Other users of this PC can change its files, which are in {Path.GetDirectoryName(open)}. Moving it to your own user folder prevents that.";
-        var marked = files.Where(f => f != windowsAsks && Downloaded(f)).Select(Path.GetFileName).ToList();
-        return marked.Count == 0 ? null
-            : $"Windows marked {string.Join(" and ", marked)} as downloaded from the internet, and would normally warn before running that.";
-    }
-
-    /// <summary>The stop script with its folder, which config.json can leave out for a tool added by hand.</summary>
-    static string StopScript(Tool t) =>
-        t.StopScript == "" ? "" : Path.Combine(t.WorkDir != "" ? t.WorkDir : Path.GetDirectoryName(t.Path) ?? "", t.StopScript);
+    /// <summary>A tool added by hand in config.json can name a script without its folder.</summary>
+    static string InFolder(Tool t, string script) => Path.Combine(t.WorkDir != "" ? t.WorkDir : Path.GetDirectoryName(t.Path) ?? "", script);
 
     public static bool Downloaded(string file)
     {

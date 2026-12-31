@@ -64,19 +64,17 @@ public class Config
             Directory.CreateDirectory(Dir);
             File.Copy(original, Saved); // once; after this the two have their own settings
         }
-        return Read()?.Noted() ?? new();
+        if (Read() is { } config) return config.Noted();
+        // Keep the unreadable file so nothing the user set is lost.
+        File.Copy(Saved, Saved + ".broken", true);
+        return new();
     });
 
     /// <summary>What is in the file now. Null when it cannot be read.</summary>
     static Config? Read()
     {
         try { return JsonSerializer.Deserialize<Config>(File.ReadAllText(Saved), Json) ?? new(); }
-        catch (JsonException)
-        {
-            // Keep the unreadable file so nothing the user set is lost.
-            File.Copy(Saved, Saved + ".broken", true);
-            return null;
-        }
+        catch (JsonException) { return null; }
     }
 
     /// <summary>Saves what changed here since the last time. What another launcher or command saved meanwhile is kept.</summary>

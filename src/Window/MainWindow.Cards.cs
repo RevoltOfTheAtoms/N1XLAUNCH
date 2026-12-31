@@ -98,7 +98,7 @@ public partial class MainWindow
             if (vm.State == State.Online && !t.OpensManager) return;
             if (vm.PortTakenBy != "" && !await AskAboutTakenPort(vm)) return;
         }
-        if (!vm.Trusted && await Task.Run(() => Trust.Doubt(t)) is { } doubt && !await AskToTrust(vm, doubt, start: true)) return;
+        if (!vm.Trusted && await Task.Run(() => Trust.Doubt(t, start: true, stop: !vm.StopTrusted)) is { } doubt && !await AskToTrust(vm, doubt, start: true)) return;
         try
         {
             var p = Runner.Start(t, vm.LanWanted);
@@ -248,7 +248,7 @@ public partial class MainWindow
 
     async Task<bool> StopTool(ToolVm vm)
     {
-        if (!vm.StopTrusted && await Task.Run(() => Trust.StopDoubt(vm.Tool)) is { } doubt && !await AskToTrust(vm, doubt, start: false)) return false;
+        if (!vm.StopTrusted && await Task.Run(() => Trust.Doubt(vm.Tool, start: false, stop: true)) is { } doubt && !await AskToTrust(vm, doubt, start: false)) return false;
         vm.OpenWhenReady = false;
         bool starting = vm.State == State.Starting;
         vm.Set(State.Stopping);
