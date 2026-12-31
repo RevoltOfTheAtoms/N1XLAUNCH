@@ -8,6 +8,7 @@ Environment.SetEnvironmentVariable("NoDefaultCurrentDirectoryInExePath", null); 
 
 await ReleaseTests.Run();
 await SettingsTests.Run();
+await ThemeTests.Run();
 await ScriptTests.Run();
 await DiscoveryTests.Run();
 await StartStopTests.Run();

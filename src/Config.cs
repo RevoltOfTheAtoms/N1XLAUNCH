@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 
 namespace N1XLaunch;
 
-/// <summary>Each has a file with the same name in the Themes folder.</summary>
+/// <summary>The built-in themes. Each has a file with the same name in src/Themes.</summary>
 public enum Theme { N1X, KickRoCSS }
 
 /// <summary>
@@ -36,6 +36,11 @@ public class Config
     /// <summary>Extra folders to search for launch scripts.</summary>
     public List<string> Folders { get; set; } = new();
     public Theme Theme { get; set; }
+    /// <summary>
+    /// A theme that the user made, which goes before the built-in one. Null for none. It is a setting of its own because
+    /// versions before 1.2 lose all settings when Theme has a name that they do not know.
+    /// </summary>
+    public string? OwnTheme { get; set; }
     /// <summary>The last version whose What's new was shown.</summary>
     public string? NewsSeen { get; set; }
     /// <summary>A scan noted something that is worth saving.</summary>

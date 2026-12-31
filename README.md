@@ -17,6 +17,7 @@ It was made for RTX Spark (N1X) laptops and also runs on Intel and AMD PCs.
 ## Guides
 
 - [Using the launcher](docs/using.md): what it finds, cards, themes and where your settings are
+- [Make a theme](docs/themes.md): give the launcher your own colours, fonts and shapes
 - [Ports and LAN sharing](docs/network.md): run tools side by side, or reach them from another device
 - [Copilot key](docs/copilot-key.md): set it up or remove it
 - [How the code works](docs/code.md): start here to change something

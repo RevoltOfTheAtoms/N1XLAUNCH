@@ -150,17 +150,26 @@ public partial class MainWindow
         }
     }
 
-    void SetTheme(Theme theme)
+    void SetTheme()
     {
-        App.Current.Resources.MergedDictionaries[0] = new() { Source = new($"Themes/{theme}.xaml", UriKind.Relative) };
-        ThemeButton.Content = "Theme: " + theme;
+        // The name of a theme whose file is gone is kept, because the file can come back.
+        var name = Themes.Names().Find(n => n == _config.OwnTheme) ?? _config.Theme.ToString();
+        var (look, mistakes) = Themes.Load(name);
+        App.Current.Resources.MergedDictionaries[0] = look;
+        ThemeButton.Content = "Theme: " + name;
         foreach (var t in _tools) t.Refresh(); // the status colours are looked up by the cards
+        if (mistakes.Count > 0) Tell($"The theme {name} has mistakes", string.Join("\n", mistakes));
     }
 
     void ThemeClick(object s, RoutedEventArgs e)
     {
-        _config.Theme = _config.Theme == Theme.N1X ? Theme.KickRoCSS : Theme.N1X;
-        SetTheme(_config.Theme);
+        var names = Themes.Names();
+        int now = names.FindIndex(n => n == _config.OwnTheme);
+        int next = ((now < 0 ? (int)_config.Theme : now) + 1) % names.Count;
+        bool builtIn = next < Themes.BuiltIn.Length;
+        _config.OwnTheme = builtIn ? null : names[next];
+        if (builtIn) _config.Theme = (Theme)next;
+        SetTheme();
         _config.Save();
     }
 }

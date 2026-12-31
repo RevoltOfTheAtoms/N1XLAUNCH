@@ -74,6 +74,7 @@ that script if the tool has one. Otherwise it ends the tool's processes, but not
 | `src/Tools/LaunchScript.cs` | Finds the address and port in the text of a launch script, and changes them in a copy |
 | `src/Tools/Info.cs` | The details behind a card's info button |
 | `src/Native.cs` | All calls to Windows: processes, ports, icons |
+| `src/Themes.cs` | Finds and reads the themes, and checks the files that [users make](themes.md) |
 | `src/SignIn.cs` | The scheduled task for **Open when I sign in** |
 | `src/Update.cs` | **Check for updates** |
 | `tests/` | The tests, with a file per topic. `Helpers.cs` has what they share, and `Program.cs` runs them. |
@@ -101,4 +102,6 @@ that script if the tool has one. Otherwise it ends the tool's processes, but not
 - **Other people's scripts.** Never edit them. `Runner.ScriptCopy` makes a changed copy.
 - **The original N1XLaunch.** Both can be installed. Anything that Windows keeps by name uses `App.Id`, and the original's
   settings are only read.
-- **Themes.** Every theme needs the same keys. In XAML, use `DynamicResource` and never a fixed colour.
+- **Themes.** The built-in themes need the same keys, and `docs/themes.md` lists each. A user can have a theme from someone
+  else, so a new kind of value needs a check in `Themes.Read`: WPF can load colours and fonts from another computer. In
+  XAML, use `DynamicResource` and never a fixed colour.

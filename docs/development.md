@@ -49,7 +49,7 @@ src\bin\Release\net10.0-windows\N1XLaunch.exe --shot "$env:TEMP\n1x.png"
 ```
 
 Add `--news`, `--edit` or `--info ID` to open that dialog in the picture. For the other theme, set `Theme` to `KickRoCSS` in
-`N1XLaunchDev\config.json` in that folder.
+`N1XLaunchDev\config.json` in that folder, or `OwnTheme` to the name of [one you made](themes.md).
 
 The launcher also has commands for testing. They only print when their output goes to a file or a pipe:
 
