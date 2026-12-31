@@ -164,22 +164,23 @@ static class KnownTools
 
     static Tool? Paperclip()
     {
+        if (Docs == "") return null; // Windows gives no path when the folder is missing
+        if (!Files.LocalFile(Docs, "Start-Paperclip.ps1")) return null;
         var start = Path.Combine(Docs, "Start-Paperclip.ps1");
-        if (!File.Exists(start)) return null;
-        var stop = Path.Combine(Docs, "Stop-Paperclip.ps1");
-        bool canStop = File.Exists(stop);
+        bool canStop = Files.LocalFile(Docs, "Stop-Paperclip.ps1");
         return new()
         {
             Id = "paperclip", Name = "Paperclip", Description = "AI company, runs in Linux",
-            Path = start, Args = "-NoBrowser", WorkDir = Docs, Owner = "wslrelay|wslhost", StopScript = canStop ? stop : "",
+            Path = start, Args = "-NoBrowser", WorkDir = Docs, Owner = "wslrelay|wslhost",
+            StopScript = canStop ? Path.Combine(Docs, "Stop-Paperclip.ps1") : "",
             Port = 3100, LanNote = "Set up for this PC only",
-            Rules = new() { Place = canStop ? () => PaperclipPlace(start) : null },
+            Rules = new() { Place = canStop ? () => PaperclipPlace() : null },
         };
     }
 
-    static string PaperclipPlace(string script)
+    static string PaperclipPlace()
     {
-        var distro = Regex.Match(File.ReadAllText(script), @"\$distro\s*=\s*'([^']+)'");
+        var distro = Regex.Match(Files.Read(Docs, "Start-Paperclip.ps1"), @"\$distro\s*=\s*'([^']+)'");
         return distro.Success ? $"Linux (WSL), {distro.Groups[1].Value}" : "Linux (WSL)";
     }
 }
