@@ -58,10 +58,10 @@ public static class Info
     /// <summary>Full paths written in a script, with $env:NAME filled in.</summary>
     static IEnumerable<string> ScriptPaths(string script)
     {
-        var code = LaunchScript.Code(Discovery.Read(Path.GetDirectoryName(script)!, Path.GetFileName(script)), ps: true);
+        var code = LaunchScript.Code(Files.Read(Path.GetDirectoryName(script)!, Path.GetFileName(script)), ps: true);
         return Regex.Matches(code, @"['""]((?:[A-Z]:|\$env:\w+)\\[^'""\r\n]+)['""]", I)
             .Select(m => Regex.Replace(m.Groups[1].Value, @"^\$env:(\w+)", v => Environment.GetEnvironmentVariable(v.Groups[1].Value) ?? v.Value, I))
-            .Where(p => Discovery.StaysLocal("", p)).Distinct();
+            .Where(p => Files.StaysLocal("", p)).Distinct();
     }
 
     static string Linux(string script) =>
@@ -82,7 +82,7 @@ public static class Info
     static string Version(Tool t, string folder, string exe)
     {
         string Find(string file, string pattern) =>
-            Regex.Match(Discovery.Read(folder, file), pattern) is { Success: true } m ? m.Groups[1].Value : "";
+            Regex.Match(Files.Read(folder, file), pattern) is { Success: true } m ? m.Groups[1].Value : "";
         try
         {
             if (t.Known == "vllm") return Path.GetFileName(folder);

@@ -131,7 +131,7 @@ public partial class App : Application
         var vm = vms.FirstOrDefault(v => v.Tool.Id == a[1]) ?? throw new ArgumentException("No tool called " + a[1]);
         if (a[0] == "--start")
         {
-            if (!vm.Trusted && Discovery.Doubt(vm.Tool) is { } doubt) throw new InvalidOperationException(doubt + " To start it anyway, use its card in the launcher once.");
+            if (!vm.Trusted && Trust.Doubt(vm.Tool) is { } doubt) throw new InvalidOperationException(doubt + " To start it anyway, use its card in the launcher once.");
             Runner.Start(vm.Tool, vm.LanWanted)?.Dispose();
         }
         if (a[0] == "--stop") await Runner.Stop(vm.Tool);

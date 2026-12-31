@@ -98,7 +98,7 @@ public partial class MainWindow
             if (vm.State == State.Online && !t.OpensManager) return;
             if (vm.PortTakenBy != "" && !await AskAboutTakenPort(vm)) return;
         }
-        if (!vm.Trusted && await Task.Run(() => Discovery.Doubt(t)) is { } doubt)
+        if (!vm.Trusted && await Task.Run(() => Trust.Doubt(t)) is { } doubt)
         {
             var text = doubt + " Starting it runs it with your permissions, so only do that when you trust it.";
             if (await Ask($"Start {t.Name}?", text, "Cancel", "Start anyway") != 1) return;

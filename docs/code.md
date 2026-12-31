@@ -51,6 +51,8 @@ processes, but not your browser.
 | `src/App.xaml.cs` | Starts the program, the tray icon and the test commands |
 | `src/App.xaml` | How buttons, switches and menus look |
 | `src/Themes/` | Colours, fonts and shapes of each theme |
+| `src/Files.cs` | Opens files that came with a tool, and refuses any that lead to another computer |
+| `src/Trust.cs` | Who made a tool's files and who can change them, for the question before the first start |
 | `src/LaunchScript.cs` | Finds the address and port in the text of a launch script, and changes them in a copy |
 | `src/Info.cs` | The details behind a card's info button |
 | `src/Native.cs` | All calls to Windows: processes, ports, icons |
@@ -76,7 +78,7 @@ processes, but not your browser.
 - **Settings.** An older `config.json` has to keep loading. If one value cannot be read, the launcher starts with empty
   settings and keeps the old file as `config.json.broken`.
 - **Safety.** Anyone can publish a folder that looks like a known tool. Names, scripts and settings found on the PC can be
-  hostile, so finding a tool must never run anything or contact another computer.
+  hostile, so finding a tool must never run anything or contact another computer. Open such files with `Files`, not `File`.
 - **Other people's scripts.** Never edit them. `Runner.ScriptCopy` makes a changed copy.
 - **The original N1XLaunch.** Both can be installed. Anything that Windows keeps by name uses `App.Id`, and the original's
   settings are only read.

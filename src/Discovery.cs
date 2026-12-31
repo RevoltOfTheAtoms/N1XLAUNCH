@@ -1,11 +1,8 @@
 using System.Globalization;
 using System.IO;
-using System.Security.AccessControl;
 using System.Security.Cryptography;
-using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
-using Microsoft.Win32;
 
 namespace N1XLaunch;
 
@@ -130,14 +127,14 @@ public static class Discovery
 
     static Tool? ComfyUi(string dir, HashSet<string> claimed)
     {
-        if (!LocalFile(dir, @"ComfyUI\main.py")) return null;
-        var bat = new[] { "launch.bat", "run_nvidia_gpu.bat" }.FirstOrDefault(f => Read(dir, f) != "");
+        if (!Files.LocalFile(dir, @"ComfyUI\main.py")) return null;
+        var bat = new[] { "launch.bat", "run_nvidia_gpu.bat" }.FirstOrDefault(f => Files.Read(dir, f) != "");
         if (bat == null) return null;
         claimed.Add(dir); claimed.Add(Path.Combine(dir, "ComfyUI"));
         return new()
         {
             Id = "comfyui", Known = "comfyui", Found = dir, Name = "ComfyUI", Description = "Image and video generation", Path = Path.Combine(dir, bat), WorkDir = dir,
-            Port = FindPort(LaunchScript.Code(Read(dir, bat), false)) ?? 8188, Owner = "ComfyUI", Lan = LanMode.Script, Ports = PortMode.Script,
+            Port = FindPort(LaunchScript.Code(Files.Read(dir, bat), false)) ?? 8188, Owner = "ComfyUI", Lan = LanMode.Script, Ports = PortMode.Script,
         };
     }
 
@@ -181,7 +178,7 @@ public static class Discovery
 
     static Tool? SillyTavern(string dir, HashSet<string> claimed, List<StartApp> apps)
     {
-        if (!LocalFile(dir, "server.js") || !LocalFile(dir, "Start.bat") || !LocalFile(dir, @"default\config.yaml")) return null;
+        if (!Files.LocalFile(dir, "server.js") || !Files.LocalFile(dir, "Start.bat") || !Files.LocalFile(dir, @"default\config.yaml")) return null;
         claimed.Add(dir);
         return new()
         {
@@ -252,14 +249,14 @@ public static class Discovery
     static IEnumerable<Tool> Scripts(string dir)
     {
         bool shared = dir.Equals(Docs, StringComparison.OrdinalIgnoreCase); // many unrelated scripts live here
-        var files = Directory.GetFiles(dir).Where(f => ScriptName.IsMatch(Path.GetFileName(f)) && LocalFile(dir, Path.GetFileName(f))).Order().ToList();
+        var files = Directory.GetFiles(dir).Where(f => ScriptName.IsMatch(Path.GetFileName(f)) && Files.LocalFile(dir, Path.GetFileName(f))).Order().ToList();
         if (files.Count == 0) yield break;
-        var readme = shared ? "" : ReadStart(dir, "README.md");
+        var readme = shared ? "" : Files.ReadStart(dir, "README.md");
         if (!shared) files = files.OrderBy(f => Path.GetFileNameWithoutExtension(f).Length).Take(1).ToList();
         foreach (var file in files)
         {
-            if (!AiWords.IsMatch(ReadStart(dir, Path.GetFileName(file))) && !AiWords.IsMatch(readme)) continue;
-            var text = Read(dir, Path.GetFileName(file));
+            if (!AiWords.IsMatch(Files.ReadStart(dir, Path.GetFileName(file))) && !AiWords.IsMatch(readme)) continue;
+            var text = Files.Read(dir, Path.GetFileName(file));
             var code = LaunchScript.Code(text, file.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase));
             var folder = Visible(Path.GetFileName(dir));
             var plain = Visible(Path.GetFileNameWithoutExtension(file));
@@ -281,10 +278,10 @@ public static class Discovery
             var vllm = LaunchScript.VllmFile(code) != null;
             tool.ApiOnly = vllm;
             var stop = Path.Combine(dir, Regex.Replace(Path.GetFileName(file), "^(start|launch|run)", "Stop", I));
-            if (!stop.Equals(file, StringComparison.OrdinalIgnoreCase) && LocalFile(dir, Path.GetFileName(stop))) tool.StopScript = stop;
+            if (!stop.Equals(file, StringComparison.OrdinalIgnoreCase) && Files.LocalFile(dir, Path.GetFileName(stop))) tool.StopScript = stop;
             var lanScript = Path.GetFileNameWithoutExtension(file) + "-lan" + Path.GetExtension(file);
             if (LaunchScript.NamesAddress(code) || vllm) tool.Lan = LanMode.Script;
-            else if (code.Contains("%*") && LaunchScript.NamesAddress(LaunchScript.Code(Read(dir, lanScript), false))) { tool.Lan = LanMode.Args; tool.LanArgs = "--host {host}"; }
+            else if (code.Contains("%*") && LaunchScript.NamesAddress(LaunchScript.Code(Files.Read(dir, lanScript), false))) { tool.Lan = LanMode.Args; tool.LanArgs = "--host {host}"; }
             if (LaunchScript.NamesPort(code) || vllm) tool.Ports = PortMode.Script;
             // Scripts that take a network address this way take a port too.
             else if (tool.Lan == LanMode.Args && tool.Port > 0) { tool.Ports = PortMode.Args; tool.PortArgs = "--port {port}"; }
@@ -321,150 +318,6 @@ public static class Discovery
         return null;
     }
 
-    /// <summary>
-    /// Whether a path found in a tool's files can be opened without contacting another computer. Windows signs in to
-    /// network paths by itself, which hands that computer the user's password hash. The folder is one the search already
-    /// accepted; the path is relative to it, or a full path with a drive letter.
-    /// </summary>
-    public static bool StaysLocal(string folder, string path, int links = 0)
-    {
-        // Covers \\server, //server, \\?\UNC and \??\UNC. Short names (~) are refused because .NET follows links to expand them.
-        if (path == "" || path[0] is '\\' or '/' || path.Contains('~') || links > 20) return false;
-        try
-        {
-            var full = Path.GetFullPath(Path.Combine(folder, path));
-            folder = folder.TrimEnd('\\');
-            var at = folder != "" && full.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase) ? folder + "\\" : Path.GetPathRoot(full)!;
-            var parts = full[at.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries);
-            // From the top down, so each link is read before anything behind it is touched.
-            for (int i = 0; i < parts.Length; i++)
-            {
-                var parent = at;
-                at = Path.Combine(at, parts[i]);
-                if (Native.LinkTarget(at) is { } target)
-                    return target != "" && StaysLocal(parent, Path.Combine([target, .. parts[(i + 1)..]]), links + 1);
-            }
-            return true;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return false; }
-    }
-
-    /// <summary>File.Exists for files that came with a tool; false when opening the file would leave this computer.</summary>
-    public static bool LocalFile(string folder, string path) => StaysLocal(folder, path) && File.Exists(Path.Combine(folder, path));
-
-    /// <summary>Launch scripts and settings files are small. Anything bigger is something else, and could keep the launcher from opening.</summary>
-    public const int MaxSize = 256 * 1024;
-
-    /// <summary>A script or settings file that came with a tool. Empty when it is missing, too big or on another computer.</summary>
-    public static string Read(string folder, string path)
-    {
-        if (!LocalFile(folder, path)) return "";
-        using var s = File.OpenRead(Path.Combine(folder, path));
-        if (s.Length > MaxSize) return "";
-        using var r = new StreamReader(s, Encoding.UTF8);
-        return r.ReadToEnd();
-    }
-
-    static string ReadStart(string folder, string path)
-    {
-        if (!LocalFile(folder, path)) return "";
-        using var r = new StreamReader(Path.Combine(folder, path), Encoding.UTF8);
-        var buf = new char[8192];
-        return new string(buf, 0, r.ReadBlock(buf));
-    }
-
-    static readonly SecurityIdentifier Me = CurrentUser();
-    static SecurityIdentifier CurrentUser() { using var id = WindowsIdentity.GetCurrent(); return id.User!; }
-
-    /// <summary>Everyone else who has ever signed in to this PC.</summary>
-    static List<string> Others()
-    {
-        using var all = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList");
-        return (all?.GetSubKeyNames() ?? []).Where(sid =>
-        {
-            if (!IsPerson(sid) || sid == Me.Value) return false;
-            using var k = all!.OpenSubKey(sid);
-            return k?.GetValue("ProfileImagePath") is string folder && Directory.Exists(folder);
-        }).ToList();
-    }
-    /// <summary>A local, domain or Microsoft Entra account, not one that belongs to Windows.</summary>
-    static bool IsPerson(string sid) => sid.StartsWith("S-1-5-21-") || sid.StartsWith("S-1-12-1-");
-
-    /// <summary>
-    /// Why the user should think twice before the first start of a tool. Null when there is no reason, or when Windows asks
-    /// by itself.
-    /// </summary>
-    public static string? Doubt(Tool t)
-    {
-        if (!Path.IsPathFullyQualified(t.Path)) return null; // a Start menu entry
-        if (Others().Count > 0 && OthersCanChange(t))
-            return $"Other users of this PC can change its files, which are in {Path.GetDirectoryName(t.Path)}. Moving it to your own user folder prevents that.";
-        bool windowsAsks = t.Kind == Kind.App && !t.Path.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase);
-        return !windowsAsks && Downloaded(t.Path) ? $"Windows marked {Path.GetFileName(t.Path)} as downloaded from the internet, and would normally warn before it runs." : null;
-    }
-
-    public static bool Downloaded(string file)
-    {
-        try { return Regex.IsMatch(File.ReadAllText(file + ":Zone.Identifier"), @"(?m)^ZoneId=[34]"); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
-    }
-
-    /// <summary>
-    /// Whether other users can change the file that starts a tool, or add files next to it. Windows allows that by default
-    /// for folders directly on C:\, whoever made them. False when the permissions cannot be read.
-    /// </summary>
-    public static bool OthersCanChange(Tool t)
-    {
-        const int write = 0x2 | 0x4 | 0x40 | 0x10000 | 0x40000 | 0x80000 | 0x10000000 | 0x40000000; // add, delete, change permissions or owner
-        // Everyone, anyone signed in, the Users and Guests groups, or another person. 500 and 512 are administrators.
-        static bool Other(string who) => who is "S-1-1-0" or "S-1-5-4" or "S-1-5-11" or "S-1-5-32-545" or "S-1-5-32-546"
-            || IsPerson(who) && who != Me.Value && !who.EndsWith("-500") && !who.EndsWith("-512");
-        static bool Open(FileSystemSecurity s) => s.GetOwner(typeof(SecurityIdentifier)) is { } owner && Other(owner.Value) // an owner can always get access
-            || s.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().Any(r => r.AccessControlType == AccessControlType.Allow
-                && (r.PropagationFlags & PropagationFlags.InheritOnly) == 0 && ((int)r.FileSystemRights & write) != 0 && Other(r.IdentityReference.Value));
-        const AccessControlSections parts = AccessControlSections.Access | AccessControlSections.Owner;
-        try
-        {
-            return Open(new FileInfo(t.Path).GetAccessControl(parts)) || Open(new DirectoryInfo(Path.GetDirectoryName(t.Path)!).GetAccessControl(parts));
-        }
-        catch (SystemException) { return false; } // such as a drive that has no permissions
-    }
-
-    static IEnumerable<string> ScriptFiles(string dir) =>
-        // Scripts that link to another computer are left out of the search anyway, and must not be opened here.
-        Directory.GetFiles(dir).Where(f => Regex.IsMatch(f, @"\.(bat|cmd|ps1)$", I) && LocalFile(dir, Path.GetFileName(f)));
-
-    /// <summary>
-    /// Whether someone else who uses this PC made a folder or a script in it. For folders outside C:\ and the user's own,
-    /// such as Documents on a second drive, where files may well have come from another PC.
-    /// </summary>
-    static bool Theirs(string dir, List<string> others)
-    {
-        bool Made(FileSystemSecurity s) => s.GetOwner(typeof(SecurityIdentifier)) is { } o && others.Contains(o.Value);
-        try
-        {
-            return Made(new DirectoryInfo(dir).GetAccessControl(AccessControlSections.Owner)) ||
-                ScriptFiles(dir).Any(f => Made(new FileInfo(f).GetAccessControl(AccessControlSections.Owner)));
-        }
-        catch (SystemException) { return false; }
-    }
-
-    /// <summary>
-    /// Whether a folder and the scripts in it belong to this user, Windows or an administrator. Every user of a PC can add
-    /// folders to C:\ and files to most folders there, and Start would run their scripts as this user.
-    /// </summary>
-    static bool Ours(string dir)
-    {
-        static bool Trusted(FileSystemSecurity s) => s.GetOwner(typeof(SecurityIdentifier)) is SecurityIdentifier o &&
-            (o == Me || o.IsWellKnown(WellKnownSidType.LocalSystemSid) || o.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid));
-        try
-        {
-            return Trusted(new DirectoryInfo(dir).GetAccessControl(AccessControlSections.Owner)) &&
-                ScriptFiles(dir).All(f => Trusted(new FileInfo(f).GetAccessControl(AccessControlSections.Owner)));
-        }
-        catch (SystemException) { return false; }
-    }
-
     /// <summary>Documents, its subfolders and their GitHub projects, plus top-level folders on C: and in the profile.</summary>
     static List<string> SearchFolders(Config config)
     {
@@ -483,14 +336,14 @@ public static class Discovery
         list.AddRange(Sub(Home).Where(d => !Path.GetFileName(d).StartsWith('.')));
         foreach (var d in Sub(@"C:\").Where(d => !Regex.IsMatch(Path.GetFileName(d), @"^(Windows|Users|Program.*|\$.*|PerfLogs|Recovery|inetpub)$", I)))
         {
-            if (Ours(d)) list.Add(d);
-            if (Regex.IsMatch(Path.GetFileName(d), "tavern|comfy|^AI$|pinokio$", I)) list.AddRange(Sub(d).Where(Ours));
+            if (Trust.Ours(d)) list.Add(d);
+            if (Regex.IsMatch(Path.GetFileName(d), "tavern|comfy|^AI$|pinokio$", I)) list.AddRange(Sub(d).Where(Trust.Ours));
         }
         foreach (var d in config.Folders) { list.Add(d); list.AddRange(Sub(d)); }
-        var others = Others();
+        var others = Trust.Others();
         return list.Where(Path.IsPathFullyQualified).Distinct(StringComparer.OrdinalIgnoreCase)
             .Where(d => !Path.GetFileName(d).Equals("N1XLAUNCH", StringComparison.OrdinalIgnoreCase))
-            .Where(d => others.Count == 0 || d.StartsWith(Home + "\\", StringComparison.OrdinalIgnoreCase) || !Theirs(d, others)).ToList();
+            .Where(d => others.Count == 0 || d.StartsWith(Home + "\\", StringComparison.OrdinalIgnoreCase) || !Trust.Theirs(d, others)).ToList();
     }
 
     // ---- Start menu ----
@@ -528,5 +381,5 @@ public static class Discovery
             .SelectMany(d => new[] { ".exe", ".cmd" }.Select(x => Path.Combine(d.Trim('"'), cmd + x))).FirstOrDefault(f => Path.IsPathFullyQualified(f) && File.Exists(f));
 
     public static int? YamlPort(string file) =>
-        ValidPort(Regex.Match(Read(Path.GetDirectoryName(file)!, Path.GetFileName(file)), @"(?m)^port:\s*(\d+)"));
+        ValidPort(Regex.Match(Files.Read(Path.GetDirectoryName(file)!, Path.GetFileName(file)), @"(?m)^port:\s*(\d+)"));
 }

@@ -19,7 +19,7 @@ static class DiscoveryTests
             {
                 var link = "link" + n++;
                 if (inside == "") File.CreateSymbolicLink(Path.Combine(folder, link), target); else Directory.CreateSymbolicLink(Path.Combine(folder, link), target);
-                return Discovery.StaysLocal(folder, Path.Combine(link, inside));
+                return Files.StaysLocal(folder, Path.Combine(link, inside));
             }
             try { Local("real"); }
             catch (IOException) { Console.WriteLine("      skipped: making links needs Developer Mode or an administrator"); return Task.CompletedTask; }
@@ -34,7 +34,7 @@ static class DiscoveryTests
             Equal(true, Local(Path.Combine(folder, "real"), "file.txt"));
             using var junction = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{folder}\\junction\" \"{folder}\\real\"") { CreateNoWindow = true, RedirectStandardOutput = true })!;
             junction.WaitForExit();
-            Equal(true, Discovery.StaysLocal(folder, @"junction\file.txt"));
+            Equal(true, Files.StaysLocal(folder, @"junction\file.txt"));
             Directory.Delete(Path.Combine(folder, "junction")); // the clean-up at the end cannot remove it
             return Task.CompletedTask;
         });
@@ -43,7 +43,7 @@ static class DiscoveryTests
         {
             var folder = Directory.CreateDirectory(Path.Combine(temp, "shared folder"));
             var tool = new Tool { Path = Script(@"shared folder\start.bat", "") };
-            Equal(false, Discovery.OthersCanChange(tool));
+            Equal(false, Trust.OthersCanChange(tool));
             void Allow(System.Security.AccessControl.FileSystemRights rights)
             {
                 var security = folder.GetAccessControl();
@@ -52,9 +52,9 @@ static class DiscoveryTests
                 folder.SetAccessControl(security);
             }
             Allow(System.Security.AccessControl.FileSystemRights.ReadAndExecute);
-            Equal(false, Discovery.OthersCanChange(tool));
+            Equal(false, Trust.OthersCanChange(tool));
             Allow(System.Security.AccessControl.FileSystemRights.Modify); // the default on C:\
-            Equal(true, Discovery.OthersCanChange(tool));
+            Equal(true, Trust.OthersCanChange(tool));
             return Task.CompletedTask;
         });
 
@@ -147,9 +147,9 @@ static class DiscoveryTests
         await Test("A script from the internet is noticed", () =>
         {
             var tool = new Tool { Path = Script("downloaded.bat", "@echo hi\r\n") };
-            Equal(null, Discovery.Doubt(tool));
+            Equal(null, Trust.Doubt(tool));
             File.WriteAllText(tool.Path + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
-            Equal(true, Discovery.Doubt(tool)?.Contains("downloaded from the internet"));
+            Equal(true, Trust.Doubt(tool)?.Contains("downloaded from the internet"));
             return Task.CompletedTask;
         });
 

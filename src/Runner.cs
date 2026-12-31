@@ -194,7 +194,7 @@ public static class Runner
     /// <summary>Latin1 keeps every byte as it is, whatever the script's encoding. Only UTF-16 needs to be read as such.</summary>
     static (string Text, Encoding Encoding) Load(string script)
     {
-        if (new FileInfo(script).Length > Discovery.MaxSize) throw new InvalidOperationException($"{Path.GetFileName(script)} is too big for a launch script.");
+        if (new FileInfo(script).Length > Files.MaxSize) throw new InvalidOperationException($"{Path.GetFileName(script)} is too big for a launch script.");
         var bytes = File.ReadAllBytes(script);
         var encoding = bytes is [0xFF, 0xFE, ..] ? Encoding.Unicode : Encoding.Latin1;
         return (encoding.GetString(bytes), encoding);
@@ -310,12 +310,12 @@ public static class Runner
                     return Discovery.VllmProfiles().Any(f => Wide(File.ReadAllText(f)));
                 case LanMode.Script:
                     var dir = Path.GetDirectoryName(t.Path)!;
-                    var code = LaunchScript.Code(Discovery.Read(dir, Path.GetFileName(t.Path)), IsPs(t.Path));
+                    var code = LaunchScript.Code(Files.Read(dir, Path.GetFileName(t.Path)), IsPs(t.Path));
                     // Relative to the script's folder, which is also where the script runs.
                     return LaunchScript.Shares(code, LaunchScript.ProgramIn(code))
-                        ?? (LaunchScript.VllmFile(code) is { } yaml && Wide(Discovery.Read(dir, yaml.Replace("$PSScriptRoot", "."))));
+                        ?? (LaunchScript.VllmFile(code) is { } yaml && Wide(Files.Read(dir, yaml.Replace("$PSScriptRoot", "."))));
                 case LanMode.Args when t.Known == "sillytavern":
-                    return Regex.IsMatch(Discovery.Read(t.WorkDir, "config.yaml"), @"(?m)^listen:\s*true");
+                    return Regex.IsMatch(Files.Read(t.WorkDir, "config.yaml"), @"(?m)^listen:\s*true");
             }
         }
         catch (Exception) { } // whatever is wrong with its files, the tool still gets a card
