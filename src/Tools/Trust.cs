@@ -31,19 +31,28 @@ public static class Trust
     /// Why the user should think twice before the first start of a tool. Null when there is no reason, or when Windows asks
     /// by itself.
     /// </summary>
-    public static string? Doubt(Tool t) =>
-        Doubt(t.Path, windowsAsks: t.Kind == Kind.App && !LaunchScript.IsPowerShell(t.Path)) ?? StopDoubt(t);
+    public static string? Doubt(Tool t)
+    {
+        bool windowsAsks = t.Kind == Kind.App && !LaunchScript.IsPowerShell(t.Path);
+        return Doubt([t.Path, StopScript(t)], windowsAsks ? t.Path : "");
+    }
 
     /// <summary>The same for the stop script alone, because a tool can be stopped that was started outside the launcher.</summary>
-    public static string? StopDoubt(Tool t) => Doubt(t.StopScript, windowsAsks: false);
+    public static string? StopDoubt(Tool t) => Doubt([StopScript(t)], "");
 
-    static string? Doubt(string file, bool windowsAsks)
+    static string? Doubt(string[] scripts, string windowsAsks)
     {
-        if (!Path.IsPathFullyQualified(file)) return null; // a Start menu entry, or no stop script
-        if (Others().Count > 0 && OthersCanChange(file))
-            return $"Other users of this PC can change its files, which are in {Path.GetDirectoryName(file)}. Moving it to your own user folder prevents that.";
-        return !windowsAsks && Downloaded(file) ? $"Windows marked {Path.GetFileName(file)} as downloaded from the internet, and would normally warn before it runs." : null;
+        var files = scripts.Where(Path.IsPathFullyQualified).ToList(); // so no Start menu entry, and no missing stop script
+        if (Others().Count > 0 && files.Find(OthersCanChange) is { } open)
+            return $"Other users of this PC can change its files, which are in {Path.GetDirectoryName(open)}. Moving it to your own user folder prevents that.";
+        var marked = files.Where(f => f != windowsAsks && Downloaded(f)).Select(Path.GetFileName).ToList();
+        return marked.Count == 0 ? null
+            : $"Windows marked {string.Join(" and ", marked)} as downloaded from the internet, and would normally warn before running that.";
     }
+
+    /// <summary>The stop script with its folder, which config.json can leave out for a tool added by hand.</summary>
+    static string StopScript(Tool t) =>
+        t.StopScript == "" ? "" : Path.Combine(t.WorkDir != "" ? t.WorkDir : Path.GetDirectoryName(t.Path) ?? "", t.StopScript);
 
     public static bool Downloaded(string file)
     {

@@ -98,7 +98,7 @@ public partial class MainWindow
             if (vm.State == State.Online && !t.OpensManager) return;
             if (vm.PortTakenBy != "" && !await AskAboutTakenPort(vm)) return;
         }
-        if (!vm.Trusted && await Task.Run(() => Trust.Doubt(t)) is { } doubt && !await AskToTrust(vm, "Start", doubt)) return;
+        if (!vm.Trusted && await Task.Run(() => Trust.Doubt(t)) is { } doubt && !await AskToTrust(vm, doubt, start: true)) return;
         try
         {
             var p = Runner.Start(t, vm.LanWanted);
@@ -222,22 +222,33 @@ public partial class MainWindow
                 "so another setting in the tool itself decides that. Stop it if you do not want this.");
     }
 
-    async void StopClick(object sender, RoutedEventArgs e) => await StopTool(Vm(sender));
-
-    /// <summary>Asks before the first time that a doubtful script runs. The answer is kept for this tool.</summary>
-    async Task<bool> AskToTrust(ToolVm vm, string action, string doubt)
+    async void StopClick(object sender, RoutedEventArgs e)
     {
-        var what = action == "Stop" ? "Stopping it runs its stop script" : "Starting it runs it";
+        var vm = Vm(sender);
+        if (vm.Busy) return; // a double click must not stop it twice
+        vm.Busy = true;
+        try { await StopTool(vm); }
+        finally { vm.Busy = false; }
+    }
+
+    /// <summary>
+    /// Asks before the first time that a doubtful script runs, and remembers a yes. The question before a start is about both
+    /// scripts, the one before a stop only about the stop script.
+    /// </summary>
+    async Task<bool> AskToTrust(ToolVm vm, string doubt, bool start)
+    {
+        var (action, what) = start ? ("Start", "Starting it runs it") : ("Stop", "Stopping it runs its stop script");
         var text = $"{doubt} {what} with your permissions, so only do that when you trust it.";
         if (await Ask($"{action} {vm.Name}?", text, "Cancel", action + " anyway") != 1) return false;
-        vm.Prefs.Trusted = true;
-        _config.Save();
+        vm.Prefs.StopTrusted = true;
+        if (start) vm.Prefs.Trusted = true;
+        await SaveOrTell(); // the user agreed, so it goes on even when that cannot be saved
         return true;
     }
 
     async Task<bool> StopTool(ToolVm vm)
     {
-        if (!vm.Trusted && await Task.Run(() => Trust.StopDoubt(vm.Tool)) is { } doubt && !await AskToTrust(vm, "Stop", doubt)) return false;
+        if (!vm.StopTrusted && await Task.Run(() => Trust.StopDoubt(vm.Tool)) is { } doubt && !await AskToTrust(vm, doubt, start: false)) return false;
         vm.OpenWhenReady = false;
         bool starting = vm.State == State.Starting;
         vm.Set(State.Stopping);

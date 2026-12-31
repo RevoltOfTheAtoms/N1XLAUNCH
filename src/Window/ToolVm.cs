@@ -40,7 +40,7 @@ public class ToolVm : INotifyPropertyChanged
             if (tool.Found != "" && !tool.Found.Equals(o.Found, StringComparison.OrdinalIgnoreCase))
             {
                 // These settings are from before places were noted, or the tool they were made for is gone.
-                o.Found = tool.Found; o.Trusted = false;
+                o.Found = tool.Found; o.Trusted = o.StopTrusted = false;
                 config.Unsaved = true;
             }
             tool.Name = o.Name ?? tool.Name; tool.Args = o.Args ?? tool.Args; tool.Port = o.Port ?? tool.Port;
@@ -63,6 +63,7 @@ public class ToolVm : INotifyPropertyChanged
     public bool Hidden => Saved is { Hidden: true };
     public bool Pinned => Saved is { Pinned: true };
     public bool Trusted => Saved is { Trusted: true };
+    public bool StopTrusted => Saved is { StopTrusted: true };
 
     public void RefreshLan() => LanWanted = (ToolSettings.StoresLan(Tool) ? null : Saved?.Lan) ?? ToolSettings.ReadLan(Tool) ?? false;
 

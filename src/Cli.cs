@@ -42,7 +42,7 @@ static class Cli
                 Runner.Start(vm.Tool, vm.LanWanted)?.Dispose();
                 break;
             case "--stop":
-                if (!vm.Trusted && Trust.StopDoubt(vm.Tool) is { } stopDoubt)
+                if (!vm.StopTrusted && Trust.StopDoubt(vm.Tool) is { } stopDoubt)
                     throw new InvalidOperationException(stopDoubt + " To stop it anyway, use its card in the launcher once.");
                 await Runner.Stop(vm.Tool);
                 break;

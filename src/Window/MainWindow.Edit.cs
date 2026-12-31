@@ -39,11 +39,11 @@ public partial class MainWindow
         }
         Fields.Children.Clear();
         if (newPort != t.Port) await ChangePort(vm, newPort, couldSetPort: couldSetPort);
-        await SaveEdit();
+        await SaveOrTell();
         Scan();
     }
 
-    async Task SaveEdit()
+    async Task SaveOrTell()
     {
         try { _config.Save(); }
         catch (Exception x) when (x is IOException or UnauthorizedAccessException)
@@ -78,9 +78,9 @@ public partial class MainWindow
             // Stop it with its old settings, or it would no longer be found.
             if (!await StopTool(vm)) return;
         }
-        if (moved) vm.Prefs.Trusted = false; // that answer was about the old folder
+        if (moved) vm.Prefs.Trusted = vm.Prefs.StopTrusted = false; // those answers were about the old folder
         t.SetUp(n.Name, n.File, n.Port, n.Args, n.Lan);
-        await SaveEdit();
+        await SaveOrTell();
         Scan(); // makes a new card, so a check still running with the old settings cannot change it
         if (restart && _tools.FirstOrDefault(v => v.Tool.Id == t.Id) is { } now) await StartTool(now);
     }

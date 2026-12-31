@@ -94,7 +94,7 @@ static class DiscoveryTests
             var card = Card(mine, config);
             var id = card.Tool.Id;
             card.SetLan(true);
-            card.Prefs.Trusted = true;
+            card.Prefs.Trusted = card.Prefs.StopTrusted = true;
             config.Save();
 
             config = Config.Load();
@@ -106,7 +106,7 @@ static class DiscoveryTests
 
             // When the tool moved, its settings come along, except that the new place was never trusted.
             Directory.Delete(mine, true);
-            Equal((id, true, false), (Card(clone, config).Tool.Id, Card(clone, config).LanWanted, Card(clone, config).Trusted));
+            Equal((id, true, false, false), (Card(clone, config).Tool.Id, Card(clone, config).LanWanted, Card(clone, config).Trusted, Card(clone, config).StopTrusted));
             return Task.CompletedTask;
         });
 
@@ -180,6 +180,12 @@ static class DiscoveryTests
             Equal((null, null), (Trust.Doubt(tool), Trust.StopDoubt(tool)));
             File.WriteAllText(tool.StopScript + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
             Equal((true, true), (Trust.Doubt(tool)?.Contains("downloaded-stop.bat"), Trust.StopDoubt(tool)?.Contains("downloaded-stop.bat")));
+            tool.StopScript = "downloaded-stop.bat"; // as written in config.json, so it is in the folder of the tool
+            Equal(true, Trust.StopDoubt(tool)?.Contains("downloaded-stop.bat"));
+            // The question before a start is about both, so it has to name both.
+            tool.Path = Script("downloaded.bat", "@echo hi\r\n");
+            File.WriteAllText(tool.Path + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
+            Equal(true, Trust.Doubt(tool)?.Contains("downloaded.bat and downloaded-stop.bat"));
             return Task.CompletedTask;
         });
 

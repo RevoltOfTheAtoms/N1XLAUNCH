@@ -21,6 +21,8 @@ public class Override
     public bool Pinned { get; set; }
     /// <summary>The user chose to start it after a warning.</summary>
     public bool Trusted { get; set; }
+    /// <summary>The same for its stop script. Trusted alone can be from before that was asked about.</summary>
+    public bool StopTrusted { get; set; }
 }
 
 /// <summary>Everything the launcher remembers, and the file it is in.</summary>
