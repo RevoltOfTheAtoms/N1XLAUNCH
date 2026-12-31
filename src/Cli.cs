@@ -65,7 +65,7 @@ static class Cli
         foreach (var vm in vms)
         {
             Console.WriteLine("== " + vm.Name);
-            var status = Runner.Check(vm.Tool, listeners, procs);
+            var status = Checker.Check(vm.Tool, listeners, procs);
             foreach (var (label, value) in Info.For(vm.Tool, status, vm.LanWanted).Rows)
                 Console.WriteLine($"   {label}: {value.Replace("\n", " ; ")}");
         }
@@ -73,7 +73,7 @@ static class Cli
 
     static void PrintTools(List<ToolVm> vms)
     {
-        var all = Runner.Check(vms.Select(v => v.Tool).ToList(), Native.Listeners(), Native.Processes());
+        var all = Checker.Check(vms.Select(v => v.Tool).ToList(), Native.Listeners(), Native.Processes());
         foreach (var (vm, status) in vms.Zip(all))
         {
             var t = vm.Tool;

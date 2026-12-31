@@ -177,5 +177,5 @@ public class ToolVm : INotifyPropertyChanged
     public bool MainEnabled => State is not (State.Starting or State.Stopping);
     public bool CanStop => HasStatus && State is State.Online or State.Starting;
     public bool HasPage => Tool.Kind == Kind.Server && Tool.OpenUrl != "" && !Tool.ApiOnly;
-    public string ApiUrl => $"http://{(OnNetwork && Runner.LanAddress() is { Length: > 0 } ip ? ip : "127.0.0.1")}:{Tool.Port}/v1";
+    public string ApiUrl => $"http://{(OnNetwork && Native.LanAddress() is { Length: > 0 } ip ? ip : "127.0.0.1")}:{Tool.Port}/v1";
 }

@@ -26,7 +26,7 @@ public static class Info
         {
             var end = t.ApiOnly ? "/v1" : "";
             Row("Address", $"http://127.0.0.1:{t.Port}{end}");
-            if (s.Online && s.OnNetwork && Runner.LanAddress() is { Length: > 0 } ip) Row("LAN address", $"http://{ip}:{t.Port}{end}");
+            if (s.Online && s.OnNetwork && Native.LanAddress() is { Length: > 0 } ip) Row("LAN address", $"http://{ip}:{t.Port}{end}");
         }
         if (t.Kind != Kind.Terminal || t.Lan != LanMode.None) Row("LAN sharing", LanText(t, s, lanWanted));
         if (s.Online) Row("Running", Running(s.Pids));

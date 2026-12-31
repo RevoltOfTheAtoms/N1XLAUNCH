@@ -59,7 +59,7 @@ public partial class MainWindow
     }
 
     async Task Addresses() =>
-        InternalIp.Content = await Task.Run(Runner.LanAddress) is { Length: > 0 } ip ? ip : "Not connected";
+        InternalIp.Content = await Task.Run(Native.LanAddress) is { Length: > 0 } ip ? ip : "Not connected";
 
     async void IpClick(object s, RoutedEventArgs e)
     {

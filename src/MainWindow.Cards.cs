@@ -61,7 +61,7 @@ public partial class MainWindow
         var tools = _tools;
         long now = Environment.TickCount64;
         var found = await Task.Run(() =>
-            Runner.Check(tools.Select(t => t.Tool).ToList(), Native.Listeners(), Native.Processes()));
+            Checker.Check(tools.Select(t => t.Tool).ToList(), Native.Listeners(), Native.Processes()));
         for (int i = 0; i < tools.Count; i++) tools[i].Apply(found[i], now);
         int online = _tools.Count(t => t.Running), shared = _tools.Count(t => t.Running && t.OnNetwork);
         Summary.Text = $"{online} online, {shared} shared on LAN";
@@ -301,7 +301,7 @@ public partial class MainWindow
             i.Click += (_, _) => run();
             menu.Items.Add(i);
         }
-        if (vm.Running && vm.OnNetwork && Runner.LanAddress() is { Length: > 0 } ip)
+        if (vm.Running && vm.OnNetwork && Native.LanAddress() is { Length: > 0 } ip)
         {
             var url = $"http://{ip}:{vm.Tool.Port}";
             Item("Copy LAN address  " + url, () => Copy(url));
@@ -333,7 +333,7 @@ public partial class MainWindow
     async Task ShowInfo(ToolVm vm)
     {
         var (folder, rows) = await Task.Run(() =>
-            Info.For(vm.Tool, Runner.Check(vm.Tool, Native.Listeners(), Native.Processes()), vm.LanWanted));
+            Info.For(vm.Tool, Checker.Check(vm.Tool, Native.Listeners(), Native.Processes()), vm.LanWanted));
         if (_asking != null) return;
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new() { Width = new(118) });

@@ -1,5 +1,7 @@
 using System.IO;
 using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
@@ -65,6 +67,21 @@ public static class Native
             }
         }
         return list;
+    }
+
+    /// <summary>This laptop's address on the home network: the adapter that has a gateway.</summary>
+    public static string LanAddress()
+    {
+        foreach (var n in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (n.OperationalStatus != OperationalStatus.Up) continue;
+            if (n.NetworkInterfaceType is not (NetworkInterfaceType.Wireless80211 or NetworkInterfaceType.Ethernet)) continue;
+            var ip = n.GetIPProperties();
+            if (!ip.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork)) continue;
+            var own = ip.UnicastAddresses.FirstOrDefault(a => a.Address.AddressFamily == AddressFamily.InterNetwork);
+            if (own != null) return own.Address.ToString();
+        }
+        return "";
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

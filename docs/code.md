@@ -5,13 +5,14 @@ Read this before your first change. It takes about five minutes.
 The launcher is one C# program on .NET 10, with a WPF window and no packages. It keeps no list of running tools. It looks
 at Windows' own list of processes and open ports every two seconds, so what a card shows is what is really running.
 
-## The four main parts
+## The five main parts
 
 | Part | File | Job |
 |---|---|---|
 | Tool | `src/Model.cs` | What the launcher knows about a tool: its script, port, folder and how to share it |
 | Discovery | `src/Discovery.cs` | Searches the PC and makes a `Tool` for everything it finds. It only reads. |
-| Runner | `src/Runner.cs` | Checks, starts and stops a tool |
+| Checker | `src/Checker.cs` | Finds out which tools are running, and which processes belong to each. It only reads. |
+| Runner | `src/Runner.cs` | Starts and stops a tool |
 | Card | `src/ToolVm.cs` | One tool as the window shows it: its state, texts and buttons |
 
 ## The window
@@ -32,7 +33,7 @@ at Windows' own list of processes and open ports every two seconds, so what a ca
 **When the launcher opens:** `App.OnStartup` makes the window. `MainWindow.Scan` calls `Discovery.Scan` and makes a card
 for each tool.
 
-**Every two seconds:** `MainWindow.Poll` calls `Runner.Check` for all tools, and `ToolVm.Apply` updates each card.
+**Every two seconds:** `MainWindow.Poll` calls `Checker.Check` for all tools, and `ToolVm.Apply` updates each card.
 
 **When you press Start:**
 
@@ -52,6 +53,7 @@ processes, but not your browser.
 | `src/Cli.cs` | The [commands for testing](development.md#test) |
 | `src/App.xaml` | How buttons, switches and menus look |
 | `src/Themes/` | Colours, fonts and shapes of each theme |
+| `src/Config.cs` | The user's settings, and loading and saving them |
 | `src/Files.cs` | Opens files that came with a tool, and refuses any that lead to another computer |
 | `src/Trust.cs` | Who made a tool's files and who can change them, for the question before the first start |
 | `src/ToolSettings.cs` | The address and port in a tool's own files. Ollama and vLLM keep them there, so it changes those. |
@@ -72,7 +74,7 @@ processes, but not your browser.
 | Support a tool that needs its own rules | `Scan` in `src/Discovery.cs`; `SillyTavern` is a short example |
 | Change what a card says | "What the card shows" in `src/ToolVm.cs` |
 | Change the look | `src/Themes/`, then `src/App.xaml` |
-| Add a setting | `Config` at the end of `src/Model.cs` |
+| Add a setting | `src/Config.cs` |
 | Add a test | The file for its topic in `tests/`. Copy a short test there and change it. |
 
 ## Things that are easy to break

@@ -226,7 +226,7 @@ static class StartStopTests
                     Path = Script(Path.Combine(folder, "start.bat"), "@powershell -NoProfile -ExecutionPolicy Bypass -File server.ps1\r\n") };
             }
             var tools = new[] { Make("model-a"), Make("model-b") };
-            List<Status> All() => Runner.Check(tools, Native.Listeners(), Native.Processes());
+            List<Status> All() => Checker.Check(tools, Native.Listeners(), Native.Processes());
             async Task Case(Process process)
             {
                 await Until(() => All()[1].Online || process.HasExited, "the second tool");

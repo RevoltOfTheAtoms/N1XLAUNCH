@@ -39,7 +39,7 @@ static class Helpers
         return p;
     }
 
-    public static Status Check(Tool tool) => Runner.Check(tool, Native.Listeners(), Native.Processes());
+    public static Status Check(Tool tool) => Checker.Check(tool, Native.Listeners(), Native.Processes());
 
     public static int FreePort()
     {
