@@ -83,6 +83,21 @@ static class SettingsTests
             config.Save();
             Equal((1, 0), (Config.Load().For("after").Port, Config.Load().Folders.Count));
             Equal(true, File.ReadAllText(file + ".broken").Contains("Unknown"));
+
+            // The same when it was changed by hand while the launcher was open.
+            config = Config.Load();
+            File.WriteAllText(file, """{"Folders":["C:\\AI"],"Theme":"Wrong"}""");
+            config.For("after").Port = 2;
+            config.Save();
+            Equal(2, Config.Load().For("after").Port);
+            Equal(true, File.ReadAllText(file + ".broken").Contains("Wrong"));
+
+            File.WriteAllText(file, """{"Folders":[],"Folders":["C:\\AI"]}"""); // the last one counts
+            config = Config.Load();
+            config.For("after").Port = 3;
+            config.Save();
+            Equal((3, @"C:\AI"), (Config.Load().For("after").Port, Config.Load().Folders.Single()));
+
             File.Delete(file);
             Config.Load().Save(); // a first start, with nothing changed yet
             Equal(true, File.Exists(file));

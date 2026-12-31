@@ -64,21 +64,29 @@ public class Config
             Directory.CreateDirectory(Dir);
             File.Copy(original, Saved); // once; after this the two have their own settings
         }
-        try { return (JsonSerializer.Deserialize<Config>(File.ReadAllText(Saved), Json) ?? new()).Noted(); }
+        return Read()?.Noted() ?? new();
+    });
+
+    /// <summary>What is in the file now. Null when it cannot be read.</summary>
+    static Config? Read()
+    {
+        try { return JsonSerializer.Deserialize<Config>(File.ReadAllText(Saved), Json) ?? new(); }
         catch (JsonException)
         {
             // Keep the unreadable file so nothing the user set is lost.
             File.Copy(Saved, Saved + ".broken", true);
-            return new();
+            return null;
         }
-    });
+    }
 
     /// <summary>Saves what changed here since the last time. What another launcher or command saved meanwhile is kept.</summary>
     public void Save() => Alone(() =>
     {
         Directory.CreateDirectory(Dir);
-        var mine = JsonSerializer.SerializeToNode(this, Json)!;
-        var all = _before != null && InFile() is { } file ? Merge(_before, mine, file) ?? mine : mine;
+        var mine = ToNode();
+        // Read as settings, so that whatever someone typed there, the result can be loaded again.
+        var file = _before != null && File.Exists(Saved) ? Read()?.ToNode() : null;
+        var all = file == null ? mine : Merge(_before, mine, file) ?? mine;
         var tmp = Saved + ".tmp";
         File.WriteAllText(tmp, all.ToJsonString(Json));
         File.Move(tmp, Saved, true);
@@ -89,15 +97,11 @@ public class Config
 
     Config Noted()
     {
-        _before = JsonSerializer.SerializeToNode(this, Json);
+        _before = ToNode();
         return this;
     }
 
-    static JsonNode? InFile()
-    {
-        try { return File.Exists(Saved) ? JsonNode.Parse(File.ReadAllText(Saved)) : null; }
-        catch (JsonException) { return null; }
-    }
+    JsonNode ToNode() => JsonSerializer.SerializeToNode(this, Json)!;
 
     /// <summary>What changed here goes before what is in the file. A list, such as the tools added by hand, counts as one setting.</summary>
     static JsonNode? Merge(JsonNode? before, JsonNode? mine, JsonNode? file)
