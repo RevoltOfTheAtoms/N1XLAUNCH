@@ -30,7 +30,6 @@ public static class Info
         }
         if (t.Kind != Kind.Terminal || t.Lan != LanMode.None) Row("LAN sharing", LanText(t, s, lanWanted));
         if (s.Online) Row("Running", Running(s.Pids));
-        if (File.Exists(Runner.LogFile(t))) Row("Log", Runner.LogFile(t));
         return (Directory.Exists(folder) ? folder : Directory.Exists(t.WorkDir) ? t.WorkDir : "", rows);
     }
 

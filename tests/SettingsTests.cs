@@ -24,13 +24,15 @@ static class SettingsTests
         await Test("A changed name and start options are used at once, and can go back to the detected ones", async () =>
         {
             var config = new Config();
-            var vm = new ToolVm(new() { Id = "renamed", Name = "Found", Args = "--found", Path = Script("renamed.bat", "@echo %*\r\n") }, config);
+            var output = Path.Combine(temp, "renamed.txt");
+            var script = Script("renamed.bat", $"@> \"{output}\" echo %*\r\n");
+            var vm = new ToolVm(new() { Id = "renamed", Name = "Found", Args = "--found", Path = script }, config);
             vm.Edit(" Found ", null);
             Equal((null, null), (config.For("renamed").Name, config.For("renamed").Args)); // nothing differs, so nothing is stored
             vm.Edit("Mine ", " --mine");
             // Editing a running tool restarts it with this same card, before a new search.
             await Start(vm.Tool).WaitForExitAsync();
-            Equal("--mine", File.ReadAllText(Runner.LogFile(vm.Tool)).Trim());
+            Equal("--mine", File.ReadAllText(output).Trim());
             Equal("Mine", vm.Name);
 
             // A card made later starts from the saved settings, and still knows what was detected.
@@ -117,12 +119,14 @@ static class SettingsTests
         {
             var config = new Config();
             config.Custom.Add(new() { Id = "custom", Custom = true, Port = 8000, Args = "--port {port}" });
-            var vm = new ToolVm(new() { Id = "custom", Custom = true, Path = Script("custom.bat", "@echo %*\r\n"), Port = 8000, Args = "--port {port}" }, config);
+            var output = Path.Combine(temp, "custom.txt");
+            var script = Script("custom.bat", $"@> \"{output}\" echo %*\r\n");
+            var vm = new ToolVm(new() { Id = "custom", Custom = true, Path = script, Port = 8000, Args = "--port {port}" }, config);
             vm.SetPort(8123);
             config.Save();
             Equal(8123, Config.Load().Custom[0].Port);
             await Start(vm.Tool).WaitForExitAsync();
-            Equal("--port 8123", File.ReadAllText(Runner.LogFile(vm.Tool)).Trim());
+            Equal("--port 8123", File.ReadAllText(output).Trim());
         });
 
         await Test("Editing a tool added by hand moves it, and keeps what the window does not show", () =>

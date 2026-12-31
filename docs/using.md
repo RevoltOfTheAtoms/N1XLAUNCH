@@ -43,9 +43,13 @@ The header shows this PC's internal IP. Click it to copy it.
 **Check for updates** installs the latest release, or the newest beta if you have a beta. It only contacts GitHub when
 you press it.
 
-## Settings and logs
+## Settings and files
 
-They are in `%LOCALAPPDATA%\N1XLaunchDev`, together with the script copies it makes.
+Settings, script copies and the launcher's own errors (`errors.log`) are in `%LOCALAPPDATA%\N1XLaunchDev`.
+
+The launcher never saves what a tool prints, because that can be private, such as chats. When a tool stops with an error,
+run its script yourself to see the message. Older versions did save it, in the `logs` folder there. The launcher deletes
+those `.log` files when it opens.
 
 ## Uninstall
 

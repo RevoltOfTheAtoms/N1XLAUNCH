@@ -13,7 +13,7 @@ await DiscoveryTests.Run();
 await StartStopTests.Run();
 
 foreach (var p in started) if (!p.HasExited) { p.Kill(entireProcessTree: true); p.WaitForExit(); }
-for (int i = 0; ; i++) // a log can stay locked for a moment
+for (int i = 0; ; i++) // a file can stay locked for a moment
     try { Directory.Delete(temp, true); break; }
     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { if (i == 10) break; await Task.Delay(300); }
 Console.WriteLine(failed == 0 ? "All tests passed." : $"{failed} failed.");
