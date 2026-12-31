@@ -51,7 +51,11 @@ public partial class MainWindow
             GpuText.Text = $"{used / 1024:0.0} of {all / 1024:0} GB";
             GpuBar.Width = 190 * used / all;
         }
-        else GpuText.Text = "Not available";
+        else
+        {
+            GpuText.Text = "Not available";
+            GpuBar.Width = 0;
+        }
     }
 
     async Task Addresses() =>
