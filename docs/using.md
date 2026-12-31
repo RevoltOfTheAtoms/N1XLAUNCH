@@ -40,14 +40,13 @@ The header shows this PC's internal IP. Click it to copy it.
 
 ## Updates
 
-**Check for updates** installs the newest version. It only contacts GitHub when you press it, and its question also lets you
-choose what you get:
+**Check for updates** installs the newest version. It only contacts GitHub when you press it. **Channel**, next to the
+version, decides what you get:
 
 - **Stable:** full releases, which were tried by hand.
 - **Beta:** also pre-releases, to try a version before its full release. More can go wrong.
 
-The bottom bar shows your choice next to the version. If you switch back to stable, you keep the beta you have until a newer
-stable release comes out.
+If you switch back to stable, you keep the beta you have until a newer stable release comes out.
 
 ## Settings and files
 
