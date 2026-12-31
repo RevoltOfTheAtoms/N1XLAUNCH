@@ -53,7 +53,8 @@ public static class Runner
         foreach (var p in Chain(pid, procs))
         {
             if (IsOwner(t, p)) return Claim.Sure;
-            if (IsCmd(p) && p.Command.Contains($"> \"{Path.Combine(Config.Dir, "logs")}\\", StringComparison.OrdinalIgnoreCase)) return Claim.None; // the launcher started it for another tool
+            if (IsCmd(p) && (p.Command.Contains(MarkStart, StringComparison.OrdinalIgnoreCase) || p.Command.Contains($"> \"{OldLogs}\\", StringComparison.OrdinalIgnoreCase)))
+                return Claim.None; // the launcher started it for another tool
         }
         return named ? Claim.Name : Claim.None;
     }
@@ -64,8 +65,9 @@ public static class Runner
     static bool IsCmd(Proc p) => p.Name.Equals("cmd.exe", StringComparison.OrdinalIgnoreCase);
     static bool IsShell(Proc p) => Regex.IsMatch(p.Name, @"^(cmd|powershell|pwsh)\.exe$", I);
 
-    /// <summary>The cmd from Hidden. Its log file names the tool, also when it runs a copy of the script from another folder.</summary>
-    static bool StartedHere(Tool t, Proc p) => IsCmd(p) && p.Command.Contains($"> \"{LogFile(t)}\"", StringComparison.OrdinalIgnoreCase);
+    /// <summary>The cmd from Hidden. Its mark names the tool, also when it runs a copy of the script from another folder.</summary>
+    static bool StartedHere(Tool t, Proc p) => IsCmd(p) && (p.Command.Contains(Mark(t), StringComparison.OrdinalIgnoreCase)
+        || p.Command.Contains($"> \"{Path.Combine(OldLogs, t.Id + ".log")}\"", StringComparison.OrdinalIgnoreCase)); // started by an older version, and still running
 
     /// <summary>Whether a process is the tool itself: its program, a shell that runs its script, or a program in its folder that the script names.</summary>
     static bool Runs(Tool t, Proc p) => t.Path != "" && (StartedHere(t, p) || p.Path.Equals(t.Path, StringComparison.OrdinalIgnoreCase)
@@ -99,9 +101,25 @@ public static class Runner
 
     // ---- Start ----
 
-    public static string LogFile(Tool t) => Path.Combine(Config.Dir, "logs", t.Id + ".log");
-    /// <summary>Separate, because a running tool keeps its own log locked. The dot keeps it apart from the log of a tool called "x-stop".</summary>
-    static string StopLogFile(Tool t) => Path.Combine(Config.Dir, "logs", t.Id + ".stop.log");
+    /// <summary>Goes in the command line of what the launcher starts, to recognise it later. The folder keeps test copies of the launcher apart.</summary>
+    static string MarkStart => $"set \"N1XLAUNCH_TOOL={Config.Dir}\\";
+    static string Mark(Tool t) => $"{MarkStart}{t.Id}\"";
+
+    /// <summary>Older versions saved everything that tools printed here, which can be private, such as chats.</summary>
+    static string OldLogs => Path.Combine(Config.Dir, "logs");
+
+    /// <summary>Deletes what older versions saved. A tool that still runs since then keeps its file locked, so that one goes another time.</summary>
+    public static void DeleteOldLogs()
+    {
+        try
+        {
+            if (!Directory.Exists(OldLogs)) return;
+            foreach (var file in Directory.GetFiles(OldLogs).Where(f => f.EndsWith(".log", StringComparison.OrdinalIgnoreCase)))
+                try { File.Delete(file); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            if (!Directory.EnumerateFileSystemEntries(OldLogs).Any()) Directory.Delete(OldLogs);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
 
     /// <summary>Returns the process to watch while the tool starts, or null when Windows opens it.</summary>
     public static Process? Start(Tool t, bool lan)
@@ -142,24 +160,22 @@ public static class Runner
         }
         if (t.Lan == LanMode.Args)
             args += " " + t.LanArgs.Replace("{host}", LaunchScript.Host(lan)).Replace("{lan}", lan ? "true" : "false");
-        return Hidden(t, file, args.Trim(), LogFile(t));
+        return Hidden(t, file, args.Trim(), Mark(t) + "&");
     }
 
     static bool IsPs(string file) => file.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Runs without a window. cmd does the logging, so the tool keeps running if the launcher closes.</summary>
-    static Process Hidden(Tool t, string file, string args, string log)
+    /// <summary>Runs without a window. What the tool prints is its own business and can be private, so it is thrown away, never read or saved.</summary>
+    static Process Hidden(Tool t, string file, string args, string mark = "")
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(log)!);
         var run = IsPs(file)
             ? $"\"{Native.PowerShell}\" -NoProfile -ExecutionPolicy Bypass -File \"{file}\" {args}" : $"\"{file}\" {args}";
-        var info = new ProcessStartInfo(Native.Cmd, $"/d /s /c \"{run} > \"{log}\" 2>&1 < nul\"")
+        var info = new ProcessStartInfo(Native.Cmd, $"/d /s /c \"{mark}{run} > nul 2>&1 < nul\"")
         {
             UseShellExecute = false, CreateNoWindow = true,
             WorkingDirectory = t.WorkDir != "" ? t.WorkDir : Path.GetDirectoryName(t.Path)!,
         };
         info.Environment[RootVariable] = Path.GetDirectoryName(t.Path) ?? "";
-        info.Environment["PYTHONUNBUFFERED"] = "1";
         info.Environment["PYTHONIOENCODING"] = "utf-8";
         return Process.Start(info)!;
     }
@@ -207,11 +223,11 @@ public static class Runner
     {
         if (t.StopScript != "")
         {
-            using var p = Hidden(t, t.StopScript, "", StopLogFile(t));
+            using var p = Hidden(t, t.StopScript, "");
             using var limit = new CancellationTokenSource(StopLimit);
             try { await p.WaitForExitAsync(limit.Token); }
-            catch (OperationCanceledException) { throw new InvalidOperationException($"The stop script is still busy after {StopLimit.TotalMinutes:0.#} minutes. The details are in {StopLogFile(t)}"); }
-            if (p.ExitCode != 0) throw new InvalidOperationException($"The stop script failed. The details are in {StopLogFile(t)}");
+            catch (OperationCanceledException) { throw new InvalidOperationException($"The stop script is still busy after {StopLimit.TotalMinutes:0.#} minutes: {t.StopScript}"); }
+            if (p.ExitCode != 0) throw new InvalidOperationException($"The stop script failed with code {p.ExitCode}. Run it yourself to see why: {t.StopScript}");
             return;
         }
         var procs = Native.Processes();
