@@ -91,36 +91,73 @@ public partial class MainWindow
         finally { UpdateButton.Content = normal; UpdateButton.IsEnabled = true; }
     }
 
+    bool GetsBetas => _config.Beta ?? Update.IsBeta(Release[0]);
+
+    void FooterResized(object s, SizeChangedEventArgs e) => ShowVersion();
+
+    /// <summary>Shows the version and the channel. A narrow window has no room for the commit too, which the tooltip also has.</summary>
+    void ShowVersion()
+    {
+        bool narrow = Footer.ActualWidth < 1050;
+        foreach (var button in Footer.Children.OfType<Button>()) button.Padding = narrow ? new(6, 5, 6, 5) : new(12, 5, 12, 5);
+        Build.Content = $"Dev v{Release[0]} · {(GetsBetas ? "Beta" : "Stable")}" + (!narrow && Release.Length > 1 ? " · " + Release[1][..7] : "");
+    }
+
     /// <summary>
     /// Looks for an update and asks about it. The question can also switch between stable and beta, and then it looks again.
     /// Null when there is nothing to install.
     /// </summary>
     async Task<Update?> AskAboutUpdate()
     {
+        const int Switch = 2; // after the buttons
         var current = Release[0];
         while (true)
         {
             UpdateButton.Content = "Checking...";
-            bool beta = _config.Beta ?? Update.IsBeta(current);
+            bool beta = GetsBetas;
             var update = await Update.Check(current, beta);
-            var channel = beta
-                ? "You get betas: new versions to try before their full release."
-                : "You get stable releases. Betas come sooner, but more can go wrong.";
-            var change = beta ? "Switch to stable" : "Switch to beta";
+            if (_asking != null) return null; // another question opened meanwhile, and it may use the fields too
 
-            int answer = update == null
-                ? await Ask("You have the latest version", $"Version {current}. {channel}", "OK", change)
-                : await Ask($"Version {update.Version} is available", $"You have version {current}. This downloads the installer from GitHub " +
-                    $"and opens it. The launcher closes while it installs; your tools keep running.\n\n{channel}", "Update", change, "Cancel");
-            if (answer == 0 && update != null && beta)
-            {
-                _config.Beta = true; // or the full release of a beta would bring its user back to stable
-                await SaveOrTell();
-            }
-            if (answer != 1) return answer == 0 ? update : null;
-            _config.Beta = !beta;
+            AddChannels(beta, () => Answer(Switch));
+            int answer = update != null
+                ? await Ask($"Version {update.Version} is available", $"You have version {current}. This downloads the installer from GitHub " +
+                    "and opens it. The launcher closes while it installs; your tools keep running.", "Update", "Cancel")
+                : !beta && Update.IsBeta(current)
+                    ? await Ask("No newer stable release", $"You keep version {current} until a newer full release comes out.", "OK")
+                    : await Ask("You have the latest version", "Version " + current, "OK");
+            Fields.Children.Clear();
+
+            if (answer == Switch) _config.Beta = !beta;
+            else if (answer == 0 && update != null && beta) _config.Beta = true; // or the full release of a beta would bring its user back to stable
+            else return answer == 0 ? update : null;
+            ShowVersion();
             await SaveOrTell();
+            if (answer == 0) return update;
         }
+    }
+
+    /// <summary>Adds the choice between stable and beta to the next question.</summary>
+    void AddChannels(bool beta, Action changed)
+    {
+        var choices = new UniformGrid { Rows = 1 };
+        foreach (var name in new[] { "Stable", "Beta" })
+        {
+            var choice = new RadioButton { Content = name, IsChecked = beta == (name == "Beta") };
+            choice.Checked += (_, _) => changed();
+            choices.Children.Add(choice);
+        }
+        var box = new Border { Child = choices, BorderThickness = new(1), Padding = new(3), Margin = new(0, 8, 0, 0) };
+        box.SetResourceReference(Border.BackgroundProperty, "FieldBg");
+        box.SetResourceReference(Border.BorderBrushProperty, "FieldLine");
+        box.SetResourceReference(Border.CornerRadiusProperty, "ButtonRadius");
+        Fields.Children.Add(box);
+        Fields.Children.Add(new TextBlock
+        {
+            Text = beta ? "New versions to try before their full release. More can go wrong." : "Full releases only.",
+            Foreground = (Brush)FindResource("Dim"),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new(0, 8, 0, 0),
+        });
     }
 
     async void NewsClick(object s, RoutedEventArgs e) => await ShowNews();
