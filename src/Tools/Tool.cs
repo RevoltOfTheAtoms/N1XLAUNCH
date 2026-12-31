@@ -3,9 +3,6 @@ using System.Text.RegularExpressions;
 
 namespace N1XLaunch;
 
-/// <summary>Each has a file with the same name in the Themes folder.</summary>
-public enum Theme { N1X, KickRoCSS }
-
 public enum Kind { Server, App, Terminal }
 
 /// <summary>How a tool is told which network address to listen on.</summary>

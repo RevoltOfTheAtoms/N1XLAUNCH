@@ -4,6 +4,9 @@ using System.Text.Json.Serialization;
 
 namespace N1XLaunch;
 
+/// <summary>Each has a file with the same name in the Themes folder.</summary>
+public enum Theme { N1X, KickRoCSS }
+
 /// <summary>The user's changes to a detected tool. Null means "use what was detected".</summary>
 public class Override
 {
