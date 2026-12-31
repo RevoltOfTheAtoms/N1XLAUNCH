@@ -86,7 +86,7 @@ public partial class MainWindow
         catch (Exception x) when (x is HttpRequestException or OperationCanceledException or IOException or InvalidDataException
             or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
-            Tell("Could not update", x is OperationCanceledException ? "GitHub did not answer in time. Try again." : x.Message);
+            Tell("Could not update", Update.Problem(x));
         }
         finally { UpdateButton.Content = normal; UpdateButton.IsEnabled = true; }
     }

@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -8,6 +9,9 @@ namespace N1XLaunch;
 /// <summary>The box that asks a question, with its text fields.</summary>
 public partial class MainWindow
 {
+    /// <summary>What the keyboard was on before the question.</summary>
+    IInputElement? _before;
+
     public void Tell(string title, string text) { if (_asking == null) _ = Ask(title, text, "OK"); }
 
     /// <summary>Shows a question and returns the index of the button used, or -1 for Esc.</summary>
@@ -28,7 +32,9 @@ public partial class MainWindow
             AskButtons.Children.Add(b);
         }
         Overlay.Visibility = Visibility.Visible;
-        UIElement first = Fields.Children.OfType<TextBox>().FirstOrDefault() ?? (UIElement)AskButtons.Children[0];
+        _before = FocusManager.GetFocusedElement(this);
+        var boxes = Fields.Children.OfType<TextBox>().ToList();
+        UIElement first = boxes.Find(b => b.ToolTip != null) ?? boxes.FirstOrDefault() ?? (UIElement)AskButtons.Children[0]; // one with a mistake
         Dispatcher.BeginInvoke(() => first.Focus(), DispatcherPriority.Input);
         return (_asking = new()).Task;
     }
@@ -38,6 +44,7 @@ public partial class MainWindow
         var asked = _asking;
         _asking = null; // first, because the code that waits for the answer may ask the next question at once
         Overlay.Visibility = Visibility.Collapsed;
+        _before?.Focus(); // so that the keyboard goes on from the same button
         asked?.SetResult(n);
     }
 
@@ -56,22 +63,28 @@ public partial class MainWindow
         return box;
     }
 
-    static bool ReadPort(TextBox? box, out int port)
+    bool ReadPort(TextBox? box, out int port, bool required = false)
     {
         port = 0;
-        if (box == null || box.Text.Trim() == "") return true;
-        if (Tool.ParsePort(box.Text) is not { } valid)
-        {
-            PortError(box);
-            return false;
-        }
-        port = valid;
-        return true;
+        if (box == null) return true;
+        bool valid = box.Text.Trim() == "" ? !required : Tool.ParsePort(box.Text) is { } p && (port = p) > 0;
+        Mark(box, valid ? null : "Enter a number from 1 to 65535.");
+        return valid;
     }
 
-    static void PortError(TextBox box)
+    /// <summary>Shows below a field what is wrong with it. Null when it is right. Screen readers read the tooltip.</summary>
+    void Mark(TextBox box, string? mistake)
     {
-        box.BorderBrush = (Brush)App.Current.Resources["Bad"];
-        box.ToolTip = "Enter a number from 1 to 65535";
+        int below = Fields.Children.IndexOf(box) + 1;
+        if (box.ToolTip != null) Fields.Children.RemoveAt(below);
+        box.ToolTip = mistake;
+        if (mistake == null)
+        {
+            box.ClearValue(Control.BorderBrushProperty);
+            return;
+        }
+        var bad = (Brush)FindResource("Bad");
+        box.BorderBrush = bad;
+        Fields.Children.Insert(below, new TextBlock { Text = mistake, Foreground = bad, Margin = new(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
     }
 }

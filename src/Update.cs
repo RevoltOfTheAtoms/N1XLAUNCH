@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -24,6 +25,16 @@ public record Update(string Version, string Url, string Hash)
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         return Read(await Http.GetStringAsync(Releases + list, limit.Token), current, processor);
     }
+
+    /// <summary>What went wrong, in words that say what to do about it.</summary>
+    public static string Problem(Exception x) => x switch
+    {
+        OperationCanceledException => "GitHub did not answer in time. Try again.",
+        HttpRequestException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests } =>
+            "GitHub only allows a number of checks per hour from one network. Try again in an hour.",
+        HttpRequestException { StatusCode: null } => "GitHub could not be reached. Check your internet connection.",
+        _ => x.Message,
+    };
 
     public static Update? Read(string json, string current, string processor)
     {

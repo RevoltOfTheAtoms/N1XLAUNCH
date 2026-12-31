@@ -41,6 +41,9 @@ public partial class MainWindow
         int hidden = _tools.Count(t => t.Hidden);
         HiddenButton.Content = $"Hidden ({hidden})";
         HiddenButton.Visibility = hidden > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Nothing.Text = hidden > 0 ? "All tools are hidden. To show one again, use Hidden at the bottom."
+            : "No AI tools found. Install one and press F5, or use Add a tool at the bottom.";
+        Nothing.Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>
@@ -203,13 +206,12 @@ public partial class MainWindow
                 Fields.Children.Clear();
                 return;
             }
-            if (ReadPort(port, out int p) && p > 0)
+            if (ReadPort(port, out int p, required: true))
             {
                 Fields.Children.Clear();
                 if (p != t.Port) await ChangePort(vm, p);
                 return;
             }
-            PortError(port);
         }
     }
 
@@ -337,14 +339,16 @@ public partial class MainWindow
         Item(vm.Pinned ? "Unpin" : "Pin to top", () => { vm.Prefs.Pinned = !vm.Pinned; _config.Save(); ShowCards(); });
         if (vm.Tool.Kind == Kind.Server && vm.Tool.CanSetPort) Item("Change port", () => _ = AskPort(vm));
         Item("Edit", () => _ = Edit(vm), vm.State != State.Stopping); // stopping still needs the old settings
-        if (vm.Tool.Custom) Item("Remove from launcher", () => Remove(vm.Tool.Id));
+        if (vm.Tool.Custom) Item("Remove from launcher", async () => await Remove(vm));
         else Item("Hide", () => { vm.Prefs.Hidden = true; _config.Save(); ShowCards(); });
         menu.IsOpen = true;
     }
 
     /// <summary>Forgets a tool that was added by hand, with its settings.</summary>
-    void Remove(string id)
+    async Task Remove(ToolVm vm)
     {
+        if (await Ask($"Remove {vm.Name} from the launcher?", "Its settings here are deleted. The program itself stays on this PC.", "Remove", "Cancel") != 0) return;
+        var id = vm.Tool.Id;
         _config.Custom.RemoveAll(t => t.Id == id);
         _config.Tools.Remove(id);
         _config.Save();

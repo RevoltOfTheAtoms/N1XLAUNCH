@@ -20,7 +20,7 @@
                     </Border>
                     <Image Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality"/>
                   </Grid>
-                  <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Content="&#xE712;" FontFamily="Segoe Fluent Icons" Padding="6,4" Margin="4,-4,-6,0" VerticalAlignment="Top" Click="MoreClick" AutomationProperties.Name="More options"/>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Content="&#xE712;" FontFamily="Segoe Fluent Icons" Padding="6,4" Margin="4,-4,-6,0" VerticalAlignment="Top" Click="MoreClick" ToolTip="More options" AutomationProperties.Name="More options"/>
                   <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Content="&#xE946;" FontFamily="Segoe Fluent Icons" Padding="6,4" Margin="4,-4,-4,0" VerticalAlignment="Top" Click="InfoClick" ToolTip="Info" AutomationProperties.Name="Info"/>
                   <StackPanel VerticalAlignment="Center" Background="Transparent" ToolTip="{Binding Source}">
                     <TextBlock Text="{Binding Name}" Foreground="{DynamicResource CardTitle}" FontFamily="{DynamicResource Head}" FontWeight="{DynamicResource HeadWeight}" FontSize="16" TextTrimming="CharacterEllipsis"/>
@@ -81,6 +81,7 @@
             <ItemsControl x:Name="PinnedCards" Focusable="False" ItemTemplate="{StaticResource Card}" ItemsPanel="{StaticResource CardGrid}"/>
             <TextBlock x:Name="RestTitle" Text="Other tools" Foreground="{DynamicResource Dim}" Margin="0,8,0,0"/>
           </StackPanel>
+          <TextBlock x:Name="Nothing" Foreground="{DynamicResource Dim}" FontSize="16" TextAlignment="Center" TextWrapping="Wrap" Margin="0,120,20,0"/>
           <ItemsControl x:Name="Cards" Focusable="False" ItemTemplate="{StaticResource Card}" ItemsPanel="{StaticResource CardGrid}"/>
         </StackPanel>
       </ScrollViewer>

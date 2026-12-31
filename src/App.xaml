@@ -5,8 +5,9 @@
     <!-- Colours, fonts and shapes. MainWindow.SetTheme swaps this file. -->
     <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Themes/N1X.xaml"/></ResourceDictionary.MergedDictionaries>
 
+    <!-- With a gap, because the main button of a question has the same colour. -->
     <Style x:Key="Focus"><Setter Property="Control.Template"><Setter.Value><ControlTemplate>
-      <Border BorderBrush="{DynamicResource FocusLine}" BorderThickness="2" CornerRadius="6" Margin="-2"/>
+      <Border BorderBrush="{DynamicResource FocusLine}" BorderThickness="2" CornerRadius="8" Margin="-4"/>
     </ControlTemplate></Setter.Value></Setter></Style>
 
     <Style TargetType="Button">
