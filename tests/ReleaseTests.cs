@@ -1,5 +1,6 @@
 using System.IO;
 using System.Net;
+using System.Net.Http;
 using static N1XLaunch.Tests.Helpers;
 
 namespace N1XLaunch.Tests;
@@ -41,6 +42,15 @@ static class ReleaseTests
             Finds("1.2.0-beta.1", "1.1.0", "1.2.0-beta.1");
             Equal(null, Update.Read(Json("1.1.0")[1..^1], "1.2.0-beta.1", "x64"));
             Equal("1.2.0", Update.Read(Json("1.2.0")[1..^1], "1.2.0-beta.1", "x64")?.Version);
+            return Task.CompletedTask;
+        });
+
+        await Test("A failed check says what to do", () =>
+        {
+            static string Says(HttpStatusCode? code) => Update.Problem(new HttpRequestException("raw", null, code));
+            Equal(true, Says(HttpStatusCode.Forbidden).Contains("in an hour"));
+            Equal(true, Says(null).Contains("internet connection"));
+            Equal("raw", Says(HttpStatusCode.BadGateway));
             return Task.CompletedTask;
         });
 

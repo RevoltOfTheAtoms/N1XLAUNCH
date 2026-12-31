@@ -135,11 +135,7 @@ public partial class MainWindow
                 file = path.Text.Trim().Trim('"'); // "Copy as path" adds quotes
                 bool found = file != "" && (file == t.Path || Path.IsPathFullyQualified(file) && File.Exists(file));
                 if (found && file != t.Path) file = Path.GetFullPath(file); // running programs are matched by their exact path
-                if (!found)
-                {
-                    path.BorderBrush = (Brush)FindResource("Bad");
-                    path.ToolTip = "There is no such file";
-                }
+                Mark(path, found ? null : "There is no such file.");
                 // Another script that ignores the options: ask once more, now with the note about it.
                 bool ignored = found && file != shown && args.Text.Trim() + lan.Text.Trim() != "" && !TakesArgs(file, found: false);
                 if (!ReadPort(port, out int p) || !found || ignored) continue;
