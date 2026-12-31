@@ -51,7 +51,7 @@ public static class Checker
         foreach (var p in Chain(pid, procs))
         {
             if (IsOwner(t, p)) return Claim.Sure;
-            if (IsCmd(p) && LogsTo(p, @"logs\")) return Claim.None; // the launcher started it for another tool
+            if (ByLauncher(p, "", "")) return Claim.None; // the launcher started it for another tool
         }
         return named ? Claim.Name : Claim.None;
     }
@@ -65,11 +65,18 @@ public static class Checker
     static bool IsCmd(Proc p) => p.Name.Equals("cmd.exe", StringComparison.OrdinalIgnoreCase);
     static bool IsShell(Proc p) => Regex.IsMatch(p.Name, @"^(cmd|powershell|pwsh)\.exe$", I);
 
-    /// <summary>The cmd that Runner.Hidden starts. Its log file names the tool, also when it runs a copy of the script from another folder.</summary>
-    static bool StartedHere(Tool t, Proc p) => IsCmd(p) && LogsTo(p, $"logs\\{t.Id}.log\"");
-    /// <summary>The original N1XLaunch can have started it too.</summary>
-    static bool LogsTo(Proc p, string log) =>
-        new[] { Config.Dir, Config.Original }.Any(d => p.Command.Contains($"> \"{d}\\{log}", StringComparison.OrdinalIgnoreCase));
+    /// <summary>The cmd that Runner.Hidden starts. Its mark names the tool, also when it runs a copy of the script from another folder.</summary>
+    static bool StartedHere(Tool t, Proc p) => ByLauncher(p, t.Id + "\"", t.Id + ".log\"");
+
+    /// <summary>
+    /// Whether a launcher started this cmd, and for which tool. The original N1XLaunch can have started it too. Older
+    /// versions gave it a log file instead of a mark, and what they started can still be running.
+    /// </summary>
+    static bool ByLauncher(Proc p, string tool, string log)
+    {
+        bool Has(string text) => p.Command.Contains(text, StringComparison.OrdinalIgnoreCase);
+        return IsCmd(p) && new[] { Config.Dir, Config.Original }.Any(d => Has(Runner.Mark(d, tool)) || Has($"> \"{d}\\logs\\{log}"));
+    }
 
     /// <summary>Whether a process is an app that the search found.</summary>
     static bool IsApp(Tool t, Proc p) => t.Process != "" && p.Path != "" && Regex.IsMatch(p.Path + "\n", t.Process, I);
