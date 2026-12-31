@@ -93,7 +93,8 @@ that script if the tool has one. Otherwise it ends the tool's processes, but not
 ## Things that are easy to break
 
 - **Settings.** An older `config.json` has to keep loading. If one value cannot be read, the launcher starts with empty
-  settings and keeps the old file as `config.json.broken`.
+  settings and keeps the old file as `config.json.broken`. `Config.Save` writes only what changed, so that the window and
+  a command do not undo each other.
 - **Safety.** Anyone can publish a folder that looks like a known tool. Names, scripts and settings found on the PC can be
   hostile, so finding a tool must never run anything or contact another computer. Open such files with `Files`, not `File`.
 - **Other people's scripts.** Never edit them. `Runner.ScriptCopy` makes a changed copy.

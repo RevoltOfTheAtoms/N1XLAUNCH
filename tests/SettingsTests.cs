@@ -41,6 +41,52 @@ static class SettingsTests
             Equal((null, null), (config.For("renamed").Name, config.For("renamed").Args));
         });
 
+        await Test("Two that save settings at the same time keep each other's changes", async () =>
+        {
+            var start = new Config { Folders = { @"C:\AI" } };
+            start.For("both").Name = "Old";
+            start.For("both").Lan = true;
+            start.Save();
+
+            Config one = Config.Load(), two = Config.Load();
+            one.For("both").Name = "New";
+            one.For("both").Lan = null; // back to what was detected
+            one.For("one").Port = 1;
+            two.For("both").Port = 8123;
+            two.Folders.Clear();
+            two.Save();
+            one.Save();
+            two.For("two").Port = 2; // it still does not know what the other one saved
+            two.Save();
+            var now = Config.Load();
+            Equal(("New", null, 8123), (now.For("both").Name, now.For("both").Lan, now.For("both").Port));
+            Equal((1, 2, 0), (now.For("one").Port, now.For("two").Port, now.Folders.Count));
+
+            await Task.WhenAll(Enumerable.Range(0, 20).Select(i => Task.Run(() =>
+            {
+                var config = Config.Load();
+                config.For("same-time-" + i).Port = 9000 + i;
+                config.Save();
+            })));
+            now = Config.Load();
+            Equal(20, Enumerable.Range(0, 20).Count(i => now.For("same-time-" + i).Port == 9000 + i));
+        });
+
+        await Test("Settings that cannot be read are replaced, and kept in a file of their own", () =>
+        {
+            var file = Path.Combine(Config.Dir, "config.json");
+            File.WriteAllText(file, """{"Folders":["C:\\AI"],"Theme":"Unknown"}""");
+            var config = Config.Load();
+            config.For("after").Port = 1;
+            config.Save();
+            Equal((1, 0), (Config.Load().For("after").Port, Config.Load().Folders.Count));
+            Equal(true, File.ReadAllText(file + ".broken").Contains("Unknown"));
+            File.Delete(file);
+            Config.Load().Save(); // a first start, with nothing changed yet
+            Equal(true, File.Exists(file));
+            return Task.CompletedTask;
+        });
+
         await Test("The port of a tool added by hand is saved and used in its options", async () =>
         {
             var config = new Config();

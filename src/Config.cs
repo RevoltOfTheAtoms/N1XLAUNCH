@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace N1XLaunch;
@@ -47,32 +48,76 @@ public class Config
         Converters = { new JsonStringEnumConverter() },
     };
 
+    /// <summary>These settings as they were last loaded or saved here. Null when nothing in the file has to be kept.</summary>
+    JsonNode? _before;
+
     public Override For(string id) => Tools.TryGetValue(id, out var o) ? o : Tools[id] = new();
 
-    public static Config Load()
+    public static Config Load() => Alone(() =>
     {
         if (!File.Exists(Saved))
         {
             var original = Path.Combine(Original, "config.json");
-            if (!File.Exists(original)) return new();
+            if (!File.Exists(original)) return new Config().Noted();
             Directory.CreateDirectory(Dir);
             File.Copy(original, Saved); // once; after this the two have their own settings
         }
-        try { return JsonSerializer.Deserialize<Config>(File.ReadAllText(Saved), Json) ?? new(); }
+        try { return (JsonSerializer.Deserialize<Config>(File.ReadAllText(Saved), Json) ?? new()).Noted(); }
         catch (JsonException)
         {
             // Keep the unreadable file so nothing the user set is lost.
             File.Copy(Saved, Saved + ".broken", true);
             return new();
         }
-    }
+    });
 
-    public void Save()
+    /// <summary>Saves what changed here since the last time. What another launcher or command saved meanwhile is kept.</summary>
+    public void Save() => Alone(() =>
     {
         Directory.CreateDirectory(Dir);
+        var mine = JsonSerializer.SerializeToNode(this, Json)!;
+        var all = _before != null && InFile() is { } file ? Merge(_before, mine, file) ?? mine : mine;
         var tmp = Saved + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(this, Json));
+        File.WriteAllText(tmp, all.ToJsonString(Json));
         File.Move(tmp, Saved, true);
+        _before = mine;
         Unsaved = false;
+        return true;
+    });
+
+    Config Noted()
+    {
+        _before = JsonSerializer.SerializeToNode(this, Json);
+        return this;
+    }
+
+    static JsonNode? InFile()
+    {
+        try { return File.Exists(Saved) ? JsonNode.Parse(File.ReadAllText(Saved)) : null; }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>What changed here goes before what is in the file. A list, such as the tools added by hand, counts as one setting.</summary>
+    static JsonNode? Merge(JsonNode? before, JsonNode? mine, JsonNode? file)
+    {
+        if (JsonNode.DeepEquals(before, mine)) return file?.DeepClone();
+        if (mine is not JsonObject here || file is not JsonObject there) return mine?.DeepClone();
+        var all = new JsonObject();
+        foreach (var name in here.Concat(there).Select(p => p.Key).Distinct())
+            if (Merge((before as JsonObject)?[name], here[name], there[name]) is { } value) all[name] = value;
+        return all;
+    }
+
+    /// <summary>Runs something while no other launcher or command reads or writes the settings.</summary>
+    static T Alone<T>(Func<T> run)
+    {
+        using var turn = new Mutex(false, App.Id + ".Config");
+        try
+        {
+            if (!turn.WaitOne(TimeSpan.FromSeconds(10))) throw new IOException("Another program is still saving the settings.");
+        }
+        catch (AbandonedMutexException) { } // the other one was closed halfway, and now it is our turn
+        try { return run(); }
+        finally { turn.ReleaseMutex(); }
     }
 }
