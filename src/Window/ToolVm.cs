@@ -73,8 +73,25 @@ public class ToolVm : INotifyPropertyChanged
         Changed();
     }
 
+    /// <summary>
+    /// Takes over what the user typed. Only what differs is stored, so that later changes to the tool are still detected.
+    /// An empty name changes nothing, and neither do start options that were not shown (null).
+    /// </summary>
+    public void Edit(string name, string? args)
+    {
+        if (name.Trim() is { Length: > 0 } n && n != Tool.Name) SetName(n);
+        if (args != null && args.Trim() != Tool.Args) SetArgs(args.Trim());
+    }
+
+    /// <summary>Goes back to the name and start options that the search found.</summary>
+    public void UseDetected()
+    {
+        SetName(null);
+        SetArgs(null);
+    }
+
     /// <summary>Stores the name. Null means the detected one.</summary>
-    public void SetName(string? name)
+    void SetName(string? name)
     {
         Prefs.Name = name;
         Tool.Name = name ?? _foundName;
@@ -82,7 +99,7 @@ public class ToolVm : INotifyPropertyChanged
     }
 
     /// <summary>Stores the start options for the next start. Null means the detected ones.</summary>
-    public void SetArgs(string? args)
+    void SetArgs(string? args)
     {
         Prefs.Args = args;
         Tool.Args = args ?? _foundArgs;

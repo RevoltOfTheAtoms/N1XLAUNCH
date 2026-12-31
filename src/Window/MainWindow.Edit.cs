@@ -26,17 +26,14 @@ public partial class MainWindow
             int a = await Ask("Edit " + t.Name, "", "Save", "Use detected values", "Cancel");
             if (a == 1)
             {
-                vm.SetName(null);
-                vm.SetArgs(null);
+                vm.UseDetected();
                 newPort = t.DefaultPort;
             }
             else if (a == 0)
             {
                 if (!ReadPort(port, out int p)) continue;
                 if (port != null) newPort = p > 0 ? p : t.DefaultPort;
-                // Store only what differs, so later changes to the tool are still detected.
-                if (name.Text.Trim() is { Length: > 0 } n && n != t.Name) vm.SetName(n);
-                if (args != null && args.Text.Trim() != t.Args) vm.SetArgs(args.Text.Trim());
+                vm.Edit(name.Text, args?.Text);
             }
             break;
         }

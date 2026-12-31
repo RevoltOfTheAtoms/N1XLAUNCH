@@ -25,8 +25,9 @@ static class SettingsTests
         {
             var config = new Config();
             var vm = new ToolVm(new() { Id = "renamed", Name = "Found", Args = "--found", Path = Script("renamed.bat", "@echo %*\r\n") }, config);
-            vm.SetName("Mine");
-            vm.SetArgs("--mine");
+            vm.Edit(" Found ", null);
+            Equal((null, null), (config.For("renamed").Name, config.For("renamed").Args)); // nothing differs, so nothing is stored
+            vm.Edit("Mine ", " --mine");
             // Editing a running tool restarts it with this same card, before a new search.
             await Start(vm.Tool).WaitForExitAsync();
             Equal("--mine", File.ReadAllText(Runner.LogFile(vm.Tool)).Trim());
@@ -35,8 +36,9 @@ static class SettingsTests
             // A card made later starts from the saved settings, and still knows what was detected.
             vm = new ToolVm(new() { Id = "renamed", Name = "Found", Args = "--found" }, config);
             Equal(("Mine", "--mine"), (vm.Name, vm.Tool.Args));
-            vm.SetName(null);
-            vm.SetArgs(null);
+            vm.Edit("", "--mine"); // a tool cannot be without a name
+            Equal("Mine", vm.Name);
+            vm.UseDetected();
             Equal(("Found", "--found"), (vm.Name, vm.Tool.Args));
             Equal((null, null), (config.For("renamed").Name, config.For("renamed").Args));
         });
