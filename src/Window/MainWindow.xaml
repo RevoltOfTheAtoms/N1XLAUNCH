@@ -94,7 +94,7 @@
         <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Content="Close" Click="CloseClick"/>
         <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Content="Go to desktop" Click="DesktopClick" ToolTip="Esc. The launcher stays in the system tray."/>
         <CheckBox x:Name="Boot" DockPanel.Dock="Right" Content="Open when I sign in" ToolTip="It opens in the system tray." Checked="BootToggled" Unchecked="BootToggled" VerticalAlignment="Center" Margin="0,0,10,0"/>
-        <Button x:Name="ThemeButton" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Margin="0,0,10,0" Click="ThemeClick" ToolTip="Switch theme"/>
+        <Button x:Name="ThemeButton" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Margin="0,0,10,0" Click="ThemeClick" ToolTip="Next theme"/>
         <Button x:Name="Build" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Click="NewsClick"/>
       </DockPanel>
       </Border>
