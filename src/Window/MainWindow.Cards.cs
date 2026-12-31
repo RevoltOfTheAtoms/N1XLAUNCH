@@ -61,7 +61,7 @@ public partial class MainWindow
         var tools = _tools;
         long now = Environment.TickCount64;
         var found = await Task.Run(() =>
-            Runner.Check(tools.Select(t => t.Tool).ToList(), Native.Listeners(), Native.Processes()));
+            Checker.Check(tools.Select(t => t.Tool).ToList(), Native.Listeners(), Native.Processes()));
         for (int i = 0; i < tools.Count; i++) tools[i].Apply(found[i], now);
         int online = _tools.Count(t => t.Running), shared = _tools.Count(t => t.Running && t.OnNetwork);
         Summary.Text = $"{online} online, {shared} shared on LAN";
@@ -98,13 +98,7 @@ public partial class MainWindow
             if (vm.State == State.Online && !t.OpensManager) return;
             if (vm.PortTakenBy != "" && !await AskAboutTakenPort(vm)) return;
         }
-        if (!vm.Trusted && await Task.Run(() => Discovery.Doubt(t)) is { } doubt)
-        {
-            var text = doubt + " Starting it runs it with your permissions, so only do that when you trust it.";
-            if (await Ask($"Start {t.Name}?", text, "Cancel", "Start anyway") != 1) return;
-            vm.Prefs.Trusted = true;
-            _config.Save();
-        }
+        if (!vm.Trusted && !await MayRun(vm, start: true)) return;
         try
         {
             var p = Runner.Start(t, vm.LanWanted);
@@ -165,11 +159,14 @@ public partial class MainWindow
         return Enumerable.Range(after + 1, 200).FirstOrDefault(p => p < 65536 && !used.Contains(p) && Opens(p));
     }
 
-    /// <summary>Saves a port. A running tool is restarted, or it would no longer be found on its old port.</summary>
-    async Task ChangePort(ToolVm vm, int port, bool start = false)
+    /// <summary>
+    /// Saves a port. A running tool is restarted, or it would no longer be found on its old port. couldSetPort says that the
+    /// launcher chose that port, when the start options have changed since.
+    /// </summary>
+    async Task ChangePort(ToolVm vm, int port, bool start = false, bool couldSetPort = false)
     {
         var t = vm.Tool;
-        if (port != t.Port && t.CanSetPort && (vm.Running || vm.State == State.Starting))
+        if (port != t.Port && (t.CanSetPort || couldSetPort) && (vm.Running || vm.State == State.Starting))
         {
             var note = t.OpensManager ? " Start the model again in vLLM Monitor afterwards." : "";
             if (await Ask($"Restart {vm.Name} on port {port}?", "Anything it is working on now will be interrupted." + note,
@@ -225,10 +222,41 @@ public partial class MainWindow
                 "so another setting in the tool itself decides that. Stop it if you do not want this.");
     }
 
-    async void StopClick(object sender, RoutedEventArgs e) => await StopTool(Vm(sender));
+    async void StopClick(object sender, RoutedEventArgs e)
+    {
+        var vm = Vm(sender);
+        if (vm.Busy) return; // a double click must not stop it twice
+        vm.Busy = true;
+        try { await StopTool(vm); }
+        finally { vm.Busy = false; }
+    }
+
+    /// <summary>
+    /// Asks before the first time that a doubtful script runs. The question before a start is about both scripts, the one
+    /// before a stop only about the stop script. A yes is remembered for the scripts that it named, and no others.
+    /// </summary>
+    async Task<bool> MayRun(ToolVm vm, bool start)
+    {
+        var t = vm.Tool;
+        var (first, last, doubt) = await Task.Run(() =>
+        {
+            bool first = start && Trust.Doubt(t, start: true, stop: false) != null;
+            bool last = !vm.StopTrusted && Trust.Doubt(t, start: false, stop: true) != null;
+            return (first, last, Trust.Doubt(t, start: first, stop: last));
+        });
+        if (doubt == null) return true;
+        var (action, what) = start ? ("Start", "Starting it runs it") : ("Stop", "Stopping it runs its stop script");
+        var text = $"{doubt} {what} with your permissions, so only do that when you trust it.";
+        if (await Ask($"{action} {vm.Name}?", text, "Cancel", action + " anyway") != 1) return false;
+        if (first) vm.Prefs.Trusted = true;
+        if (last) vm.Prefs.StopTrusted = true;
+        await SaveOrTell(); // the user agreed, so it goes on even when that cannot be saved
+        return true;
+    }
 
     async Task<bool> StopTool(ToolVm vm)
     {
+        if (!await MayRun(vm, start: false)) return false;
         vm.OpenWhenReady = false;
         bool starting = vm.State == State.Starting;
         vm.Set(State.Stopping);
@@ -298,7 +326,7 @@ public partial class MainWindow
             i.Click += (_, _) => run();
             menu.Items.Add(i);
         }
-        if (vm.Running && vm.OnNetwork && Runner.LanAddress() is { Length: > 0 } ip)
+        if (vm.Running && vm.OnNetwork && Native.LanAddress() is { Length: > 0 } ip)
         {
             var url = $"http://{ip}:{vm.Tool.Port}";
             Item("Copy LAN address  " + url, () => Copy(url));
@@ -330,7 +358,7 @@ public partial class MainWindow
     async Task ShowInfo(ToolVm vm)
     {
         var (folder, rows) = await Task.Run(() =>
-            Info.For(vm.Tool, Runner.Check(vm.Tool, Native.Listeners(), Native.Processes()), vm.LanWanted));
+            Info.For(vm.Tool, Checker.Check(vm.Tool, Native.Listeners(), Native.Processes()), vm.LanWanted));
         if (_asking != null) return;
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new() { Width = new(118) });

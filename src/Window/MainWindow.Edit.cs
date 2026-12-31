@@ -14,9 +14,10 @@ public partial class MainWindow
     {
         var t = vm.Tool;
         if (t.Custom) { await EditCustom(vm); return; }
-        bool takesArgs = t.Kind == Kind.Server && !t.OpensManager && !t.Path.StartsWith("shell:") && TakesArgs(t.Path);
+        bool takesArgs = t.Kind == Kind.Server && !t.OpensManager && !t.InStartMenu && TakesArgs(t.Path, found: true);
+        bool couldSetPort = t.CanSetPort; // {port} in the start options decides this too, and those can change below
         var name = Field("Name", t.Name);
-        var portLabel = t.CanSetPort ? "Port" : "Port the launcher checks and opens (change it in the tool itself too)";
+        var portLabel = couldSetPort ? "Port" : "Port the launcher checks and opens (change it in the tool itself too)";
         var port = t.Kind == Kind.Server ? Field(portLabel, PortText(t)) : null;
         var args = takesArgs ? Field("Extra start options", t.Args) : null;
         int newPort = t.Port;
@@ -25,32 +26,41 @@ public partial class MainWindow
             int a = await Ask("Edit " + t.Name, "", "Save", "Use detected values", "Cancel");
             if (a == 1)
             {
-                vm.Prefs.Name = null;
-                vm.Prefs.Args = null;
+                vm.UseDetected();
                 newPort = t.DefaultPort;
             }
             else if (a == 0)
             {
                 if (!ReadPort(port, out int p)) continue;
                 if (port != null) newPort = p > 0 ? p : t.DefaultPort;
-                // Store only what differs, so later changes to the tool are still detected.
-                var o = vm.Prefs;
-                if (name.Text.Trim() is { Length: > 0 } n && n != t.Name) o.Name = n;
-                if (args != null && args.Text.Trim() != t.Args) o.Args = args.Text.Trim();
+                vm.Edit(name.Text, args?.Text);
             }
             break;
         }
         Fields.Children.Clear();
-        if (newPort != t.Port) await ChangePort(vm, newPort);
-        _config.Save();
+        if (newPort != t.Port) await ChangePort(vm, newPort, couldSetPort: couldSetPort);
+        await SaveOrTell();
         Scan();
     }
 
-    /// <summary>A batch file that never uses %* would silently ignore extra options.</summary>
-    static bool TakesArgs(string file)
+    async Task SaveOrTell()
     {
-        bool batch = Regex.IsMatch(file, @"\.(bat|cmd)$", RegexOptions.IgnoreCase);
-        return !batch || File.Exists(file) && File.ReadAllText(file).Contains("%*");
+        try { _config.Save(); }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException)
+        {
+            await Ask("The changes were not saved", x.Message + " They last until the launcher closes.", "OK");
+        }
+    }
+
+    /// <summary>
+    /// A batch file that never uses %* would silently ignore extra options. Anyone can have written one that the search found,
+    /// so that is read with care. One that the user chose can also be on another computer.
+    /// </summary>
+    public static bool TakesArgs(string file, bool found)
+    {
+        if (!Regex.IsMatch(file, @"\.(bat|cmd)$", RegexOptions.IgnoreCase)) return true;
+        if (found) return Files.Read(Path.GetDirectoryName(file)!, Path.GetFileName(file)).Contains("%*");
+        return File.Exists(file) && File.ReadAllText(file).Contains("%*");
     }
 
     static string PortText(Tool t) => t.Port > 0 ? t.Port.ToString() : "";
@@ -68,13 +78,9 @@ public partial class MainWindow
             // Stop it with its old settings, or it would no longer be found.
             if (!await StopTool(vm)) return;
         }
-        if (moved) vm.Prefs.Trusted = false; // that answer was about the old folder
+        if (moved) vm.Prefs.Trusted = vm.Prefs.StopTrusted = false; // those answers were about the old folder
         t.SetUp(n.Name, n.File, n.Port, n.Args, n.Lan);
-        try { _config.Save(); }
-        catch (Exception x) when (x is IOException or UnauthorizedAccessException)
-        {
-            await Ask("The changes were not saved", x.Message + " They last until the launcher closes.", "OK");
-        }
+        await SaveOrTell();
         Scan(); // makes a new card, so a check still running with the old settings cannot change it
         if (restart && _tools.FirstOrDefault(v => v.Tool.Id == t.Id) is { } now) await StartTool(now);
     }
@@ -120,7 +126,7 @@ public partial class MainWindow
         var args = Field("Start options (optional). {port} is replaced with the port above, for example --port {port}", t.Args);
         var lan = Field("Option that sets its network address (optional), for example --host {host}", t.LanArgs);
         static string Note(string file) =>
-            File.Exists(file) && !TakesArgs(file) ? "This script ignores start options, because it never uses %*." : "";
+            File.Exists(file) && !TakesArgs(file, found: false) ? "This script ignores start options, because it never uses %*." : "";
         try
         {
             while (await Ask(title, Note(file), save, "Cancel") == 0)
@@ -135,7 +141,7 @@ public partial class MainWindow
                     path.ToolTip = "There is no such file";
                 }
                 // Another script that ignores the options: ask once more, now with the note about it.
-                bool ignored = found && file != shown && args.Text.Trim() + lan.Text.Trim() != "" && !TakesArgs(file);
+                bool ignored = found && file != shown && args.Text.Trim() + lan.Text.Trim() != "" && !TakesArgs(file, found: false);
                 if (!ReadPort(port, out int p) || !found || ignored) continue;
                 var newName = name.Text.Trim();
                 return (newName != "" ? newName : t.Name, file, p, args.Text.Trim(), lan.Text.Trim());

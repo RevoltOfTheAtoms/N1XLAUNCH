@@ -57,7 +57,7 @@ The launcher also has commands for testing. They only print when their output go
 |---|---|
 | `N1XLaunch.exe --scan` | Lists the tools it finds, with their IDs |
 | `--info` | Shows the details of every tool |
-| `--start ID`, `--stop ID` | Starts or stops a tool. `--start` refuses one that the window would ask about first. |
+| `--start ID`, `--stop ID` | Starts or stops a tool. They refuse one that the window would ask about first. |
 | `--lan ID on\|off` | Switches LAN sharing |
 | `--port ID NUMBER` | Changes the port |
 | `--signin on\|off` | Switches opening at sign-in |

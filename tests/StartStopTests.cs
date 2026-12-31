@@ -204,7 +204,7 @@ static class StartStopTests
             var folder = Directory.CreateDirectory(Path.Combine(temp, "restarts")).FullName;
             int port = FreePort();
             File.WriteAllText(Path.Combine(folder, "server.ps1"), $"$s = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, {port}); $s.Start(); while ($true) {{ Start-Sleep 1 }}");
-            var tool = new Tool { Id = "restarts", WorkDir = folder, Port = port, DefaultPort = port, Owner = Discovery.Inside(folder),
+            var tool = new Tool { Id = "restarts", WorkDir = folder, Port = port, DefaultPort = port, Owner = Tool.Inside(folder),
                 Path = Script(@"restarts\start.bat", "@powershell -NoProfile -Command \"while ($true) { powershell -NoProfile -ExecutionPolicy Bypass -File server.ps1 }\"\r\n") };
             var process = Start(tool);
             await Until(() => Check(tool).Online, "the server");
@@ -222,11 +222,11 @@ static class StartStopTests
                 var folder = Directory.CreateDirectory(Path.Combine(temp, name)).FullName;
                 // The server itself does not name the folder it came from.
                 File.WriteAllText(Path.Combine(folder, "server.ps1"), $"$s = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, {port}); $s.Start(); while ($true) {{ Start-Sleep 1 }}");
-                return new() { Id = name, Name = name, WorkDir = folder, Port = port, DefaultPort = port, Owner = Discovery.Inside(folder), Programs = ["powershell.exe"],
+                return new() { Id = name, Name = name, WorkDir = folder, Port = port, DefaultPort = port, Owner = Tool.Inside(folder), Programs = ["powershell.exe"],
                     Path = Script(Path.Combine(folder, "start.bat"), "@powershell -NoProfile -ExecutionPolicy Bypass -File server.ps1\r\n") };
             }
             var tools = new[] { Make("model-a"), Make("model-b") };
-            List<Status> All() => Runner.Check(tools, Native.Listeners(), Native.Processes());
+            List<Status> All() => Checker.Check(tools, Native.Listeners(), Native.Processes());
             async Task Case(Process process)
             {
                 await Until(() => All()[1].Online || process.HasExited, "the second tool");

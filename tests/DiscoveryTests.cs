@@ -19,7 +19,7 @@ static class DiscoveryTests
             {
                 var link = "link" + n++;
                 if (inside == "") File.CreateSymbolicLink(Path.Combine(folder, link), target); else Directory.CreateSymbolicLink(Path.Combine(folder, link), target);
-                return Discovery.StaysLocal(folder, Path.Combine(link, inside));
+                return Files.StaysLocal(folder, Path.Combine(link, inside));
             }
             try { Local("real"); }
             catch (IOException) { Console.WriteLine("      skipped: making links needs Developer Mode or an administrator"); return Task.CompletedTask; }
@@ -34,7 +34,7 @@ static class DiscoveryTests
             Equal(true, Local(Path.Combine(folder, "real"), "file.txt"));
             using var junction = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{folder}\\junction\" \"{folder}\\real\"") { CreateNoWindow = true, RedirectStandardOutput = true })!;
             junction.WaitForExit();
-            Equal(true, Discovery.StaysLocal(folder, @"junction\file.txt"));
+            Equal(true, Files.StaysLocal(folder, @"junction\file.txt"));
             Directory.Delete(Path.Combine(folder, "junction")); // the clean-up at the end cannot remove it
             return Task.CompletedTask;
         });
@@ -43,7 +43,7 @@ static class DiscoveryTests
         {
             var folder = Directory.CreateDirectory(Path.Combine(temp, "shared folder"));
             var tool = new Tool { Path = Script(@"shared folder\start.bat", "") };
-            Equal(false, Discovery.OthersCanChange(tool));
+            Equal(false, Trust.OthersCanChange(tool.Path));
             void Allow(System.Security.AccessControl.FileSystemRights rights)
             {
                 var security = folder.GetAccessControl();
@@ -52,9 +52,9 @@ static class DiscoveryTests
                 folder.SetAccessControl(security);
             }
             Allow(System.Security.AccessControl.FileSystemRights.ReadAndExecute);
-            Equal(false, Discovery.OthersCanChange(tool));
+            Equal(false, Trust.OthersCanChange(tool.Path));
             Allow(System.Security.AccessControl.FileSystemRights.Modify); // the default on C:\
-            Equal(true, Discovery.OthersCanChange(tool));
+            Equal(true, Trust.OthersCanChange(tool.Path));
             return Task.CompletedTask;
         });
 
@@ -94,7 +94,7 @@ static class DiscoveryTests
             var card = Card(mine, config);
             var id = card.Tool.Id;
             card.SetLan(true);
-            card.Prefs.Trusted = true;
+            card.Prefs.Trusted = card.Prefs.StopTrusted = true;
             config.Save();
 
             config = Config.Load();
@@ -106,7 +106,30 @@ static class DiscoveryTests
 
             // When the tool moved, its settings come along, except that the new place was never trusted.
             Directory.Delete(mine, true);
-            Equal((id, true, false), (Card(clone, config).Tool.Id, Card(clone, config).LanWanted, Card(clone, config).Trusted));
+            Equal((id, true, false, false), (Card(clone, config).Tool.Id, Card(clone, config).LanWanted, Card(clone, config).Trusted, Card(clone, config).StopTrusted));
+            return Task.CompletedTask;
+        });
+
+        await Test("What is special about a known tool reaches its card, and two of them are told apart", () =>
+        {
+            string Make(string parent, params (string File, string Text)[] files)
+            {
+                var folder = Path.Combine(temp, "known", parent);
+                foreach (var (file, text) in files) File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(folder, file))!).FullName, Path.GetFileName(file)), text);
+                return folder;
+            }
+            string Comfy(string parent, string version) => Make(parent, (@"ComfyUI\main.py", ""), ("launch.bat", "python ComfyUI\\main.py --port 8190\r\n"), (@"ComfyUI\comfyui_version.py", $"__version__ = \"{version}\"\n"));
+            string one = Comfy("comfy-one", "1.2.3"), two = Comfy("comfy-two", "4.5.6");
+            var tavern = Make("tavern", ("server.js", ""), ("Start.bat", "node server.js %*\r\n"), (@"default\config.yaml", ""), ("config.yaml", "listen: true\nport: 8010\n"));
+
+            var tools = Discovery.Scan(new() { Folders = { Path.Combine(temp, "known") } });
+            Tool In(string folder) => tools.Single(t => t.WorkDir == folder); // one card each, so none for its launch script
+            string? Version(Tool t) => Info.For(t, new(false, false, [], ""), false).Rows.FirstOrDefault(r => r.Label == "Version").Value;
+            Equal((8190, "1.2.3", "4.5.6"), (In(one).Port, Version(In(one)), Version(In(two))));
+            Equal((Tool.Inside(one), Tool.Inside(two)), (In(one).Owner, In(two).Owner));
+            Equal((8010, true), (In(tavern).Port, ToolSettings.ReadLan(In(tavern))));
+            File.WriteAllText(Path.Combine(tavern, "config.yaml"), "listen: false\n");
+            Equal(false, ToolSettings.ReadLan(In(tavern)));
             return Task.CompletedTask;
         });
 
@@ -137,19 +160,35 @@ static class DiscoveryTests
 
         await Test("A folder is not mistaken for one with a longer name", () =>
         {
-            bool Match(string text) => System.Text.RegularExpressions.Regex.IsMatch(text, Discovery.Inside(@"C:\Tool"), System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            bool Match(string text) => System.Text.RegularExpressions.Regex.IsMatch(text, Tool.Inside(@"C:\Tool"), System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             foreach (var text in new[] { @"C:\tool\server.exe", "python C:/Tool/server.py", "serve \"C:\\Tool\" -x", @"serve C:\Tool --port 80", @"serve C:\Tool" }) Equal((text, true), (text, Match(text)));
             foreach (var text in new[] { @"C:\Tool-old\server.exe", @"C:\Tool - Copy\server.exe", @"C:\Tool (2)\server.exe", @"C:\Tools\server.exe", @"C:\Tool.bak\x" }) Equal((text, false), (text, Match(text)));
-            Equal(true, System.Text.RegularExpressions.Regex.IsMatch(@"D:\server.exe", Discovery.Inside(@"D:\")));
+            Equal(true, System.Text.RegularExpressions.Regex.IsMatch(@"D:\server.exe", Tool.Inside(@"D:\")));
             return Task.CompletedTask;
         });
 
         await Test("A script from the internet is noticed", () =>
         {
+            void Mark(string file) => File.WriteAllText(file + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
+            bool Asks(Tool t, string about, bool start, bool stop) => Trust.Doubt(t, start, stop)?.Contains(about + " as downloaded from the internet") == true;
             var tool = new Tool { Path = Script("downloaded.bat", "@echo hi\r\n") };
-            Equal(null, Discovery.Doubt(tool));
-            File.WriteAllText(tool.Path + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
-            Equal(true, Discovery.Doubt(tool)?.Contains("downloaded from the internet"));
+            Equal(null, Trust.Doubt(tool, start: true, stop: true));
+            Mark(tool.Path);
+            Equal(true, Asks(tool, "downloaded.bat", start: true, stop: true));
+            Equal(null, Trust.Doubt(tool, start: false, stop: true)); // there is no stop script
+
+            // A stop script runs too, so it counts even when the start script is fine.
+            tool = new() { Path = Script("fine.bat", "@echo hi\r\n"), StopScript = Script("downloaded-stop.bat", "@echo bye\r\n") };
+            Equal(null, Trust.Doubt(tool, start: true, stop: true));
+            Mark(tool.StopScript);
+            Equal((true, true), (Asks(tool, "downloaded-stop.bat", start: true, stop: true), Asks(tool, "downloaded-stop.bat", start: false, stop: true)));
+            Equal(null, Trust.Doubt(tool, start: true, stop: false)); // the user already said yes to it
+            tool.StopScript = "downloaded-stop.bat"; // as written in config.json, so it is in the folder of the tool
+            Equal(true, Asks(tool, "downloaded-stop.bat", start: false, stop: true));
+
+            // One yes counts for both, so the question has to name both.
+            tool.Path = Path.Combine(temp, "downloaded.bat");
+            Equal(true, Asks(tool, "downloaded.bat and downloaded-stop.bat", start: true, stop: true));
             return Task.CompletedTask;
         });
 
@@ -157,7 +196,7 @@ static class DiscoveryTests
         {
             foreach (var (value, shared, port) in new (string?, bool, int)[] { (null, false, 11434), ("", false, 11434), ("127.0.0.1", false, 11434), ("localhost:9000", false, 9000), ("0.0.0.0", true, 11434),
                 (":11434", true, 11434), ("0.0.0.0:9000", true, 9000), ("http://192.168.1.5", true, 80), ("https://127.0.0.1", false, 443), ("[::1]:9000", false, 9000), ("[::]", true, 11434), ("::1", false, 11434), ("http://0.0.0.0:9000/path", true, 9000) })
-                Equal((value, shared, port), (value, Discovery.OllamaHost(value).Shared, Discovery.OllamaHost(value).Port));
+                Equal((value, shared, port), (value, ToolSettings.OllamaHost(value).Shared, ToolSettings.OllamaHost(value).Port));
             return Task.CompletedTask;
         });
     }

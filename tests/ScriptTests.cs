@@ -22,7 +22,7 @@ static class ScriptTests
             void Case(string listen, bool shared, string expected)
             {
                 var tool = new Tool { Id = "comfy", Path = Script("comfy.bat", $"python ComfyUI\\main.py{listen} --auto-launch\r\npause\r\n"), Lan = LanMode.Script };
-                Equal(shared, Runner.ReadLan(tool));
+                Equal(shared, ToolSettings.ReadLan(tool));
                 Equal($"python ComfyUI\\main.py{expected} --auto-launch\r\npause\r\n", File.ReadAllText(Runner.ScriptCopy(tool, lan: false)));
             }
             Case(" --cpu --listen", true, " --cpu --listen=127.0.0.1");
@@ -39,10 +39,20 @@ static class ScriptTests
         {
             // The \\?\ form also starts like a network path, and works without a second PC.
             var config = Script("model.yaml", "host: 0.0.0.0\n");
-            bool? Lan(string path) => Runner.ReadLan(new() { Path = Script("vllm.bat", $"vllm serve --config \"{path}\"\r\n"), Lan = LanMode.Script });
+            bool? Lan(string path) => ToolSettings.ReadLan(new() { Path = Script("vllm.bat", $"vllm serve --config \"{path}\"\r\n"), Lan = LanMode.Script });
             Equal(true, Lan("model.yaml"));
             Equal(false, Lan(@"\\?\" + config));
             Equal(false, Lan("//?/" + config));
+            return Task.CompletedTask;
+        });
+
+        await Test("Editing a found tool does not read a script that is too big", () =>
+        {
+            var normal = Script("takes.bat", "@echo %*\r\n");
+            var big = Script("takes-big.bat", "@echo %*\r\n" + new string('x', Files.MaxSize));
+            Equal((true, false, true), (MainWindow.TakesArgs(normal, found: true), MainWindow.TakesArgs(big, found: true), MainWindow.TakesArgs(big, found: false)));
+            Equal(false, MainWindow.TakesArgs(Script("ignores.bat", "@echo hi\r\n"), found: true));
+            Equal(true, MainWindow.TakesArgs(Script("takes.ps1", ""), found: true));
             return Task.CompletedTask;
         });
 
@@ -64,8 +74,39 @@ static class ScriptTests
             foreach (var (host, shared) in new[] { ("127.0.0.1", false), ("localhost", false), ("0.0.0.0", true), ("192.168.1.5", true), ("\"::\" # all", true), ("", true) })
             {
                 Script("shared.yaml", $"host: {host}\nport: 8000\n");
-                Equal((host, (bool?)shared), (host, Runner.ReadLan(new() { Path = Script("shared.bat", "vllm serve --config shared.yaml\r\n"), Lan = LanMode.Script })));
+                Equal((host, (bool?)shared), (host, ToolSettings.ReadLan(new() { Path = Script("shared.bat", "vllm serve --config shared.yaml\r\n"), Lan = LanMode.Script })));
             }
+            return Task.CompletedTask;
+        });
+
+        await Test("A vLLM profile can be a link to a file on this PC, but not to another computer, in a linked folder or too big", () =>
+        {
+            var configs = Directory.CreateDirectory(Path.Combine(temp, "configs", "more")).Parent!.FullName;
+            Directory.CreateDirectory(Path.Combine(temp, "elsewhere"));
+            Script(@"elsewhere\other.yaml", "host: 0.0.0.0\n");
+            Script(@"configs\more\normal.yaml", "host: 127.0.0.1\n");
+            Script(@"configs\no-host.yaml", "port: 8000\n");
+            Script(@"configs\big.yaml", "host: 0.0.0.0\n" + new string('#', Files.MaxSize));
+            try { File.CreateSymbolicLink(Path.Combine(configs, "link.yaml"), @"..\elsewhere\other.yaml"); }
+            catch (IOException) { Console.WriteLine("      skipped: making links needs Developer Mode or an administrator"); return Task.CompletedTask; }
+            Directory.CreateSymbolicLink(Path.Combine(configs, "linked"), @"..\elsewhere");
+            File.CreateSymbolicLink(Path.Combine(configs, "remote.yaml"), @"\\n1x.invalid\share\x.yaml");
+            Equal(@"link.yaml|more\normal.yaml", string.Join("|", ToolSettings.VllmProfiles(configs).Select(f => Path.GetRelativePath(configs, f))));
+            return Task.CompletedTask;
+        });
+
+        await Test("Several settings files are all changed, or none", () =>
+        {
+            string one = Script("one.yaml", "\uFEFFport: 1\n"), two = Script("two.yaml", "port: 1\n");
+            var before = Convert.ToHexString(File.ReadAllBytes(one));
+            File.SetAttributes(two, FileAttributes.ReadOnly);
+            var refused = false;
+            try { ToolSettings.ChangeAll([one, two], text => text.Replace("1", "2")); }
+            catch (UnauthorizedAccessException) { refused = true; }
+            Equal((true, before, "port: 1\n"), (refused, Convert.ToHexString(File.ReadAllBytes(one)), File.ReadAllText(two)));
+            File.SetAttributes(two, FileAttributes.Normal);
+            ToolSettings.ChangeAll([one, two], text => text.Replace("1", "2"));
+            Equal(("port: 2\n", "port: 2\n"), (File.ReadAllText(one), File.ReadAllText(two)));
             return Task.CompletedTask;
         });
 

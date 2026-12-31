@@ -19,6 +19,8 @@ public class ToolVm : INotifyPropertyChanged
     Process? _watch;
     /// <summary>When the state last changed, on the clock of Environment.TickCount64.</summary>
     long _since;
+    /// <summary>What the search found, before the user's changes.</summary>
+    readonly string _foundName, _foundArgs;
     /// <summary>It was started as Local only, but other computers can reach it anyway.</summary>
     public bool Exposed { get; private set; }
     /// <summary>A click on the card is still being handled.</summary>
@@ -32,12 +34,13 @@ public class ToolVm : INotifyPropertyChanged
     {
         Tool = tool; _config = config;
         tool.DefaultPort = tool.Port;
+        (_foundName, _foundArgs) = (tool.Name, tool.Args);
         if (Saved is { } o)
         {
             if (tool.Found != "" && !tool.Found.Equals(o.Found, StringComparison.OrdinalIgnoreCase))
             {
                 // These settings are from before places were noted, or the tool they were made for is gone.
-                o.Found = tool.Found; o.Trusted = false;
+                o.Found = tool.Found; o.Trusted = o.StopTrusted = false;
                 config.Unsaved = true;
             }
             tool.Name = o.Name ?? tool.Name; tool.Args = o.Args ?? tool.Args; tool.Port = o.Port ?? tool.Port;
@@ -60,20 +63,54 @@ public class ToolVm : INotifyPropertyChanged
     public bool Hidden => Saved is { Hidden: true };
     public bool Pinned => Saved is { Pinned: true };
     public bool Trusted => Saved is { Trusted: true };
+    public bool StopTrusted => Saved is { StopTrusted: true };
 
-    public void RefreshLan() => LanWanted = (Runner.StoresLan(Tool) ? null : Saved?.Lan) ?? Runner.ReadLan(Tool) ?? false;
+    public void RefreshLan() => LanWanted = (ToolSettings.StoresLan(Tool) ? null : Saved?.Lan) ?? ToolSettings.ReadLan(Tool) ?? false;
 
     public void SetLan(bool lan)
     {
-        if (Runner.StoresLan(Tool)) Runner.WriteLan(Tool, lan); else Prefs.Lan = lan;
+        if (ToolSettings.StoresLan(Tool)) ToolSettings.WriteLan(Tool, lan); else Prefs.Lan = lan;
         LanWanted = lan;
+        Changed();
+    }
+
+    /// <summary>
+    /// Takes over what the user typed. Only what differs is stored, so that later changes to the tool are still detected.
+    /// An empty name changes nothing, and neither do start options that were not shown (null).
+    /// </summary>
+    public void Edit(string name, string? args)
+    {
+        if (name.Trim() is { Length: > 0 } n && n != Tool.Name) SetName(n);
+        if (args != null && args.Trim() != Tool.Args) SetArgs(args.Trim());
+    }
+
+    /// <summary>Goes back to the name and start options that the search found.</summary>
+    public void UseDetected()
+    {
+        SetName(null);
+        SetArgs(null);
+    }
+
+    /// <summary>Stores the name. Null means the detected one.</summary>
+    void SetName(string? name)
+    {
+        Prefs.Name = name;
+        Tool.Name = name ?? _foundName;
+        Changed();
+    }
+
+    /// <summary>Stores the start options for the next start. Null means the detected ones.</summary>
+    void SetArgs(string? args)
+    {
+        Prefs.Args = args;
+        Tool.Args = args ?? _foundArgs;
         Changed();
     }
 
     /// <summary>Stores the port for the next start.</summary>
     public void SetPort(int port)
     {
-        if (Tool.Ports == PortMode.VllmYaml) Runner.WritePort(port);
+        if (Tool.Ports == PortMode.VllmYaml) ToolSettings.WritePort(port);
         else if (Tool.Custom) _config.Custom.First(t => t.Id == Tool.Id).Port = port;
         else Prefs.Port = port == Tool.DefaultPort ? null : port;
         Tool.Port = port;
@@ -123,7 +160,7 @@ public class ToolVm : INotifyPropertyChanged
     public string Name => Tool.Name;
     public string Description => Tool.Description;
     /// <summary>What the card starts. Names can come from a README, so the file itself must be easy to see.</summary>
-    public string? Source => Tool.Path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase) ? null : Tool.Path;
+    public string? Source => Tool.InStartMenu ? null : Tool.Path;
     public string Initials => string.Concat(Tool.Name.Split(' ', '-', '(').Where(w => w != "" && char.IsLetterOrDigit(w[0])).Take(2).Select(w => char.ToUpper(w[0])));
     public bool NoIcon => Icon == null;
     public bool HasStatus => Tool.Kind != Kind.Terminal;
@@ -158,5 +195,5 @@ public class ToolVm : INotifyPropertyChanged
     public bool MainEnabled => State is not (State.Starting or State.Stopping);
     public bool CanStop => HasStatus && State is State.Online or State.Starting;
     public bool HasPage => Tool.Kind == Kind.Server && Tool.OpenUrl != "" && !Tool.ApiOnly;
-    public string ApiUrl => $"http://{(OnNetwork && Runner.LanAddress() is { Length: > 0 } ip ? ip : "127.0.0.1")}:{Tool.Port}/v1";
+    public string ApiUrl => $"http://{(OnNetwork && Native.LanAddress() is { Length: > 0 } ip ? ip : "127.0.0.1")}:{Tool.Port}/v1";
 }

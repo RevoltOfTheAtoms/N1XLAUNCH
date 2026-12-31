@@ -51,11 +51,15 @@ public partial class MainWindow
             GpuText.Text = $"{used / 1024:0.0} of {all / 1024:0} GB";
             GpuBar.Width = 190 * used / all;
         }
-        else GpuText.Text = "Not available";
+        else
+        {
+            GpuText.Text = "Not available";
+            GpuBar.Width = 0;
+        }
     }
 
     async Task Addresses() =>
-        InternalIp.Content = await Task.Run(Runner.LanAddress) is { Length: > 0 } ip ? ip : "Not connected";
+        InternalIp.Content = await Task.Run(Native.LanAddress) is { Length: > 0 } ip ? ip : "Not connected";
 
     async void IpClick(object s, RoutedEventArgs e)
     {

@@ -21,6 +21,98 @@ static class SettingsTests
             return Task.CompletedTask;
         });
 
+        await Test("A changed name and start options are used at once, and can go back to the detected ones", async () =>
+        {
+            var config = new Config();
+            var vm = new ToolVm(new() { Id = "renamed", Name = "Found", Args = "--found", Path = Script("renamed.bat", "@echo %*\r\n") }, config);
+            vm.Edit(" Found ", null);
+            Equal((null, null), (config.For("renamed").Name, config.For("renamed").Args)); // nothing differs, so nothing is stored
+            vm.Edit("Mine ", " --mine");
+            // Editing a running tool restarts it with this same card, before a new search.
+            await Start(vm.Tool).WaitForExitAsync();
+            Equal("--mine", File.ReadAllText(Runner.LogFile(vm.Tool)).Trim());
+            Equal("Mine", vm.Name);
+
+            // A card made later starts from the saved settings, and still knows what was detected.
+            vm = new ToolVm(new() { Id = "renamed", Name = "Found", Args = "--found" }, config);
+            Equal(("Mine", "--mine"), (vm.Name, vm.Tool.Args));
+            vm.Edit("", "--mine"); // a tool cannot be without a name
+            Equal("Mine", vm.Name);
+            vm.UseDetected();
+            Equal(("Found", "--found"), (vm.Name, vm.Tool.Args));
+            Equal((null, null), (config.For("renamed").Name, config.For("renamed").Args));
+        });
+
+        await Test("Two that save settings at the same time keep each other's changes", async () =>
+        {
+            var start = new Config { Folders = { @"C:\AI" } };
+            start.For("both").Name = "Old";
+            start.For("both").Lan = true;
+            start.Save();
+
+            Config one = Config.Load(), two = Config.Load();
+            one.For("both").Name = "New";
+            one.For("both").Lan = null; // back to what was detected
+            one.For("one").Port = 1;
+            two.For("both").Port = 8123;
+            two.Folders.Clear();
+            two.Save();
+            one.Save();
+            two.For("two").Port = 2; // it still does not know what the other one saved
+            two.Save();
+            var now = Config.Load();
+            now.For("new").Hidden = true; // both know nothing of this tool yet
+            now.Save();
+            one.For("new").Lan = true;
+            one.Save();
+            now = Config.Load();
+            Equal((true, true), (now.For("new").Hidden, now.For("new").Lan));
+            now.For("new").Hidden = false;
+            now.Save();
+            Equal(false, Config.Load().For("new").Hidden);
+            Equal(("New", null, 8123), (now.For("both").Name, now.For("both").Lan, now.For("both").Port));
+            Equal((1, 2, 0), (now.For("one").Port, now.For("two").Port, now.Folders.Count));
+
+            await Task.WhenAll(Enumerable.Range(0, 20).Select(i => Task.Run(() =>
+            {
+                var config = Config.Load();
+                config.For("same-time-" + i).Port = 9000 + i;
+                config.Save();
+            })));
+            now = Config.Load();
+            Equal(20, Enumerable.Range(0, 20).Count(i => now.For("same-time-" + i).Port == 9000 + i));
+        });
+
+        await Test("Settings that cannot be read are replaced, and kept in a file of their own", () =>
+        {
+            var file = Path.Combine(Config.Dir, "config.json");
+            File.WriteAllText(file, """{"Folders":["C:\\AI"],"Theme":"Unknown"}""");
+            var config = Config.Load();
+            config.For("after").Port = 1;
+            config.Save();
+            Equal((1, 0), (Config.Load().For("after").Port, Config.Load().Folders.Count));
+            Equal(true, File.ReadAllText(file + ".broken").Contains("Unknown"));
+
+            // A mistake made by hand while the launcher is open does not get in the way of what it knows.
+            config = Config.Load();
+            File.WriteAllText(file, """{"Folders":["C:\\AI"],"Theme":"Wrong"}""");
+            config.For("after").Port = 2;
+            config.Save();
+            Equal(2, Config.Load().For("after").Port);
+            Equal(true, File.ReadAllText(file + ".broken").Contains("Unknown")); // the first one had all settings, so it stays
+
+            File.WriteAllText(file, """{"Folders":[],"Folders":["C:\\AI"]}"""); // the last one counts
+            config = Config.Load();
+            config.For("after").Port = 3;
+            config.Save();
+            Equal((3, @"C:\AI"), (Config.Load().For("after").Port, Config.Load().Folders.Single()));
+
+            File.Delete(file);
+            Config.Load().Save(); // a first start, with nothing changed yet
+            Equal(true, File.Exists(file));
+            return Task.CompletedTask;
+        });
+
         await Test("The port of a tool added by hand is saved and used in its options", async () =>
         {
             var config = new Config();
@@ -43,7 +135,7 @@ static class SettingsTests
             Equal(@"C:\old\stop.bat", tool.StopScript);
             tool.SetUp("Server", @"C:\new\run.bat", 8000, "--port {port}", "--host {host}");
             Equal("", tool.StopScript);
-            Equal((Kind.Server, @"C:\new", Discovery.Inside(@"C:\new"), "", LanMode.Args), (tool.Kind, tool.WorkDir, tool.Owner, tool.Process, tool.Lan));
+            Equal((Kind.Server, @"C:\new", Tool.Inside(@"C:\new"), "", LanMode.Args), (tool.Kind, tool.WorkDir, tool.Owner, tool.Process, tool.Lan));
             tool.Owner = tool.WorkDir = "set in config.json";
             tool.SetUp("Renamed", @"C:\new\run.bat", 8001, "", "--host {host}");
             Equal(("Renamed", 8001, "", "set in config.json"), (tool.Name, tool.Port, tool.Args, tool.Owner));

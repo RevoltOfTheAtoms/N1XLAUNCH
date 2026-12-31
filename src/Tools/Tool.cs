@@ -1,12 +1,7 @@
-using System.IO;
-using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace N1XLaunch;
-
-/// <summary>Each has a file with the same name in the Themes folder.</summary>
-public enum Theme { N1X, KickRoCSS }
 
 public enum Kind { Server, App, Terminal }
 
@@ -27,6 +22,21 @@ public enum PortMode
     Args,       // add PortArgs to the command, with {port} filled in
     Script,     // run a copy of the launch script with its port replaced
     VllmYaml,   // the port: line in vLLM Monitor's profiles
+}
+
+/// <summary>What is different about one tool. A rule that is left out works as for any other tool.</summary>
+public record ToolRules
+{
+    /// <summary>The folder it is installed in, when that is not the folder of its program.</summary>
+    public Func<string>? Folder { get; init; }
+    /// <summary>Where it is installed in words, when that is not a folder on Windows.</summary>
+    public Func<string>? Place { get; init; }
+    /// <summary>Its version. Null to look for it as for any other tool.</summary>
+    public Func<string?>? Version { get; init; }
+    /// <summary>Whether its own settings share it on the network, for a tool that takes its address as an option.</summary>
+    public Func<bool>? Shares { get; init; }
+    /// <summary>Tool.Owner is only a name. That is enough for one such tool, but does not tell two apart.</summary>
+    public bool OwnerIsName { get; init; }
 }
 
 public class Tool
@@ -60,8 +70,8 @@ public class Tool
     public bool ApiOnly { get; set; }
     public bool Custom { get; set; }
 
-    /// <summary>Which of the tools with special handling this is. Never set for other folders, whatever they are called.</summary>
-    [JsonIgnore] public string Known { get; set; } = "";
+    /// <summary>What is special about a known tool. Never set for other folders, whatever they are called.</summary>
+    [JsonIgnore] public ToolRules Rules { get; set; } = new();
     /// <summary>The folder or script that a search found. Empty for apps, commands and tools added by hand.</summary>
     [JsonIgnore] public string Found { get; set; } = "";
     /// <summary>Programs that the launch script names. One of them can hold the port without any sign of the script.</summary>
@@ -71,7 +81,19 @@ public class Tool
     /// <summary>Start options with the port filled in, for tools added by hand.</summary>
     [JsonIgnore] public string FullArgs => Args.Replace("{port}", Port.ToString());
     [JsonIgnore] public bool CanSetPort => Ports != PortMode.None || Args.Contains("{port}");
+    /// <summary>A Start menu entry, which only Windows can open. Its Path is no file.</summary>
+    [JsonIgnore] public bool InStartMenu => Path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase);
     [JsonIgnore] public string OpenUrl => Url != "" ? Url : Port > 0 ? $"http://127.0.0.1:{Port}" : "";
+
+    /// <summary>A port as text. Null when it is empty or not a number from 1 to 65535.</summary>
+    public static int? ParsePort(string text) => int.TryParse(text, out int port) && port is > 0 and < 65536 ? port : null;
+
+    /// <summary>
+    /// A pattern for paths in a folder, or the folder itself as the last word or before an option. Not for "C:\Tool - Copy"
+    /// when the folder is C:\Tool.
+    /// </summary>
+    public static string Inside(string folder) =>
+        Regex.Escape(folder.TrimEnd('\\')).Replace(@"\\", @"[\\/]") + @"(?:[\\/""']|\s*$|\s+(?:--?\w|/\w|""))";
 
     /// <summary>Applies the settings of a tool added by hand. What did not change stays, because config.json can hold more than the window shows.</summary>
     public void SetUp(string name, string file, int port, string args, string lan)
@@ -88,7 +110,7 @@ public class Tool
                 if (!added && System.IO.Path.GetDirectoryName(Path) is { } old && !old.Equals(folder, StringComparison.OrdinalIgnoreCase)
                     && StopScript.StartsWith(old.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) StopScript = "";
             }
-            Owner = server ? Discovery.Inside(folder) : "";
+            Owner = server ? Inside(folder) : "";
             Process = server ? "" : Regex.Escape(file);
             Icon = file;
         }
@@ -98,74 +120,5 @@ public class Tool
             LanNote = server ? "No network option set" : "Managed inside the app";
         }
         (Name, Path, Port, Args, LanArgs) = (name, file, port, args, lan);
-    }
-}
-
-/// <summary>The user's changes to a detected tool. Null means "use what was detected".</summary>
-public class Override
-{
-    /// <summary>Where the tool was found when these changes were made. Another tool with the same id does not get them.</summary>
-    public string? Found { get; set; }
-    public string? Name { get; set; }
-    public string? Args { get; set; }
-    public int? Port { get; set; }
-    public bool? Lan { get; set; }
-    public bool Hidden { get; set; }
-    public bool Pinned { get; set; }
-    /// <summary>The user chose to start it after a warning.</summary>
-    public bool Trusted { get; set; }
-}
-
-public class Config
-{
-    public Dictionary<string, Override> Tools { get; set; } = new();
-    public List<Tool> Custom { get; set; } = new();
-    /// <summary>Extra folders to search for launch scripts.</summary>
-    public List<string> Folders { get; set; } = new();
-    public Theme Theme { get; set; }
-    /// <summary>The last version whose What's new was shown.</summary>
-    public string? NewsSeen { get; set; }
-    /// <summary>A scan noted something that is worth saving.</summary>
-    [JsonIgnore] public bool Unsaved { get; set; }
-
-    static readonly string Data = Environment.GetEnvironmentVariable("N1XLAUNCH_DATA") ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-    public static readonly string Dir = System.IO.Path.Combine(Data, App.Id);
-    /// <summary>The folder of the original N1XLaunch. Only read, never changed.</summary>
-    public static readonly string Original = System.IO.Path.Combine(Data, "N1XLaunch");
-    static string File => System.IO.Path.Combine(Dir, "config.json");
-    static readonly JsonSerializerOptions Json = new()
-    {
-        WriteIndented = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        Converters = { new JsonStringEnumConverter() },
-    };
-
-    public Override For(string id) => Tools.TryGetValue(id, out var o) ? o : Tools[id] = new();
-
-    public static Config Load()
-    {
-        if (!System.IO.File.Exists(File))
-        {
-            var original = System.IO.Path.Combine(Original, "config.json");
-            if (!System.IO.File.Exists(original)) return new();
-            Directory.CreateDirectory(Dir);
-            System.IO.File.Copy(original, File); // once; after this the two have their own settings
-        }
-        try { return JsonSerializer.Deserialize<Config>(System.IO.File.ReadAllText(File), Json) ?? new(); }
-        catch (JsonException)
-        {
-            // Keep the unreadable file so nothing the user set is lost.
-            System.IO.File.Copy(File, File + ".broken", true);
-            return new();
-        }
-    }
-
-    public void Save()
-    {
-        Directory.CreateDirectory(Dir);
-        var tmp = File + ".tmp";
-        System.IO.File.WriteAllText(tmp, JsonSerializer.Serialize(this, Json));
-        System.IO.File.Move(tmp, File, true);
-        Unsaved = false;
     }
 }

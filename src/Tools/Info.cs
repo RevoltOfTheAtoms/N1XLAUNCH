@@ -16,61 +16,67 @@ public static class Info
         void Row(string label, string? value) { if (!string.IsNullOrWhiteSpace(value)) rows.Add((label, value)); }
 
         var (folder, exe) = Install(t);
-        var used = t.Path.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase) ? ScriptPaths(t.Path).Where(Directory.Exists).ToList() : [];
-        Row("Installed in", t.StopScript != "" && t.Known == "paperclip" ? Linux(t.Path) : folder);
+        var used = LaunchScript.IsPowerShell(t.Path) ? ScriptPaths(t.Path).Where(Directory.Exists).ToList() : [];
+        Row("Installed in", t.Rules.Place?.Invoke() ?? folder);
         Row("Version", Version(t, folder, exe));
         if (used.Count > 0) Row("Folders it uses", string.Join("\n", used));
-        if (!t.Path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)) Row("Started by", t.Path);
+        if (!t.InStartMenu) Row("Started by", t.Path);
         Row("Start options", t.FullArgs);
         if (t.Kind == Kind.Server && t.Port > 0)
         {
             var end = t.ApiOnly ? "/v1" : "";
             Row("Address", $"http://127.0.0.1:{t.Port}{end}");
-            if (s.Online && s.OnNetwork && Runner.LanAddress() is { Length: > 0 } ip) Row("LAN address", $"http://{ip}:{t.Port}{end}");
+            if (s.Online && s.OnNetwork && Native.LanAddress() is { Length: > 0 } ip) Row("LAN address", $"http://{ip}:{t.Port}{end}");
         }
-        if (t.Lan != LanMode.None) Row("LAN sharing", s.Online ? s.OnNetwork ? "On" : "Off" : lanWanted ? "On when started" : "Off");
-        else if (t.Kind != Kind.Terminal) Row("LAN sharing", s.Online && s.OnNetwork ? "On, set by the tool itself" : t.LanNote);
+        if (t.Kind != Kind.Terminal || t.Lan != LanMode.None) Row("LAN sharing", LanText(t, s, lanWanted));
         if (s.Online) Row("Running", Running(s.Pids));
         if (File.Exists(Runner.LogFile(t))) Row("Log", Runner.LogFile(t));
         return (Directory.Exists(folder) ? folder : Directory.Exists(t.WorkDir) ? t.WorkDir : "", rows);
     }
 
+    static string LanText(Tool t, Status s, bool lanWanted)
+    {
+        bool shared = s.Online && s.OnNetwork;
+        if (t.Lan == LanMode.None) return shared ? "On, set by the tool itself" : t.LanNote;
+        if (shared) return "On";
+        return !s.Online && lanWanted ? "On when started" : "Off";
+    }
+
     static (string Folder, string Exe) Install(Tool t)
     {
         static string Dir(string f) => Path.GetDirectoryName(f) ?? "";
-        if (t.Known == "vllm") return (Discovery.VllmRoot() ?? "", "");
-        if (t.Known == "unsloth") return (Dir(Dir(t.Path)), t.Path);
+        var program = t.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? t.Path : "";
+        if (t.Rules.Folder is { } own) return (own(), program);
         if (t.Kind == Kind.Terminal) return (Dir(t.Path), t.Path);
-        if (t.Path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))
+        if (t.InStartMenu)
         {
             if (t.Target != "") return (Dir(t.Target), t.Target);
             return (PackageFolder(t.Process), "");
         }
         // A script that starts a program elsewhere: the program's folder is the install location.
-        if (t.Path.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase))
+        if (LaunchScript.IsPowerShell(t.Path))
         {
             var exe = ScriptPaths(t.Path).FirstOrDefault(p => p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(p));
             if (exe != null) return (Dir(exe), exe);
         }
-        return (Dir(t.Path), t.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? t.Path : "");
+        return (Dir(t.Path), program);
     }
 
     /// <summary>Full paths written in a script, with $env:NAME filled in.</summary>
     static IEnumerable<string> ScriptPaths(string script)
     {
-        var code = LaunchScript.Code(Discovery.Read(Path.GetDirectoryName(script)!, Path.GetFileName(script)), ps: true);
-        return Regex.Matches(code, @"['""]((?:[A-Z]:|\$env:\w+)\\[^'""\r\n]+)['""]", I)
-            .Select(m => Regex.Replace(m.Groups[1].Value, @"^\$env:(\w+)", v => Environment.GetEnvironmentVariable(v.Groups[1].Value) ?? v.Value, I))
-            .Where(p => Discovery.StaysLocal("", p)).Distinct();
+        var code = LaunchScript.Code(Files.Read(Path.GetDirectoryName(script)!, Path.GetFileName(script)), ps: true);
+        static string Fill(string path) =>
+            Regex.Replace(path, @"^\$env:(\w+)", v => Environment.GetEnvironmentVariable(v.Groups[1].Value) ?? v.Value, I);
+        return Regex.Matches(code, @"['""]((?:[A-Z]:|\$env:\w+)\\[^'""\r\n]+)['""]", I).Select(m => Fill(m.Groups[1].Value))
+            .Where(p => Files.StaysLocal("", p)).Distinct();
     }
-
-    static string Linux(string script) =>
-        Regex.Match(File.ReadAllText(script), @"\$distro\s*=\s*'([^']+)'") is { Success: true } m ? $"Linux (WSL), {m.Groups[1].Value}" : "Linux (WSL)";
 
     /// <summary>Store apps: Windows records each package's folder in the registry.</summary>
     static string PackageFolder(string pattern)
     {
-        using var all = Registry.CurrentUser.OpenSubKey(@"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages");
+        using var all = Registry.CurrentUser.OpenSubKey(
+            @"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages");
         foreach (var name in all?.GetSubKeyNames() ?? [])
         {
             using var k = all!.OpenSubKey(name);
@@ -81,18 +87,13 @@ public static class Info
 
     static string Version(Tool t, string folder, string exe)
     {
-        string Find(string file, string pattern) =>
-            Regex.Match(Discovery.Read(folder, file), pattern) is { Success: true } m ? m.Groups[1].Value : "";
         try
         {
-            if (t.Known == "vllm") return Path.GetFileName(folder);
-            if (t.Known == "comfyui") return Find(@"ComfyUI\comfyui_version.py", @"__version__\s*=\s*""([^""]+)""");
-            if (t.Known == "unsloth" && Directory.Exists(Path.Combine(folder, @"unsloth_studio\Lib\site-packages")))
-                return Directory.EnumerateDirectories(Path.Combine(folder, @"unsloth_studio\Lib\site-packages"), "unsloth-*.dist-info")
-                    .Select(d => Path.GetFileName(d)["unsloth-".Length..^".dist-info".Length]).FirstOrDefault() ?? "";
+            if (t.Rules.Version?.Invoke() is { } own) return own;
             if (Regex.Match(folder, @"\\WindowsApps\\[^\\_]+_([\d.]+)_", I) is { Success: true } pkg) return pkg.Groups[1].Value;
-            if (exe != "" && File.Exists(exe)) return FileVersionInfo.GetVersionInfo(exe).ProductVersion?.Split('+')[0] is { Length: > 0 } v ? v : Listed(folder);
-            return Find("package.json", @"""version""\s*:\s*""([^""]+)""");
+            if (exe != "" && File.Exists(exe))
+                return FileVersionInfo.GetVersionInfo(exe).ProductVersion?.Split('+')[0] is { Length: > 0 } v ? v : Listed(folder);
+            return Regex.Match(Files.Read(folder, "package.json"), @"""version""\s*:\s*""([^""]+)""").Groups[1].Value;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ""; }
     }
@@ -112,7 +113,9 @@ public static class Info
 
     static string Running(List<int> pids)
     {
-        long bytes = 0; DateTime since = DateTime.MaxValue; var alive = new List<int>();
+        long bytes = 0;
+        var since = DateTime.MaxValue;
+        var alive = new List<int>();
         foreach (var pid in pids)
             try
             {
