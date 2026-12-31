@@ -48,7 +48,8 @@ processes, but not your browser.
 
 | File | What it does |
 |---|---|
-| `src/App.xaml.cs` | Starts the program, the tray icon and the test commands |
+| `src/App.xaml.cs` | Starts the program and the tray icon |
+| `src/Cli.cs` | The [commands for testing](development.md#test) |
 | `src/App.xaml` | How buttons, switches and menus look |
 | `src/Themes/` | Colours, fonts and shapes of each theme |
 | `src/Files.cs` | Opens files that came with a tool, and refuses any that lead to another computer |

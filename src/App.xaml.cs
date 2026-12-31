@@ -14,13 +14,10 @@ public partial class App : Application
     {
         base.OnStartup(e);
         var a = e.Args;
-        if (a.Length > 0 && a[0] is "--scan" or "--info" or "--start" or "--stop" or "--lan" or "--port" or "--signin")
+        if (Cli.Has(a))
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            int code = 0;
-            try { await Cli(a); } catch (Exception x) { Console.WriteLine("ERROR " + x.Message); code = 1; }
-            Console.Out.Flush();
-            Shutdown(code);
+            Shutdown(await Cli.Run(a));
             return;
         }
 
@@ -101,47 +98,5 @@ public partial class App : Application
         w.Closed += (_, _) => tray.Dispose(); // or the icon stays until the mouse moves over it
         // At sign-in Windows can be too busy to add the icon, and does not say so. Add it again.
         if (boot) N1XLaunch.MainWindow.Every(20, () => { tray.Visible = false; tray.Visible = true; }, once: true);
-    }
-
-    /// <summary>--scan | --info | --start ID | --stop ID | --lan ID on|off | --port ID NUMBER | --signin on|off. Pipe the output to see it.</summary>
-    static async Task Cli(string[] a)
-    {
-        if (a[0] == "--signin") { SignIn.Set(a[1] == "on"); Console.WriteLine("ok"); return; }
-        var config = Config.Load();
-        var vms = Discovery.Scan(config).Select(t => new ToolVm(t, config)).ToList();
-        if (a[0] == "--info")
-        {
-            var l = Native.Listeners(); var p = Native.Processes();
-            foreach (var v in vms)
-            {
-                Console.WriteLine("== " + v.Name);
-                foreach (var (label, value) in Info.For(v.Tool, Runner.Check(v.Tool, l, p), v.LanWanted).Rows) Console.WriteLine($"   {label}: {value.Replace("\n", " ; ")}");
-            }
-            return;
-        }
-        if (a[0] == "--scan")
-        {
-            foreach (var (v, s) in vms.Zip(Runner.Check(vms.Select(v => v.Tool).ToList(), Native.Listeners(), Native.Processes())))
-            {
-                Console.WriteLine($"{v.Tool.Id,-22}{v.Tool.Kind,-9}{(v.Tool.Port > 0 ? v.Tool.Port : ""),-6}{(s.Online ? "online" : "offline"),-8} " +
-                    $"network={s.OnNetwork,-6}lan={v.Tool.Lan}:{v.LanWanted,-6}{(s.PortTakenBy != "" ? "port held by " + s.PortTakenBy : "")} pids={string.Join(",", s.Pids)} {v.Tool.Path}");
-            }
-            return;
-        }
-        var vm = vms.FirstOrDefault(v => v.Tool.Id == a[1]) ?? throw new ArgumentException("No tool called " + a[1]);
-        if (a[0] == "--start")
-        {
-            if (!vm.Trusted && Trust.Doubt(vm.Tool) is { } doubt) throw new InvalidOperationException(doubt + " To start it anyway, use its card in the launcher once.");
-            Runner.Start(vm.Tool, vm.LanWanted)?.Dispose();
-        }
-        if (a[0] == "--stop") await Runner.Stop(vm.Tool);
-        if (a[0] == "--lan") { vm.SetLan(a[2] == "on"); config.Save(); }
-        if (a[0] == "--port")
-        {
-            if (!vm.Tool.CanSetPort) throw new InvalidOperationException($"The port of {vm.Name} cannot be changed from here.");
-            if (Tool.ParsePort(a[2]) is not { } port) throw new ArgumentException("The port must be from 1 to 65535.");
-            vm.SetPort(port); config.Save();
-        }
-        Console.WriteLine("ok");
     }
 }
