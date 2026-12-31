@@ -165,11 +165,14 @@ public partial class MainWindow
         return Enumerable.Range(after + 1, 200).FirstOrDefault(p => p < 65536 && !used.Contains(p) && Opens(p));
     }
 
-    /// <summary>Saves a port. A running tool is restarted, or it would no longer be found on its old port.</summary>
-    async Task ChangePort(ToolVm vm, int port, bool start = false)
+    /// <summary>
+    /// Saves a port. A running tool is restarted, or it would no longer be found on its old port. couldSetPort says that the
+    /// launcher chose that port, when the start options have changed since.
+    /// </summary>
+    async Task ChangePort(ToolVm vm, int port, bool start = false, bool couldSetPort = false)
     {
         var t = vm.Tool;
-        if (port != t.Port && t.CanSetPort && (vm.Running || vm.State == State.Starting))
+        if (port != t.Port && (t.CanSetPort || couldSetPort) && (vm.Running || vm.State == State.Starting))
         {
             var note = t.OpensManager ? " Start the model again in vLLM Monitor afterwards." : "";
             if (await Ask($"Restart {vm.Name} on port {port}?", "Anything it is working on now will be interrupted." + note,

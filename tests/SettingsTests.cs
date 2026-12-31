@@ -21,6 +21,26 @@ static class SettingsTests
             return Task.CompletedTask;
         });
 
+        await Test("A changed name and start options are used at once, and can go back to the detected ones", async () =>
+        {
+            var config = new Config();
+            var vm = new ToolVm(new() { Id = "renamed", Name = "Found", Args = "--found", Path = Script("renamed.bat", "@echo %*\r\n") }, config);
+            vm.SetName("Mine");
+            vm.SetArgs("--mine");
+            // Editing a running tool restarts it with this same card, before a new search.
+            await Start(vm.Tool).WaitForExitAsync();
+            Equal("--mine", File.ReadAllText(Runner.LogFile(vm.Tool)).Trim());
+            Equal("Mine", vm.Name);
+
+            // A card made later starts from the saved settings, and still knows what was detected.
+            vm = new ToolVm(new() { Id = "renamed", Name = "Found", Args = "--found" }, config);
+            Equal(("Mine", "--mine"), (vm.Name, vm.Tool.Args));
+            vm.SetName(null);
+            vm.SetArgs(null);
+            Equal(("Found", "--found"), (vm.Name, vm.Tool.Args));
+            Equal((null, null), (config.For("renamed").Name, config.For("renamed").Args));
+        });
+
         await Test("The port of a tool added by hand is saved and used in its options", async () =>
         {
             var config = new Config();

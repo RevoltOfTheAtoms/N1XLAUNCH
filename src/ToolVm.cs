@@ -19,6 +19,8 @@ public class ToolVm : INotifyPropertyChanged
     Process? _watch;
     /// <summary>When the state last changed, on the clock of Environment.TickCount64.</summary>
     long _since;
+    /// <summary>What the search found, before the user's changes.</summary>
+    readonly string _foundName, _foundArgs;
     /// <summary>It was started as Local only, but other computers can reach it anyway.</summary>
     public bool Exposed { get; private set; }
     /// <summary>A click on the card is still being handled.</summary>
@@ -32,6 +34,7 @@ public class ToolVm : INotifyPropertyChanged
     {
         Tool = tool; _config = config;
         tool.DefaultPort = tool.Port;
+        (_foundName, _foundArgs) = (tool.Name, tool.Args);
         if (Saved is { } o)
         {
             if (tool.Found != "" && !tool.Found.Equals(o.Found, StringComparison.OrdinalIgnoreCase))
@@ -67,6 +70,22 @@ public class ToolVm : INotifyPropertyChanged
     {
         if (ToolSettings.StoresLan(Tool)) ToolSettings.WriteLan(Tool, lan); else Prefs.Lan = lan;
         LanWanted = lan;
+        Changed();
+    }
+
+    /// <summary>Stores the name. Null means the detected one.</summary>
+    public void SetName(string? name)
+    {
+        Prefs.Name = name;
+        Tool.Name = name ?? _foundName;
+        Changed();
+    }
+
+    /// <summary>Stores the start options for the next start. Null means the detected ones.</summary>
+    public void SetArgs(string? args)
+    {
+        Prefs.Args = args;
+        Tool.Args = args ?? _foundArgs;
         Changed();
     }
 

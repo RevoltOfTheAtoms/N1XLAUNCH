@@ -15,8 +15,9 @@ public partial class MainWindow
         var t = vm.Tool;
         if (t.Custom) { await EditCustom(vm); return; }
         bool takesArgs = t.Kind == Kind.Server && !t.OpensManager && !t.InStartMenu && TakesArgs(t.Path);
+        bool couldSetPort = t.CanSetPort; // {port} in the start options decides this too, and those can change below
         var name = Field("Name", t.Name);
-        var portLabel = t.CanSetPort ? "Port" : "Port the launcher checks and opens (change it in the tool itself too)";
+        var portLabel = couldSetPort ? "Port" : "Port the launcher checks and opens (change it in the tool itself too)";
         var port = t.Kind == Kind.Server ? Field(portLabel, PortText(t)) : null;
         var args = takesArgs ? Field("Extra start options", t.Args) : null;
         int newPort = t.Port;
@@ -25,8 +26,8 @@ public partial class MainWindow
             int a = await Ask("Edit " + t.Name, "", "Save", "Use detected values", "Cancel");
             if (a == 1)
             {
-                vm.Prefs.Name = null;
-                vm.Prefs.Args = null;
+                vm.SetName(null);
+                vm.SetArgs(null);
                 newPort = t.DefaultPort;
             }
             else if (a == 0)
@@ -34,14 +35,13 @@ public partial class MainWindow
                 if (!ReadPort(port, out int p)) continue;
                 if (port != null) newPort = p > 0 ? p : t.DefaultPort;
                 // Store only what differs, so later changes to the tool are still detected.
-                var o = vm.Prefs;
-                if (name.Text.Trim() is { Length: > 0 } n && n != t.Name) o.Name = n;
-                if (args != null && args.Text.Trim() != t.Args) o.Args = args.Text.Trim();
+                if (name.Text.Trim() is { Length: > 0 } n && n != t.Name) vm.SetName(n);
+                if (args != null && args.Text.Trim() != t.Args) vm.SetArgs(args.Text.Trim());
             }
             break;
         }
         Fields.Children.Clear();
-        if (newPort != t.Port) await ChangePort(vm, newPort);
+        if (newPort != t.Port) await ChangePort(vm, newPort, couldSetPort: couldSetPort);
         _config.Save();
         Scan();
     }
