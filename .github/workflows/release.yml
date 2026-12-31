@@ -1,26 +1,38 @@
-# Builds the installers and puts them in a draft release. It only runs when started by hand:
-# Actions > Release > Run workflow. Nobody sees the release, and no tag exists, until the draft is published.
+# Builds and tries the installers, in two ways:
+# - Stable: started by hand with Actions > Release > Run workflow. It makes a draft. Nobody sees the release, and no tag
+#   exists, until the draft is published.
+# - Rolling: every push to dev that changes more than documents. It is published by itself as a pre-release, and only the
+#   newest three are kept.
 name: Release
 on:
+  push:
+    branches: [dev]
+    paths-ignore: ['**.md', LICENSE]
   workflow_dispatch:
     inputs:
       version:
         description: 'Version, such as 1.0.1 or 1.1.0-beta.1'
         required: true
         type: string
-run-name: Release ${{ inputs.version }}
+run-name: ${{ inputs.version && format('Release {0}', inputs.version) || format('Rolling {0}', github.run_number) }}
 permissions:
   contents: read
 concurrency:
-  group: release
+  group: release-${{ github.event_name }} # of several pushes that wait, only the last one is built
 jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write # drafts are only visible with write access
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Check the version
+        id: version
         env:
           VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ github.token }}
@@ -28,12 +40,23 @@ jobs:
         run: |
           fail() { echo "::error::$1"; exit 1; }
           [ "$GITHUB_REF" = refs/heads/dev ] || fail "Releases are made from dev."
+          if [[ "$GITHUB_EVENT_NAME" = push ]]; then
+            VERSION="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/N1XLaunch.csproj)-rolling.$GITHUB_RUN_NUMBER"
+          elif [[ "$VERSION" == *rolling* ]]; then
+            fail "Rolling builds are made by a push to dev."
+          fi
           n='(0|[1-9][0-9]{0,3})'
           id='(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)'
           [[ "$VERSION" =~ ^$n\.$n\.$n(-$id(\.$id)*)?$ ]] || fail "The version must look like 1.0.1 or 1.1.0-beta.1, without a v in front."
           releases=$(gh release list --limit 1000 --json tagName --jq '.[].tagName')
           tags=$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v" --jq '.[].ref | sub("refs/tags/"; "")')
-          if grep -qxF "v$VERSION" <<< "$releases"$'\n'"$tags"; then fail "Version $VERSION already exists. Pick another, or delete its draft first."; fi
+          exists() { grep -qxF "v$1" <<< "$releases"$'\n'"$tags"; }
+          if [[ "$GITHUB_EVENT_NAME" != push ]] && exists "$VERSION"; then fail "Version $VERSION already exists. Pick another, or delete its draft first."; fi
+          # Only the tags: a draft has none, and dev may still need fixes while one waits.
+          if [[ "$GITHUB_EVENT_NAME" = push ]] && grep -qxF "v${VERSION%%-*}" <<< "$tags"; then
+            fail "Version ${VERSION%%-*} is already released. Raise <Version> in src/N1XLaunch.csproj and the first line of src/whats-new.txt."
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
   build:
     needs: check
     strategy:
@@ -45,7 +68,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
-      VERSION: ${{ inputs.version }}
+      VERSION: ${{ needs.check.outputs.version }}
       ARCH: ${{ matrix.arch }}
     defaults:
       run:
@@ -127,8 +150,8 @@ jobs:
           name: installer-${{ matrix.arch }}
           path: out/*.exe
           if-no-files-found: error
-  draft:
-    needs: build
+  publish:
+    needs: [check, build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -138,9 +161,9 @@ jobs:
         with:
           path: files
           merge-multiple: true
-      - name: Draft the release
+      - name: Draft the release, or publish a rolling build
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ needs.check.outputs.version }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
@@ -156,8 +179,23 @@ jobs:
           .NET is included. The installers are not signed, so Windows may warn about an unknown publisher.
           \`SHA256SUMS.txt\` has their checksums.
           EOF
+          published=$(gh release list --limit 1000 --exclude-drafts --json tagName,publishedAt --jq 'sort_by(.publishedAt) | reverse | .[].tagName')
           options=()
           if [[ "$VERSION" == *-* ]]; then options+=(--prerelease); fi
+          if [[ "$GITHUB_EVENT_NAME" = push ]]; then
+            { echo "Built by itself from [this commit](https://github.com/$GH_REPO/commit/$GITHUB_SHA). It passed the tests, but nobody has tried it yet."; echo; cat ../notes.md; } > ../rolling.md
+            # An r in front instead of a v: the betas up to 1.1.0-beta.3 would offer it to people who did not choose rolling.
+            gh release create "r$VERSION" --target "$GITHUB_SHA" --title "N1XLaunch Dev $VERSION" \
+              --notes-file ../rolling.md "${options[@]}" *-setup.exe SHA256SUMS.txt
+            # Keep this one and the two before it, for who is downloading one right now.
+            { grep -E '^r[0-9.]+-rolling\.[0-9]+$' <<< "$published" || true; } | tail -n +3 | while read -r old; do
+              gh release delete "$old" --yes --cleanup-tag < /dev/null
+            done
+            exit
+          fi
+          # The list of changes starts at the last release made by hand. The tags of rolling builds do not last.
+          last=$(grep -v -e -rolling <<< "$published" | head -n 1 || true)
+          if [[ -n "$last" ]]; then options+=(--notes-start-tag "$last"); fi
           gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "N1XLaunch Dev $VERSION" \
             --notes-file ../notes.md --generate-notes "${options[@]}" *-setup.exe SHA256SUMS.txt
           echo "The draft is on https://github.com/$GH_REPO/releases" >> "$GITHUB_STEP_SUMMARY"

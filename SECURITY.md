@@ -33,6 +33,7 @@ The launcher reads scripts and config files it did not write, so these are the r
 - Another user of the PC gets their script shown as one of your tools.
 - A cloned or downloaded folder takes the card, name or settings of another tool.
 - Starting or stopping a tool runs or ends a program that has nothing to do with it.
+- The launcher saves what a tool prints, or sends anything about your tools to another computer.
 - Another program can misuse the administrator step in `copilot-key.ps1`, or the certificate it trusts.
 - Text in a script or config file makes the launcher run something other than the tool on the card.
 

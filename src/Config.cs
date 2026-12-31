@@ -43,6 +43,8 @@ public class Config
     public string? OwnTheme { get; set; }
     /// <summary>The last version whose What's new was shown.</summary>
     public string? NewsSeen { get; set; }
+    /// <summary>Whether Check for updates gets rolling builds. Null until the user chooses: then the installed version decides.</summary>
+    public bool? Rolling { get; set; }
     /// <summary>A scan noted something that is worth saving.</summary>
     [JsonIgnore] public bool Unsaved { get; set; }
 

@@ -40,12 +40,21 @@ The header shows this PC's internal IP. Click it to copy it.
 
 ## Updates
 
-**Check for updates** installs the latest release, or the newest beta if you have a beta. It only contacts GitHub when
-you press it.
+**Check for updates** installs the newest version. It only contacts GitHub when you press it, and its question also lets you
+choose what you get:
 
-## Settings and logs
+- **Stable:** releases that were tried by hand. If you have a beta, you also get newer betas.
+- **Rolling:** every change, as soon as it passes the tests. More can go wrong, and there can be several a day.
 
-They are in `%LOCALAPPDATA%\N1XLaunchDev`, together with the script copies it makes.
+If you switch back to stable, you keep the build you have until a newer stable release comes out.
+
+## Settings and files
+
+Settings, script copies and the launcher's own errors (`errors.log`) are in `%LOCALAPPDATA%\N1XLaunchDev`.
+
+The launcher never saves what a tool prints, because that can be private, such as chats. When a tool stops with an error,
+run its script yourself to see the message. Older versions did save it, in the `logs` folder there. The launcher deletes
+those `.log` files when it opens.
 
 ## Uninstall
 

@@ -332,8 +332,6 @@ public partial class MainWindow
             Item("Copy LAN address  " + url, () => Copy(url));
         }
         if (vm.HasPage) Item("Open in browser", () => Browse(vm.Tool.OpenUrl), vm.Running);
-        var log = Runner.LogFile(vm.Tool);
-        if (vm.Tool.Kind == Kind.Server) Item("View log", () => Shell(log), File.Exists(log));
         if (Directory.Exists(vm.Tool.WorkDir)) Item("Open folder", () => OpenFolder(vm.Tool.WorkDir));
         menu.Items.Add(new Separator());
         Item(vm.Pinned ? "Unpin" : "Pin to top", () => { vm.Prefs.Pinned = !vm.Pinned; _config.Save(); ShowCards(); });

@@ -79,16 +79,7 @@ public partial class MainWindow
         UpdateButton.IsEnabled = false;
         try
         {
-            UpdateButton.Content = "Checking...";
-            var current = Release[0];
-            if (await Update.Check(current) is not { } update)
-            {
-                Tell("You have the latest version", "Version " + current);
-                return;
-            }
-            var text = $"You have version {current}. This downloads the installer from GitHub and opens it. " +
-                "The launcher closes while it installs; your tools keep running.";
-            if (await Ask($"Version {update.Version} is available", text, "Update", "Cancel") != 0) return;
+            if (await AskAboutUpdate() is not { } update) return;
             UpdateButton.Content = "Downloading...";
             Process.Start(await update.Download())?.Dispose();
         }
@@ -100,14 +91,45 @@ public partial class MainWindow
         finally { UpdateButton.Content = normal; UpdateButton.IsEnabled = true; }
     }
 
+    /// <summary>
+    /// Looks for an update and asks about it. The question can also switch between stable and rolling, and then it looks again.
+    /// Null when there is nothing to install.
+    /// </summary>
+    async Task<Update?> AskAboutUpdate()
+    {
+        var current = Release[0];
+        while (true)
+        {
+            UpdateButton.Content = "Checking...";
+            bool rolling = _config.Rolling ?? Update.IsRolling(current);
+            var update = await Update.Check(current, rolling);
+            var channel = rolling
+                ? "You get rolling builds: every change, as soon as it passes the tests."
+                : "You get stable releases. Rolling builds have every change sooner, but more can go wrong.";
+            var change = rolling ? "Switch to stable" : "Switch to rolling";
+
+            int answer = update == null
+                ? await Ask("You have the latest version", $"Version {current}. {channel}", "OK", change)
+                : await Ask($"Version {update.Version} is available", $"You have version {current}. This downloads the installer from GitHub " +
+                    $"and opens it. The launcher closes while it installs; your tools keep running.\n\n{channel}", "Update", change, "Cancel");
+            if (answer != 1) return answer == 0 ? update : null;
+            _config.Rolling = !rolling;
+            await SaveOrTell();
+        }
+    }
+
     async void NewsClick(object s, RoutedEventArgs e) => await ShowNews();
 
-    /// <summary>Shows What's new by itself the first time a version opens.</summary>
+    /// <summary>
+    /// Shows What's new by itself the first time a version opens. Rolling builds of the same version count as one, because
+    /// there can be several a day.
+    /// </summary>
     public async void ShowNewsOnce()
     {
-        if (_config.NewsSeen == Release[0] || _asking != null) return;
+        var version = Update.IsRolling(Release[0]) ? News()[0] + "-rolling" : Release[0];
+        if (_config.NewsSeen == version || _asking != null) return;
         await ShowNews();
-        _config.NewsSeen = Release[0];
+        _config.NewsSeen = version;
         try { _config.Save(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // it shows once more next time
     }
@@ -132,7 +154,9 @@ public partial class MainWindow
             });
         int a = await Ask("What's new in " + news[0], "", "Close", "Full release notes");
         Fields.Children.Clear();
-        if (a == 1) Browse("https://github.com/RevoltOfTheAtoms/N1XLAUNCH/releases/tag/v" + Release[0]);
+        // The page of a rolling build is deleted after a few newer ones, but its commits stay.
+        var page = Update.IsRolling(Release[0]) ? "commits/" + Release[^1] : "releases/tag/v" + Release[0];
+        if (a == 1) Browse("https://github.com/RevoltOfTheAtoms/N1XLAUNCH/" + page);
     }
 
     void DesktopClick(object s, RoutedEventArgs e) => WindowState = WindowState.Minimized;

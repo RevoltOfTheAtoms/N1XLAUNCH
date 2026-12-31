@@ -13,12 +13,13 @@ static class StartStopTests
     {
         await Test("Start passes a changed port as an option, once", async () =>
         {
-            var script = Script("args.bat", "@echo %*\r\n");
+            var output = Path.Combine(temp, "args.txt");
+            var script = Script("args.bat", $"@> \"{output}\" echo %*\r\n");
             async Task<string> Options(string args, int port)
             {
                 var tool = new Tool { Id = "args", Path = script, Args = args, Port = port, DefaultPort = 8000, Ports = PortMode.Args, PortArgs = "-p {port}" };
                 await Start(tool).WaitForExitAsync();
-                return File.ReadAllText(Runner.LogFile(tool)).Trim();
+                return File.ReadAllText(output).Trim();
             }
             Equal("run -p 8123 --quiet", await Options("run -p 8000 --quiet", 8123));
             Equal("run -p 8123", await Options("run", 8123));
@@ -53,17 +54,60 @@ static class StartStopTests
 
         await Test("A stop script works while the tool is running", async () =>
         {
-            var flag = Path.Combine(temp, "stop-now");
+            string flag = Path.Combine(temp, "stop-now"), running = Path.Combine(temp, "running");
             var tool = new Tool
             {
                 Id = "scripted",
-                Path = Script("start.ps1", $"'running'; while (-not (Test-Path '{flag}')) {{ Start-Sleep -Milliseconds 100 }}"),
+                Path = Script("start.ps1", $"'' > '{running}'; while (-not (Test-Path '{flag}')) {{ Start-Sleep -Milliseconds 100 }}"),
                 StopScript = Script("stop.bat", $"@echo stop> \"{flag}\"\r\n"),
             };
             var process = Start(tool);
-            await Until(() => new FileInfo(Runner.LogFile(tool)) is { Exists: true, Length: > 0 }, "the tool to start");
+            await Until(() => File.Exists(running), "the tool to start");
             await Runner.Stop(tool);
             await Until(() => process.HasExited, "the tool to end");
+        });
+
+        await Test("Nothing that a tool or its stop script prints is saved", async () =>
+        {
+            var data = Directory.CreateDirectory(Config.Dir).FullName;
+            string[] Files() => [.. Directory.GetFiles(data, "*", SearchOption.AllDirectories).Order()];
+            var before = Files();
+            var ran = Path.Combine(temp, "printed");
+            var print = $"@echo private chat\r\n@echo private chat 1>&2\r\n@echo x>> \"{ran}\"\r\n";
+            var tool = new Tool { Id = "private", Path = Script("private.bat", print), StopScript = Script("private-stop.bat", print) };
+            await Start(tool).WaitForExitAsync();
+            await Runner.Stop(tool);
+            Equal(2, File.ReadAllLines(ran).Length); // both really ran
+            Equal(string.Join("\n", before), string.Join("\n", Files()));
+            foreach (var file in Files()) Equal((file, false), (file, File.ReadAllText(file).Contains("private chat")));
+        });
+
+        await Test("A tool that the original N1XLaunch started is recognised", async () =>
+        {
+            Tool Make(string id) => new() { Id = id, Path = Script("by-original.bat", "@ping -n 60 127.0.0.1\r\n") };
+            var mark = $"set \"N1XLAUNCH_TOOL={Config.Original}\\by-original\"";
+            var process = Process.Start(new ProcessStartInfo("cmd.exe", $"/d /s /c \"{mark}&ping -n 60 127.0.0.1 > nul\"") { CreateNoWindow = true })!;
+            started.Add(process);
+            await Until(() => Check(Make("by-original")).Online, "the tool");
+            Equal(false, Check(Make("by-orig")).Online);
+            await Runner.Stop(Make("by-original"));
+            await Until(() => process.HasExited, "the tool to end");
+        });
+
+        await Test("Logs from older versions are deleted, and a tool that still writes one is recognised", async () =>
+        {
+            var logs = Directory.CreateDirectory(Path.Combine(Config.Dir, "logs")).FullName;
+            foreach (var name in new[] { "tool.log", "tool.stop.log", "mine.txt" }) File.WriteAllText(Path.Combine(logs, name), "private chat");
+            var tool = new Tool { Id = "older", Path = Script("older.bat", "@ping -n 60 127.0.0.1\r\n") };
+            var process = Process.Start(new ProcessStartInfo("cmd.exe", $"/d /s /c \"\"{tool.Path}\" > \"{logs}\\older.log\" 2>&1 < nul\"") { CreateNoWindow = true })!;
+            started.Add(process);
+            await Until(() => File.Exists(Path.Combine(logs, "older.log")) && Check(tool).Online, "the older tool");
+            Runner.DeleteOldLogs();
+            Equal("mine.txt, older.log", string.Join(", ", Directory.GetFiles(logs).Select(Path.GetFileName).Order())); // one is not the launcher's, one is in use
+            await Runner.Stop(tool);
+            await Until(() => process.HasExited, "the older tool to end");
+            File.Delete(Path.Combine(logs, "mine.txt"));
+            await Until(() => { Runner.DeleteOldLogs(); return !Directory.Exists(logs); }, "the folder to go");
         });
 
         await Test("A stop script that fails is reported", async () =>
@@ -128,7 +172,7 @@ static class StartStopTests
                 Equal(false, Runner.ScriptCopy(tool, lan: false) == tool.Path); // it has to be a copy, or this shows nothing
                 var process = Start(tool);
                 await Until(() => Check(tool).Online || process.HasExited, id + " to open its port");
-                if (process.HasExited) throw new Exception(id + ": " + File.ReadAllText(Runner.LogFile(tool)));
+                if (process.HasExited) throw new Exception($"{id} ended with code {process.ExitCode}");
                 await Runner.Stop(tool);
                 await Until(() => process.HasExited, id + " to end");
             }
@@ -154,9 +198,9 @@ static class StartStopTests
         {
             var folder = Directory.CreateDirectory(Path.Combine(temp, "planted")).FullName;
             foreach (var name in new[] { "powershell.exe", "cmd.exe" }) File.Copy(Path.Combine(Environment.SystemDirectory, "hostname.exe"), Path.Combine(folder, name));
-            var tool = new Tool { Id = "planted", WorkDir = folder, Path = Script(@"planted\start.ps1", "'the real script'") };
+            var tool = new Tool { Id = "planted", WorkDir = folder, Path = Script(@"planted\start.ps1", "'the real script' > ran.txt") };
             await Start(tool).WaitForExitAsync();
-            Equal("the real script", File.ReadAllText(Runner.LogFile(tool)).Trim());
+            Equal("the real script", File.ReadAllText(Path.Combine(folder, "ran.txt")).Trim());
         });
 
         await Test("Stop leaves the program that a tool was started from, such as Explorer", async () =>

@@ -12,9 +12,31 @@ public static class Runner
 
     // ---- Start ----
 
-    public static string LogFile(Tool t) => Path.Combine(Config.Dir, "logs", t.Id + ".log");
-    /// <summary>Separate, because a running tool keeps its own log locked. The dot keeps it apart from the log of a tool called "x-stop".</summary>
-    static string StopLogFile(Tool t) => Path.Combine(Config.Dir, "logs", t.Id + ".stop.log");
+    /// <summary>
+    /// Goes in the command line of every tool that a launcher starts, to recognise it later. The settings folder keeps the
+    /// launchers of one PC apart.
+    /// </summary>
+    public static string Mark(string settings, string id) => $"set \"N1XLAUNCH_TOOL={settings}\\{id}";
+
+    /// <summary>
+    /// Deletes what older versions saved: everything that tools printed, which can be private, such as chats. A tool that
+    /// still runs since then keeps its file locked, so that one goes another time.
+    /// </summary>
+    public static void DeleteOldLogs()
+    {
+        var logs = Path.Combine(Config.Dir, "logs");
+        try
+        {
+            if (!Directory.Exists(logs)) return;
+            foreach (var file in Directory.GetFiles(logs).Where(f => f.EndsWith(".log", StringComparison.OrdinalIgnoreCase)))
+            {
+                try { File.Delete(file); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
+            if (!Directory.EnumerateFileSystemEntries(logs).Any()) Directory.Delete(logs);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
 
     /// <summary>Returns the process to watch while the tool starts, or null when Windows opens it.</summary>
     public static Process? Start(Tool t, bool lan)
@@ -25,7 +47,7 @@ public static class Runner
         else
         {
             bool copy = t.Lan == LanMode.Script || t.Ports == PortMode.Script && HasNewPort(t);
-            return Hidden(t, copy ? ScriptCopy(t, lan) : t.Path, StartOptions(t, lan), LogFile(t));
+            return Hidden(t, copy ? ScriptCopy(t, lan) : t.Path, StartOptions(t, lan), Mark(Config.Dir, t.Id) + "\"&");
         }
         return null;
     }
@@ -82,18 +104,16 @@ public static class Runner
     /// <summary>What PowerShell needs to run a script. By default Windows does not allow scripts.</summary>
     static string PowerShellArgs(string script, string args) => $"-NoProfile -ExecutionPolicy Bypass -File \"{script}\" {args}";
 
-    /// <summary>Runs without a window. cmd does the logging, so the tool keeps running if the launcher closes.</summary>
-    static Process Hidden(Tool t, string file, string args, string log)
+    /// <summary>Runs without a window. What it prints can be private, so that is thrown away, never read or saved.</summary>
+    static Process Hidden(Tool t, string file, string args, string mark = "")
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(log)!);
         var run = LaunchScript.IsPowerShell(file) ? $"\"{Native.PowerShell}\" {PowerShellArgs(file, args)}" : $"\"{file}\" {args}";
-        var info = new ProcessStartInfo(Native.Cmd, $"/d /s /c \"{run} > \"{log}\" 2>&1 < nul\"")
+        var info = new ProcessStartInfo(Native.Cmd, $"/d /s /c \"{mark}{run} > nul 2>&1 < nul\"")
         {
             UseShellExecute = false, CreateNoWindow = true,
             WorkingDirectory = t.WorkDir != "" ? t.WorkDir : Path.GetDirectoryName(t.Path)!,
         };
         info.Environment[RootVariable] = Path.GetDirectoryName(t.Path) ?? "";
-        info.Environment["PYTHONUNBUFFERED"] = "1";
         info.Environment["PYTHONIOENCODING"] = "utf-8";
         return Process.Start(info)!;
     }
@@ -167,15 +187,14 @@ public static class Runner
 
     static async Task RunStopScript(Tool t)
     {
-        var log = StopLogFile(t);
-        using var p = Hidden(t, t.StopScript, "", log);
+        using var p = Hidden(t, t.StopScript, "");
         using var limit = new CancellationTokenSource(StopLimit);
         try { await p.WaitForExitAsync(limit.Token); }
         catch (OperationCanceledException)
         {
-            throw new InvalidOperationException($"The stop script is still busy after {StopLimit.TotalMinutes:0.#} minutes. The details are in {log}");
+            throw new InvalidOperationException($"The stop script is still busy after {StopLimit.TotalMinutes:0.#} minutes: {t.StopScript}");
         }
-        if (p.ExitCode != 0) throw new InvalidOperationException($"The stop script failed. The details are in {log}");
+        if (p.ExitCode != 0) throw new InvalidOperationException($"The stop script failed with code {p.ExitCode}. Run it yourself to see why: {t.StopScript}");
     }
 
     /// <summary>The browser that End leaves open. Null for the one that Windows opens web pages with.</summary>

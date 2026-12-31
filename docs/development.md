@@ -14,9 +14,14 @@ The [Copilot key](copilot-key.md#from-source) has its own script.
 
 ## Branches
 
-- `dev` is this project. All work goes here.
-- `main` is an exact copy of the [original](https://github.com/retr0gr4d3/N1XLAUNCH). Do not commit to it. Its changes reach
-  `dev` by merging `main`.
+- `dev` is this project, with its own name, look and structure. All work goes here.
+- `main` is an exact copy of the [original](https://github.com/retr0gr4d3/N1XLAUNCH). Do not commit to it.
+- A change for the original goes on a branch from `main`, with a pull request to the original. Never start it from `dev`, or
+  it brings everything in `dev` along.
+
+Merge `main` into `dev` when the original has something new, and always before a stable release: small merges are easy.
+`git log dev..main` shows what is new. In a conflict, `dev` keeps its own structure: put what the change does where that code
+is now, and leave out what does not fit this project.
 
 ## Make a change
 
@@ -62,7 +67,15 @@ The launcher also has commands for testing. They only print when their output go
 | `--port ID NUMBER` | Changes the port |
 | `--signin on\|off` | Switches opening at sign-in |
 
-## Make a release
+## Releases
+
+Both kinds are built from `dev` by `.github/workflows/release.yml`, which runs the tests and tries both installers first.
+
+- **Rolling:** every push that changes more than documents is published by itself, as a pre-release such as
+  `1.2.0-rolling.57`. Only the newest three are kept. Their tags start with `r`, not `v`.
+- **Stable:** made by hand when `dev` is ready, with the steps below. A beta such as `1.2.0-beta.1` is made the same way.
+
+### Make a stable release
 
 1. Update `src/whats-new.txt`, which the launcher shows once after an update. The first line is the version without
    `-beta.1`, and has to match `<Version>` in `src/N1XLaunch.csproj`. Each other line is one change that people will
@@ -71,3 +84,5 @@ The launcher also has commands for testing. They only print when their output go
    runs the tests, builds and tries both installers, and puts them in a draft release.
 3. Add the technical details to the draft's notes. What's new links to them.
 4. Check the draft and publish it. That also creates the tag.
+5. After a full release, raise `<Version>` and the first line of `src/whats-new.txt` to the next version. Until then no
+   rolling builds are made, because they would count as older than the release.
