@@ -11,7 +11,7 @@ at Windows' own list of processes and open ports every two seconds, so what a ca
 |---|---|---|
 | Tool | `src/Model.cs` | What the launcher knows about a tool: its script, port, folder and how to share it |
 | Discovery | `src/Discovery.cs` | Searches the PC and makes a `Tool` for everything it finds. It only reads. |
-| Runner | `src/Runner.cs` | Checks, starts and stops a tool, and changes its network setting |
+| Runner | `src/Runner.cs` | Checks, starts and stops a tool |
 | Card | `src/ToolVm.cs` | One tool as the window shows it: its state, texts and buttons |
 
 ## The window
@@ -53,6 +53,7 @@ processes, but not your browser.
 | `src/Themes/` | Colours, fonts and shapes of each theme |
 | `src/Files.cs` | Opens files that came with a tool, and refuses any that lead to another computer |
 | `src/Trust.cs` | Who made a tool's files and who can change them, for the question before the first start |
+| `src/ToolSettings.cs` | The address and port in a tool's own files. Ollama and vLLM keep them there, so it changes those. |
 | `src/LaunchScript.cs` | Finds the address and port in the text of a launch script, and changes them in a copy |
 | `src/Info.cs` | The details behind a card's info button |
 | `src/Native.cs` | All calls to Windows: processes, ports, icons |

@@ -38,7 +38,7 @@ public static class Info
     static (string Folder, string Exe) Install(Tool t)
     {
         static string Dir(string f) => Path.GetDirectoryName(f) ?? "";
-        if (t.Known == "vllm") return (Discovery.VllmRoot() ?? "", "");
+        if (t.Known == "vllm") return (ToolSettings.VllmRoot() ?? "", "");
         if (t.Known == "unsloth") return (Dir(Dir(t.Path)), t.Path);
         if (t.Kind == Kind.Terminal) return (Dir(t.Path), t.Path);
         if (t.InStartMenu)

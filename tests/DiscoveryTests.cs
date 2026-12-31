@@ -157,7 +157,7 @@ static class DiscoveryTests
         {
             foreach (var (value, shared, port) in new (string?, bool, int)[] { (null, false, 11434), ("", false, 11434), ("127.0.0.1", false, 11434), ("localhost:9000", false, 9000), ("0.0.0.0", true, 11434),
                 (":11434", true, 11434), ("0.0.0.0:9000", true, 9000), ("http://192.168.1.5", true, 80), ("https://127.0.0.1", false, 443), ("[::1]:9000", false, 9000), ("[::]", true, 11434), ("::1", false, 11434), ("http://0.0.0.0:9000/path", true, 9000) })
-                Equal((value, shared, port), (value, Discovery.OllamaHost(value).Shared, Discovery.OllamaHost(value).Port));
+                Equal((value, shared, port), (value, ToolSettings.OllamaHost(value).Shared, ToolSettings.OllamaHost(value).Port));
             return Task.CompletedTask;
         });
     }

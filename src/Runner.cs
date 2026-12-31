@@ -10,7 +10,7 @@ namespace N1XLaunch;
 /// <summary>Sure is false when only the name of a program says that it is this tool.</summary>
 public record Status(bool Online, bool OnNetwork, List<int> Pids, string PortTakenBy, bool Sure = true);
 
-/// <summary>Everything the launcher does to a tool: check it, start it, stop it, change its network setting.</summary>
+/// <summary>Everything the launcher does to a tool: check it, start it and stop it.</summary>
 public static class Runner
 {
     const RegexOptions I = RegexOptions.IgnoreCase;
@@ -293,53 +293,7 @@ public static class Runner
         }
     }
 
-    // ---- LAN setting ----
-
-    /// <summary>What the tool's own files say now. Null when only the launcher's setting decides.</summary>
-    public static bool? ReadLan(Tool t)
-    {
-        // vLLM listens on every address when host: is empty.
-        static bool Wide(string yaml) => Regex.Match(yaml, @"(?m)^host:[ \t]*([^\s#]*)") is { Success: true } m
-            && (m.Groups[1].Value.Trim('"', '\'') is "" or "null" or "~" || LaunchScript.IsShared(m.Groups[1].Value));
-        try
-        {
-            switch (t.Lan)
-            {
-                case LanMode.Ollama: return Native.Sql(Discovery.OllamaDb, "select expose from settings") == 1;
-                case LanMode.VllmYaml:
-                    return Discovery.VllmProfiles().Any(f => Wide(File.ReadAllText(f)));
-                case LanMode.Script:
-                    var dir = Path.GetDirectoryName(t.Path)!;
-                    var code = LaunchScript.Code(Files.Read(dir, Path.GetFileName(t.Path)), LaunchScript.IsPowerShell(t.Path));
-                    // Relative to the script's folder, which is also where the script runs.
-                    return LaunchScript.Shares(code, LaunchScript.ProgramIn(code))
-                        ?? (LaunchScript.VllmFile(code) is { } yaml && Wide(Files.Read(dir, yaml.Replace("$PSScriptRoot", "."))));
-                case LanMode.Args when t.Known == "sillytavern":
-                    return Regex.IsMatch(Files.Read(t.WorkDir, "config.yaml"), @"(?m)^listen:\s*true");
-            }
-        }
-        catch (Exception) { } // whatever is wrong with its files, the tool still gets a card
-        return null;
-    }
-
-    /// <summary>Tools that keep the setting in their own files, so it also applies when they are started elsewhere.</summary>
-    public static bool StoresLan(Tool t) => t.Lan is LanMode.Ollama or LanMode.VllmYaml;
-
-    public static void WriteLan(Tool t, bool lan)
-    {
-        if (t.Lan == LanMode.Ollama)
-            Native.Sql(Discovery.OllamaDb, $"update settings set expose = {(lan ? 1 : 0)}", write: true);
-        else if (t.Lan == LanMode.VllmYaml)
-            foreach (var f in Discovery.VllmProfiles().ToList())
-                File.WriteAllText(f, Regex.Replace(File.ReadAllText(f), @"(?m)^host:(?:[ \t]+[^\s#]+)?", "host: " + LaunchScript.Host(lan)));
-    }
-
-    /// <summary>Sets the port in every vLLM Monitor profile.</summary>
-    public static void WritePort(int port)
-    {
-        foreach (var f in Discovery.VllmProfiles().ToList())
-            File.WriteAllText(f, Regex.Replace(File.ReadAllText(f), @"(?m)^port:[ \t]*\d+", "port: " + port));
-    }
+    // ---- This PC's own address ----
 
     /// <summary>This laptop's address on the home network: the adapter that has a gateway.</summary>
     public static string LanAddress()

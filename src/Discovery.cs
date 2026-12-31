@@ -142,39 +142,19 @@ public static class Discovery
     {
         var exe = Path.Combine(Local, @"Programs\Ollama\ollama app.exe");
         if (!File.Exists(exe)) return null;
-        bool canSwitch = false, on = false;
-        try { on = Native.Sql(OllamaDb, "select expose from settings") == 1; canSwitch = File.Exists(OllamaDb); } catch (InvalidOperationException) { }
+        var shares = ToolSettings.OllamaShares();
+        bool canSwitch = shares != null;
         // Ollama follows this Windows variable whenever its own network setting is off, so then the switch could not keep it local.
-        var (shared, port) = OllamaHost(Environment.GetEnvironmentVariable("OLLAMA_HOST"));
+        var (shared, port) = ToolSettings.OllamaHost(Environment.GetEnvironmentVariable("OLLAMA_HOST"));
         bool variable = shared || port != 11434;
         return new()
         {
             Id = "ollama", Known = "ollama", Name = "Ollama", Description = "Local model server", Path = exe, WorkDir = Path.GetDirectoryName(exe)!,
-            Port = on ? 11434 : port, Owner = @"\\Ollama\\", Process = @"\\ollama app\.exe|\\ollama\.exe""?\s+serve", ApiOnly = true,
+            Port = shares == true ? 11434 : port, Owner = @"\\Ollama\\", Process = @"\\ollama app\.exe|\\ollama\.exe""?\s+serve", ApiOnly = true,
             Icon = new[] { "app.ico", "ollama.exe" }.Select(f => Path.Combine(Path.GetDirectoryName(exe)!, f)).FirstOrDefault(File.Exists) ?? exe,
             Lan = canSwitch && !variable ? LanMode.Ollama : LanMode.None, LanNote = variable ? "Set by OLLAMA_HOST" : canSwitch ? "" : "Set in Ollama's settings",
         };
     }
-
-    /// <summary>What OLLAMA_HOST says, read the way Ollama does: [scheme://]host[:port][/path]. Without a host it means every address.</summary>
-    public static (bool Shared, int Port) OllamaHost(string? value)
-    {
-        int port = 11434;
-        var s = (value ?? "").Trim();
-        if (s.Split("://", 2) is [var scheme, var rest]) { s = rest; port = scheme == "https" ? 443 : 80; }
-        s = s.Split('/')[0];
-        if (s == "") return (false, port);
-        // An IPv6 address has colons of its own, and needs brackets when a port follows.
-        int colon = s.LastIndexOf(':');
-        if (colon >= 0 && (s.IndexOf(':') == colon || s[..colon].EndsWith(']')))
-        {
-            port = Tool.ParsePort(s[(colon + 1)..]) ?? port;
-            s = s[..colon];
-        }
-        return (!LaunchScript.IsLocal(s), port);
-    }
-
-    public static string OllamaDb => Path.Combine(Local, @"Ollama\db.sqlite");
 
     static Tool? SillyTavern(string dir, HashSet<string> claimed, List<StartApp> apps)
     {
@@ -183,7 +163,7 @@ public static class Discovery
         return new()
         {
             Id = "sillytavern", Known = "sillytavern", Found = dir, Name = "SillyTavern", Description = "Character chat", Path = Path.Combine(dir, "Start.bat"),
-            Args = "--browserLaunchEnabled false", WorkDir = dir, Port = YamlPort(Path.Combine(dir, "config.yaml")) ?? 8000,
+            Args = "--browserLaunchEnabled false", WorkDir = dir, Port = ToolSettings.YamlPort(Path.Combine(dir, "config.yaml")) ?? 8000,
             Owner = Inside(dir), Lan = LanMode.Args, LanArgs = "--listen {lan}", Ports = PortMode.Args, PortArgs = "--port {port}",
             Icon = apps.FirstOrDefault(a => a.Name == "SillyTavern")?.Parsing ?? "",
         };
@@ -193,29 +173,14 @@ public static class Discovery
     {
         var app = apps.FirstOrDefault(a => a.Name == "vLLM Monitor");
         if (app == null) return null;
-        var profiles = VllmProfiles().ToList();
+        var profiles = ToolSettings.VllmProfiles().ToList();
         return new()
         {
             Id = "vllm", Known = "vllm", Name = "vLLM", Description = "Pick a model in vLLM Monitor", Path = app.Parsing, Icon = app.Parsing, OpensManager = true,
-            Port = profiles.Select(YamlPort).FirstOrDefault(p => p != null) ?? 8000,
+            Port = profiles.Select(ToolSettings.YamlPort).FirstOrDefault(p => p != null) ?? 8000,
             Owner = @"vLLM for RTX Spark", Lan = profiles.Count > 0 ? LanMode.VllmYaml : LanMode.None, LanNote = "Set in the vLLM profile",
-            Ports = profiles.Any(p => YamlPort(p) != null) ? PortMode.VllmYaml : PortMode.None,
+            Ports = profiles.Any(p => ToolSettings.YamlPort(p) != null) ? PortMode.VllmYaml : PortMode.None,
         };
-    }
-    /// <summary>The newest installed version's folder.</summary>
-    public static string? VllmRoot()
-    {
-        var root = Path.Combine(Local, @"Programs\vLLM for RTX Spark");
-        return !Directory.Exists(root) ? null : Directory.GetDirectories(root).Where(d => Version.TryParse(Path.GetFileName(d), out _))
-            .MaxBy(d => Version.Parse(Path.GetFileName(d)));
-    }
-    /// <summary>Profiles of the newest installed version that already name a host.</summary>
-    public static IEnumerable<string> VllmProfiles()
-    {
-        var newest = VllmRoot();
-        var configs = newest == null ? "" : Path.Combine(newest, "configs");
-        return !Directory.Exists(configs) ? [] :
-            Directory.EnumerateFiles(configs, "*.yaml", SearchOption.AllDirectories).Where(f => Regex.IsMatch(File.ReadAllText(f), @"(?m)^host:")).Order();
     }
 
     static Tool? Unsloth()
@@ -376,7 +341,4 @@ public static class Discovery
     static string? OnPath(string cmd) =>
         (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries).Append(Path.Combine(Home, @".local\bin"))
             .SelectMany(d => new[] { ".exe", ".cmd" }.Select(x => Path.Combine(d.Trim('"'), cmd + x))).FirstOrDefault(f => Path.IsPathFullyQualified(f) && File.Exists(f));
-
-    public static int? YamlPort(string file) =>
-        Tool.ParsePort(Regex.Match(Files.Read(Path.GetDirectoryName(file)!, Path.GetFileName(file)), @"(?m)^port:\s*(\d+)").Groups[1].Value);
 }

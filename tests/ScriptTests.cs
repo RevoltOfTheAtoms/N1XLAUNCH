@@ -22,7 +22,7 @@ static class ScriptTests
             void Case(string listen, bool shared, string expected)
             {
                 var tool = new Tool { Id = "comfy", Path = Script("comfy.bat", $"python ComfyUI\\main.py{listen} --auto-launch\r\npause\r\n"), Lan = LanMode.Script };
-                Equal(shared, Runner.ReadLan(tool));
+                Equal(shared, ToolSettings.ReadLan(tool));
                 Equal($"python ComfyUI\\main.py{expected} --auto-launch\r\npause\r\n", File.ReadAllText(Runner.ScriptCopy(tool, lan: false)));
             }
             Case(" --cpu --listen", true, " --cpu --listen=127.0.0.1");
@@ -39,7 +39,7 @@ static class ScriptTests
         {
             // The \\?\ form also starts like a network path, and works without a second PC.
             var config = Script("model.yaml", "host: 0.0.0.0\n");
-            bool? Lan(string path) => Runner.ReadLan(new() { Path = Script("vllm.bat", $"vllm serve --config \"{path}\"\r\n"), Lan = LanMode.Script });
+            bool? Lan(string path) => ToolSettings.ReadLan(new() { Path = Script("vllm.bat", $"vllm serve --config \"{path}\"\r\n"), Lan = LanMode.Script });
             Equal(true, Lan("model.yaml"));
             Equal(false, Lan(@"\\?\" + config));
             Equal(false, Lan("//?/" + config));
@@ -64,7 +64,7 @@ static class ScriptTests
             foreach (var (host, shared) in new[] { ("127.0.0.1", false), ("localhost", false), ("0.0.0.0", true), ("192.168.1.5", true), ("\"::\" # all", true), ("", true) })
             {
                 Script("shared.yaml", $"host: {host}\nport: 8000\n");
-                Equal((host, (bool?)shared), (host, Runner.ReadLan(new() { Path = Script("shared.bat", "vllm serve --config shared.yaml\r\n"), Lan = LanMode.Script })));
+                Equal((host, (bool?)shared), (host, ToolSettings.ReadLan(new() { Path = Script("shared.bat", "vllm serve --config shared.yaml\r\n"), Lan = LanMode.Script })));
             }
             return Task.CompletedTask;
         });

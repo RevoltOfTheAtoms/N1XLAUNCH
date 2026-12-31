@@ -61,11 +61,11 @@ public class ToolVm : INotifyPropertyChanged
     public bool Pinned => Saved is { Pinned: true };
     public bool Trusted => Saved is { Trusted: true };
 
-    public void RefreshLan() => LanWanted = (Runner.StoresLan(Tool) ? null : Saved?.Lan) ?? Runner.ReadLan(Tool) ?? false;
+    public void RefreshLan() => LanWanted = (ToolSettings.StoresLan(Tool) ? null : Saved?.Lan) ?? ToolSettings.ReadLan(Tool) ?? false;
 
     public void SetLan(bool lan)
     {
-        if (Runner.StoresLan(Tool)) Runner.WriteLan(Tool, lan); else Prefs.Lan = lan;
+        if (ToolSettings.StoresLan(Tool)) ToolSettings.WriteLan(Tool, lan); else Prefs.Lan = lan;
         LanWanted = lan;
         Changed();
     }
@@ -73,7 +73,7 @@ public class ToolVm : INotifyPropertyChanged
     /// <summary>Stores the port for the next start.</summary>
     public void SetPort(int port)
     {
-        if (Tool.Ports == PortMode.VllmYaml) Runner.WritePort(port);
+        if (Tool.Ports == PortMode.VllmYaml) ToolSettings.WritePort(port);
         else if (Tool.Custom) _config.Custom.First(t => t.Id == Tool.Id).Port = port;
         else Prefs.Port = port == Tool.DefaultPort ? null : port;
         Tool.Port = port;
