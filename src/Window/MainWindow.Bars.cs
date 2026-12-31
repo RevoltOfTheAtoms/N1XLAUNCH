@@ -79,16 +79,7 @@ public partial class MainWindow
         UpdateButton.IsEnabled = false;
         try
         {
-            UpdateButton.Content = "Checking...";
-            var current = Release[0];
-            if (await Update.Check(current) is not { } update)
-            {
-                Tell("You have the latest version", "Version " + current);
-                return;
-            }
-            var text = $"You have version {current}. This downloads the installer from GitHub and opens it. " +
-                "The launcher closes while it installs; your tools keep running.";
-            if (await Ask($"Version {update.Version} is available", text, "Update", "Cancel") != 0) return;
+            if (await AskAboutUpdate() is not { } update) return;
             UpdateButton.Content = "Downloading...";
             Process.Start(await update.Download())?.Dispose();
         }
@@ -98,6 +89,38 @@ public partial class MainWindow
             Tell("Could not update", x is OperationCanceledException ? "GitHub did not answer in time. Try again." : x.Message);
         }
         finally { UpdateButton.Content = normal; UpdateButton.IsEnabled = true; }
+    }
+
+    /// <summary>
+    /// Looks for an update and asks about it. The question can also switch between stable and beta, and then it looks again.
+    /// Null when there is nothing to install.
+    /// </summary>
+    async Task<Update?> AskAboutUpdate()
+    {
+        var current = Release[0];
+        while (true)
+        {
+            UpdateButton.Content = "Checking...";
+            bool beta = _config.Beta ?? Update.IsBeta(current);
+            var update = await Update.Check(current, beta);
+            var channel = beta
+                ? "You get betas: new versions to try before their full release."
+                : "You get stable releases. Betas come sooner, but more can go wrong.";
+            var change = beta ? "Switch to stable" : "Switch to beta";
+
+            int answer = update == null
+                ? await Ask("You have the latest version", $"Version {current}. {channel}", "OK", change)
+                : await Ask($"Version {update.Version} is available", $"You have version {current}. This downloads the installer from GitHub " +
+                    $"and opens it. The launcher closes while it installs; your tools keep running.\n\n{channel}", "Update", change, "Cancel");
+            if (answer == 0 && update != null && beta)
+            {
+                _config.Beta = true; // or the full release of a beta would bring its user back to stable
+                await SaveOrTell();
+            }
+            if (answer != 1) return answer == 0 ? update : null;
+            _config.Beta = !beta;
+            await SaveOrTell();
+        }
     }
 
     async void NewsClick(object s, RoutedEventArgs e) => await ShowNews();

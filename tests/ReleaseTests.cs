@@ -27,7 +27,7 @@ static class ReleaseTests
             throw new Exception("A missing installer was not noticed");
         });
 
-        await Test("A beta is updated to the newest beta or full release", () =>
+        await Test("The beta channel gets the newest beta or full release", () =>
         {
             static string Json(params string[] versions) => "[" + string.Join(",", versions.Select(v =>
                 $$"""{"tag_name":"v{{v}}","assets":[{"name":"N1XLaunchDev-{{v}}-x64-setup.exe","browser_download_url":"a","digest":"b"}]}""")) + "]";
@@ -37,6 +37,10 @@ static class ReleaseTests
             Finds("1.2.0-beta.1", "1.1.0-beta.2", "1.1.0", "1.2.0-beta.1");
             Finds(null, "1.1.0-beta.10", "1.1.0-beta.10", "1.1.0-beta.9", "1.0.0");
             Finds(null, "1.1.0-beta.1");
+            // From stable to beta, and back: a beta then waits for the next full release.
+            Finds("1.2.0-beta.1", "1.1.0", "1.2.0-beta.1");
+            Equal(null, Update.Read(Json("1.1.0")[1..^1], "1.2.0-beta.1", "x64"));
+            Equal("1.2.0", Update.Read(Json("1.2.0")[1..^1], "1.2.0-beta.1", "x64")?.Version);
             return Task.CompletedTask;
         });
 
