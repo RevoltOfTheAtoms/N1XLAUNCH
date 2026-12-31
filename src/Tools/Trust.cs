@@ -31,13 +31,18 @@ public static class Trust
     /// Why the user should think twice before the first start of a tool. Null when there is no reason, or when Windows asks
     /// by itself.
     /// </summary>
-    public static string? Doubt(Tool t)
+    public static string? Doubt(Tool t) =>
+        Doubt(t.Path, windowsAsks: t.Kind == Kind.App && !LaunchScript.IsPowerShell(t.Path)) ?? StopDoubt(t);
+
+    /// <summary>The same for the stop script alone, because a tool can be stopped that was started outside the launcher.</summary>
+    public static string? StopDoubt(Tool t) => Doubt(t.StopScript, windowsAsks: false);
+
+    static string? Doubt(string file, bool windowsAsks)
     {
-        if (!Path.IsPathFullyQualified(t.Path)) return null; // a Start menu entry
-        if (Others().Count > 0 && OthersCanChange(t))
-            return $"Other users of this PC can change its files, which are in {Path.GetDirectoryName(t.Path)}. Moving it to your own user folder prevents that.";
-        bool windowsAsks = t.Kind == Kind.App && !LaunchScript.IsPowerShell(t.Path);
-        return !windowsAsks && Downloaded(t.Path) ? $"Windows marked {Path.GetFileName(t.Path)} as downloaded from the internet, and would normally warn before it runs." : null;
+        if (!Path.IsPathFullyQualified(file)) return null; // a Start menu entry, or no stop script
+        if (Others().Count > 0 && OthersCanChange(file))
+            return $"Other users of this PC can change its files, which are in {Path.GetDirectoryName(file)}. Moving it to your own user folder prevents that.";
+        return !windowsAsks && Downloaded(file) ? $"Windows marked {Path.GetFileName(file)} as downloaded from the internet, and would normally warn before it runs." : null;
     }
 
     public static bool Downloaded(string file)
@@ -47,10 +52,10 @@ public static class Trust
     }
 
     /// <summary>
-    /// Whether other users can change the file that starts a tool, or add files next to it. Windows allows that by default
+    /// Whether other users can change a file that the launcher runs, or add files next to it. Windows allows that by default
     /// for folders directly on C:\, whoever made them. False when the permissions cannot be read.
     /// </summary>
-    public static bool OthersCanChange(Tool t)
+    public static bool OthersCanChange(string file)
     {
         const int write = 0x2 | 0x4 | 0x40 | 0x10000 | 0x40000 | 0x80000 | 0x10000000 | 0x40000000; // add, delete, change permissions or owner
         // Everyone, anyone signed in, the Users and Guests groups, or another person. 500 and 512 are administrators.
@@ -62,7 +67,7 @@ public static class Trust
         const AccessControlSections parts = AccessControlSections.Access | AccessControlSections.Owner;
         try
         {
-            return Open(new FileInfo(t.Path).GetAccessControl(parts)) || Open(new DirectoryInfo(Path.GetDirectoryName(t.Path)!).GetAccessControl(parts));
+            return Open(new FileInfo(file).GetAccessControl(parts)) || Open(new DirectoryInfo(Path.GetDirectoryName(file)!).GetAccessControl(parts));
         }
         catch (SystemException) { return false; } // such as a drive that has no permissions
     }

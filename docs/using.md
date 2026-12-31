@@ -21,7 +21,8 @@ row at the top.
 - **Stop:** ends the tool and everything it started, except your browser. An app gets 5 seconds to close by itself. It
   stays open if it still shows a window, such as a question about unsaved work.
 
-The launcher asks before the first start of a script that was downloaded, or that other users of the PC can change.
+The launcher asks before the first start of a tool whose start or stop script was downloaded, or can be changed by
+other users of the PC. It also asks before it runs such a stop script for a tool that you started yourself.
 
 The header shows this PC's internal IP. Click it to copy it.
 

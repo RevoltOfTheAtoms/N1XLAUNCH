@@ -43,7 +43,7 @@ static class DiscoveryTests
         {
             var folder = Directory.CreateDirectory(Path.Combine(temp, "shared folder"));
             var tool = new Tool { Path = Script(@"shared folder\start.bat", "") };
-            Equal(false, Trust.OthersCanChange(tool));
+            Equal(false, Trust.OthersCanChange(tool.Path));
             void Allow(System.Security.AccessControl.FileSystemRights rights)
             {
                 var security = folder.GetAccessControl();
@@ -52,9 +52,9 @@ static class DiscoveryTests
                 folder.SetAccessControl(security);
             }
             Allow(System.Security.AccessControl.FileSystemRights.ReadAndExecute);
-            Equal(false, Trust.OthersCanChange(tool));
+            Equal(false, Trust.OthersCanChange(tool.Path));
             Allow(System.Security.AccessControl.FileSystemRights.Modify); // the default on C:\
-            Equal(true, Trust.OthersCanChange(tool));
+            Equal(true, Trust.OthersCanChange(tool.Path));
             return Task.CompletedTask;
         });
 
@@ -173,6 +173,13 @@ static class DiscoveryTests
             Equal(null, Trust.Doubt(tool));
             File.WriteAllText(tool.Path + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
             Equal(true, Trust.Doubt(tool)?.Contains("downloaded from the internet"));
+            Equal(null, Trust.StopDoubt(tool));
+
+            // A stop script runs too, so it counts even when the start script is fine.
+            tool = new() { Path = Script("fine.bat", "@echo hi\r\n"), StopScript = Script("downloaded-stop.bat", "@echo bye\r\n") };
+            Equal((null, null), (Trust.Doubt(tool), Trust.StopDoubt(tool)));
+            File.WriteAllText(tool.StopScript + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
+            Equal((true, true), (Trust.Doubt(tool)?.Contains("downloaded-stop.bat"), Trust.StopDoubt(tool)?.Contains("downloaded-stop.bat")));
             return Task.CompletedTask;
         });
 

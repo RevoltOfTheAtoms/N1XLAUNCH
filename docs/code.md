@@ -49,12 +49,13 @@ for each tool.
 **When you press Start:**
 
 1. `MainWindow.MainClick` calls `StartTool`.
-2. `StartTool` asks first if the port is taken, or if the script was downloaded or can be changed by others.
+2. `StartTool` asks first if the port is taken, or if the start or stop script was downloaded or can be changed by
+   others.
 3. `Runner.Start` runs the tool without a window and writes its output to a log file.
 4. The card shows **Starting** until a check finds the tool on its port.
 
-**When you press Stop:** `Runner.Stop` runs the tool's own stop script if it has one. Otherwise it ends the tool's
-processes, but not your browser.
+**When you press Stop:** `StopTool` asks the same about the stop script, unless you already said yes. `Runner.Stop` runs
+that script if the tool has one. Otherwise it ends the tool's processes, but not your browser.
 
 ## The other files
 

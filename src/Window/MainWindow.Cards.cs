@@ -98,13 +98,7 @@ public partial class MainWindow
             if (vm.State == State.Online && !t.OpensManager) return;
             if (vm.PortTakenBy != "" && !await AskAboutTakenPort(vm)) return;
         }
-        if (!vm.Trusted && await Task.Run(() => Trust.Doubt(t)) is { } doubt)
-        {
-            var text = doubt + " Starting it runs it with your permissions, so only do that when you trust it.";
-            if (await Ask($"Start {t.Name}?", text, "Cancel", "Start anyway") != 1) return;
-            vm.Prefs.Trusted = true;
-            _config.Save();
-        }
+        if (!vm.Trusted && await Task.Run(() => Trust.Doubt(t)) is { } doubt && !await AskToTrust(vm, "Start", doubt)) return;
         try
         {
             var p = Runner.Start(t, vm.LanWanted);
@@ -230,8 +224,20 @@ public partial class MainWindow
 
     async void StopClick(object sender, RoutedEventArgs e) => await StopTool(Vm(sender));
 
+    /// <summary>Asks before the first time that a doubtful script runs. The answer is kept for this tool.</summary>
+    async Task<bool> AskToTrust(ToolVm vm, string action, string doubt)
+    {
+        var what = action == "Stop" ? "Stopping it runs its stop script" : "Starting it runs it";
+        var text = $"{doubt} {what} with your permissions, so only do that when you trust it.";
+        if (await Ask($"{action} {vm.Name}?", text, "Cancel", action + " anyway") != 1) return false;
+        vm.Prefs.Trusted = true;
+        _config.Save();
+        return true;
+    }
+
     async Task<bool> StopTool(ToolVm vm)
     {
+        if (!vm.Trusted && await Task.Run(() => Trust.StopDoubt(vm.Tool)) is { } doubt && !await AskToTrust(vm, "Stop", doubt)) return false;
         vm.OpenWhenReady = false;
         bool starting = vm.State == State.Starting;
         vm.Set(State.Stopping);
