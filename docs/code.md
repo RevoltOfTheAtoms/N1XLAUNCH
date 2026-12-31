@@ -53,6 +53,7 @@ processes, but not your browser.
 | `src/Cli.cs` | The [commands for testing](development.md#test) |
 | `src/App.xaml` | How buttons, switches and menus look |
 | `src/Themes/` | Colours, fonts and shapes of each theme |
+| `src/KnownTools.cs` | The tools that the launcher knows by name, with all that is special about each |
 | `src/Config.cs` | The user's settings, and loading and saving them |
 | `src/Files.cs` | Opens files that came with a tool, and refuses any that lead to another computer |
 | `src/Trust.cs` | Who made a tool's files and who can change them, for the question before the first start |
@@ -70,8 +71,8 @@ processes, but not your browser.
 
 | You want to | Start in |
 |---|---|
-| Find another desktop app or command-line agent | `KnownApps` or `KnownCommands` at the top of `src/Discovery.cs` |
-| Support a tool that needs its own rules | `Scan` in `src/Discovery.cs`; `SillyTavern` is a short example |
+| Find another desktop app or command-line agent | `Apps` or `Commands` at the top of `src/KnownTools.cs` |
+| Support a tool that needs its own rules | `src/KnownTools.cs`: write a method that finds it and add that to `Searches`. `SillyTavern` is a short example. |
 | Change what a card says | "What the card shows" in `src/ToolVm.cs` |
 | Change the look | `src/Themes/`, then `src/App.xaml` |
 | Add a setting | `src/Config.cs` |

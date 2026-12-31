@@ -10,42 +10,8 @@ namespace N1XLaunch;
 public static class Discovery
 {
     static readonly string Home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-    static readonly string Local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
     static readonly string Docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
     const RegexOptions I = RegexOptions.IgnoreCase;
-
-    // Desktop AI apps, matched by exact Start menu name.
-    static readonly (string Pattern, string About)[] KnownApps =
-    {
-        ("Pinokio", "Installs and runs AI apps"),
-        ("Hermes Agent", "AI agent"),
-        ("OpenClaw", "Personal AI assistant"),
-        ("LM Studio", "Local model runner"),
-        ("Jan", "Local model chat"),
-        ("GPT4All", "Local model chat"),
-        ("AnythingLLM", "Chat with documents"),
-        ("Msty.*", "Local model chat"),
-        ("Cherry Studio", "Model chat"),
-        ("Open WebUI", "Model chat"),
-        ("Stability Matrix", "Image generation manager"),
-        ("Invoke( Community Edition)?|InvokeAI", "Image generation"),
-        ("Claude", "Claude desktop app"),
-        ("ChatGPT", "ChatGPT desktop app"),
-        ("Codex", "Coding agent"),
-        ("(Microsoft )?Copilot", "Microsoft assistant"),
-        ("Cursor", "AI code editor"),
-        ("Windsurf", "AI code editor"),
-        ("OpenCode", "Coding agent"),
-    };
-
-    static readonly (string Command, string Name, string About)[] KnownCommands =
-    {
-        ("claude", "Claude Code", "Coding agent"),
-        ("codex", "Codex CLI", "Coding agent"),
-        ("gemini", "Gemini CLI", "Coding agent"),
-        ("opencode", "OpenCode", "Coding agent"),
-        ("aider", "Aider", "Coding agent"),
-    };
 
     static readonly Regex ScriptName = new(@"^(start|launch|run|webui)([-_ ].*)?\.(bat|cmd|ps1)$", I);
     static readonly Regex AiWords = new(@"llama[-.]?(server|cpp)|\bvllm\b|\bollama\b|comfyui|\bLLMs?\b|language model|stable.?diffusion|" +
@@ -71,22 +37,17 @@ public static class Discovery
         List<string> folders = [];
         Try(() => folders = SearchFolders(config));
 
-        foreach (var dir in folders) Try(() => Add(ComfyUi(dir, claimed)));
-        Try(() => Add(Ollama()));
-        foreach (var dir in folders) Try(() => Add(SillyTavern(dir, claimed, apps)));
-        Try(() => Add(Vllm(apps)));
-        Try(() => Add(Unsloth()));
-        Try(() => Add(Paperclip()));
+        foreach (var find in KnownTools.Searches(folders, apps, claimed)) Try(() => Add(find()));
         foreach (var dir in folders)
             Try(() =>
             {
                 if (claimed.Contains(dir)) return;
                 foreach (var t in Scripts(dir)) Add(t);
             });
-        foreach (var (pattern, about) in KnownApps)
+        foreach (var (pattern, about) in KnownTools.Apps)
             foreach (var a in apps.Where(a => Regex.IsMatch(a.Name, $"^({pattern})$", I)))
                 Add(App(a, about));
-        foreach (var (cmd, name, about) in KnownCommands)
+        foreach (var (cmd, name, about) in KnownTools.Commands)
             if (OnPath(cmd) is { } exe)
                 Add(new()
                 {
@@ -122,7 +83,7 @@ public static class Discovery
             foreach (var t in found) t.Name += $" ({(shortName ? Path.GetFileName(t.Found) : t.Found)})";
         }
         // The name is enough to recognise the only ComfyUI, however it was started. Several need their folder too.
-        if (tools.Where(t => t.Known == "comfyui").ToList() is { Count: > 1 } several)
+        foreach (var several in tools.Where(t => t.Rules.OwnerIsName).GroupBy(t => t.Owner).Where(g => g.Count() > 1).ToList())
             foreach (var t in several) t.Owner = Inside(t.WorkDir);
     }
 
@@ -132,100 +93,6 @@ public static class Discovery
     /// </summary>
     public static string Inside(string folder) =>
         Regex.Escape(folder.TrimEnd('\\')).Replace(@"\\", @"[\\/]") + @"(?:[\\/""']|\s*$|\s+(?:--?\w|/\w|""))";
-
-    // ---- Tools that need specific handling ----
-
-    static Tool? ComfyUi(string dir, HashSet<string> claimed)
-    {
-        if (!Files.LocalFile(dir, @"ComfyUI\main.py")) return null;
-        var bat = new[] { "launch.bat", "run_nvidia_gpu.bat" }.FirstOrDefault(f => Files.Read(dir, f) != "");
-        if (bat == null) return null;
-        claimed.Add(dir); claimed.Add(Path.Combine(dir, "ComfyUI"));
-        return new()
-        {
-            Id = "comfyui", Known = "comfyui", Name = "ComfyUI", Description = "Image and video generation",
-            Path = Path.Combine(dir, bat), WorkDir = dir, Found = dir, Owner = "ComfyUI",
-            Port = FindPort(LaunchScript.Code(Files.Read(dir, bat), false)) ?? 8188,
-            Lan = LanMode.Script, Ports = PortMode.Script,
-        };
-    }
-
-    static Tool? Ollama()
-    {
-        var exe = Path.Combine(Local, @"Programs\Ollama\ollama app.exe");
-        if (!File.Exists(exe)) return null;
-        var shares = ToolSettings.OllamaShares();
-        bool canSwitch = shares != null;
-        // Ollama follows this Windows variable whenever its own network setting is off, so then the switch could not keep it local.
-        var (shared, port) = ToolSettings.OllamaHost(Environment.GetEnvironmentVariable("OLLAMA_HOST"));
-        bool variable = shared || port != 11434;
-        var folder = Path.GetDirectoryName(exe)!;
-        return new()
-        {
-            Id = "ollama", Known = "ollama", Name = "Ollama", Description = "Local model server", ApiOnly = true,
-            Path = exe, WorkDir = folder, Owner = @"\\Ollama\\", Process = @"\\ollama app\.exe|\\ollama\.exe""?\s+serve",
-            Icon = new[] { "app.ico", "ollama.exe" }.Select(f => Path.Combine(folder, f)).FirstOrDefault(File.Exists) ?? exe,
-            Port = shares == true ? 11434 : port,
-            Lan = canSwitch && !variable ? LanMode.Ollama : LanMode.None,
-            LanNote = variable ? "Set by OLLAMA_HOST" : canSwitch ? "" : "Set in Ollama's settings",
-        };
-    }
-
-    static Tool? SillyTavern(string dir, HashSet<string> claimed, List<StartApp> apps)
-    {
-        if (!Files.LocalFile(dir, "server.js") || !Files.LocalFile(dir, "Start.bat") || !Files.LocalFile(dir, @"default\config.yaml")) return null;
-        claimed.Add(dir);
-        return new()
-        {
-            Id = "sillytavern", Known = "sillytavern", Name = "SillyTavern", Description = "Character chat",
-            Path = Path.Combine(dir, "Start.bat"), Args = "--browserLaunchEnabled false", WorkDir = dir, Found = dir, Owner = Inside(dir),
-            Port = ToolSettings.YamlPort(Path.Combine(dir, "config.yaml")) ?? 8000,
-            Lan = LanMode.Args, LanArgs = "--listen {lan}", Ports = PortMode.Args, PortArgs = "--port {port}",
-            Icon = apps.FirstOrDefault(a => a.Name == "SillyTavern")?.Parsing ?? "",
-        };
-    }
-
-    static Tool? Vllm(List<StartApp> apps)
-    {
-        var app = apps.FirstOrDefault(a => a.Name == "vLLM Monitor");
-        if (app == null) return null;
-        var profiles = ToolSettings.VllmProfiles().ToList();
-        return new()
-        {
-            Id = "vllm", Known = "vllm", Name = "vLLM", Description = "Pick a model in vLLM Monitor", OpensManager = true,
-            Path = app.Parsing, Icon = app.Parsing, Owner = "vLLM for RTX Spark",
-            Port = profiles.Select(ToolSettings.YamlPort).FirstOrDefault(p => p != null) ?? 8000,
-            Lan = profiles.Count > 0 ? LanMode.VllmYaml : LanMode.None, LanNote = "Set in the vLLM profile",
-            Ports = profiles.Any(p => ToolSettings.YamlPort(p) != null) ? PortMode.VllmYaml : PortMode.None,
-        };
-    }
-
-    static Tool? Unsloth()
-    {
-        var exe = Path.Combine(Home, @".unsloth\studio\bin\unsloth.exe");
-        if (!File.Exists(exe)) return null;
-        var app = Path.Combine(Local, @"Unsloth Studio (Desktop)\unsloth-studio.exe");
-        return new()
-        {
-            Id = "unsloth", Known = "unsloth", Name = "Unsloth Studio", Description = "Train and run models",
-            Path = exe, Args = "studio -p 8888 --no-cloudflare", WorkDir = Home, Owner = "unsloth",
-            Port = 8888, Lan = LanMode.Args, LanArgs = "-H {host}", Ports = PortMode.Args, PortArgs = "-p {port}",
-            Icon = File.Exists(app) ? app : exe,
-        };
-    }
-
-    static Tool? Paperclip()
-    {
-        var start = Path.Combine(Docs, "Start-Paperclip.ps1");
-        if (!File.Exists(start)) return null;
-        var stop = Path.Combine(Docs, "Stop-Paperclip.ps1");
-        return new()
-        {
-            Id = "paperclip", Known = "paperclip", Name = "Paperclip", Description = "AI company, runs in Linux",
-            Path = start, Args = "-NoBrowser", WorkDir = Docs, Owner = "wslrelay|wslhost", StopScript = File.Exists(stop) ? stop : "",
-            Port = 3100, LanNote = "Set up for this PC only",
-        };
-    }
 
     // ---- Launch scripts in the user's own folders ----
 
@@ -329,7 +196,7 @@ public static class Discovery
     ];
 
     /// <summary>The port in a script or README, by the pattern that says it most clearly.</summary>
-    static int? FindPort(string text)
+    public static int? FindPort(string text)
     {
         foreach (var p in PortPatterns)
             if (Tool.ParsePort(Regex.Match(text, p, I).Groups[1].Value) is { } port) return port;
@@ -369,7 +236,7 @@ public static class Discovery
 
     // ---- Start menu ----
 
-    record StartApp(string Name, string Id, string Target) { public string Parsing => @"shell:AppsFolder\" + Id; }
+    public record StartApp(string Name, string Id, string Target) { public string Parsing => @"shell:AppsFolder\" + Id; }
 
     static List<StartApp> StartApps()
     {

@@ -79,8 +79,7 @@ public static class ToolSettings
                     // Relative to the script's folder, which is also where the script runs.
                     return LaunchScript.Shares(code, LaunchScript.ProgramIn(code))
                         ?? (LaunchScript.VllmFile(code) is { } yaml && Wide(Files.Read(dir, yaml.Replace("$PSScriptRoot", "."))));
-                case LanMode.Args when t.Known == "sillytavern":
-                    return Regex.IsMatch(Files.Read(t.WorkDir, "config.yaml"), @"(?m)^listen:\s*true");
+                case LanMode.Args: return t.Rules.Shares?.Invoke();
             }
         }
         catch (Exception) { } // whatever is wrong with its files, the tool still gets a card

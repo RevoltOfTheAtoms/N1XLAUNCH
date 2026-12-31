@@ -110,6 +110,29 @@ static class DiscoveryTests
             return Task.CompletedTask;
         });
 
+        await Test("What is special about a known tool reaches its card, and two of them are told apart", () =>
+        {
+            string Make(string parent, params (string File, string Text)[] files)
+            {
+                var folder = Path.Combine(temp, "known", parent);
+                foreach (var (file, text) in files) File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(folder, file))!).FullName, Path.GetFileName(file)), text);
+                return folder;
+            }
+            string Comfy(string parent, string version) => Make(parent, (@"ComfyUI\main.py", ""), ("launch.bat", "python ComfyUI\\main.py --port 8190\r\n"), (@"ComfyUI\comfyui_version.py", $"__version__ = \"{version}\"\n"));
+            string one = Comfy("comfy-one", "1.2.3"), two = Comfy("comfy-two", "4.5.6");
+            var tavern = Make("tavern", ("server.js", ""), ("Start.bat", "node server.js %*\r\n"), (@"default\config.yaml", ""), ("config.yaml", "listen: true\nport: 8010\n"));
+
+            var tools = Discovery.Scan(new() { Folders = { Path.Combine(temp, "known") } });
+            Tool In(string folder) => tools.Single(t => t.WorkDir == folder); // one card each, so none for its launch script
+            string? Version(Tool t) => Info.For(t, new(false, false, [], ""), false).Rows.FirstOrDefault(r => r.Label == "Version").Value;
+            Equal((8190, "1.2.3", "4.5.6"), (In(one).Port, Version(In(one)), Version(In(two))));
+            Equal((Discovery.Inside(one), Discovery.Inside(two)), (In(one).Owner, In(two).Owner));
+            Equal((8010, true), (In(tavern).Port, ToolSettings.ReadLan(In(tavern))));
+            File.WriteAllText(Path.Combine(tavern, "config.yaml"), "listen: false\n");
+            Equal(false, ToolSettings.ReadLan(In(tavern)));
+            return Task.CompletedTask;
+        });
+
         await Test("Every card has an id of its own, whatever folders are called", () =>
         {
             string Folder(string parent, string name) => Path.Combine(temp, "ids", parent, name);

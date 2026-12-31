@@ -17,7 +17,7 @@ public static class Info
 
         var (folder, exe) = Install(t);
         var used = LaunchScript.IsPowerShell(t.Path) ? ScriptPaths(t.Path).Where(Directory.Exists).ToList() : [];
-        Row("Installed in", t.StopScript != "" && t.Known == "paperclip" ? Linux(t.Path) : folder);
+        Row("Installed in", t.Rules.Place?.Invoke() ?? folder);
         Row("Version", Version(t, folder, exe));
         if (used.Count > 0) Row("Folders it uses", string.Join("\n", used));
         if (!t.InStartMenu) Row("Started by", t.Path);
@@ -45,8 +45,8 @@ public static class Info
     static (string Folder, string Exe) Install(Tool t)
     {
         static string Dir(string f) => Path.GetDirectoryName(f) ?? "";
-        if (t.Known == "vllm") return (ToolSettings.VllmRoot() ?? "", "");
-        if (t.Known == "unsloth") return (Dir(Dir(t.Path)), t.Path);
+        var program = t.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? t.Path : "";
+        if (t.Rules.Folder is { } own) return (own(), program);
         if (t.Kind == Kind.Terminal) return (Dir(t.Path), t.Path);
         if (t.InStartMenu)
         {
@@ -59,7 +59,7 @@ public static class Info
             var exe = ScriptPaths(t.Path).FirstOrDefault(p => p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(p));
             if (exe != null) return (Dir(exe), exe);
         }
-        return (Dir(t.Path), t.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? t.Path : "");
+        return (Dir(t.Path), program);
     }
 
     /// <summary>Full paths written in a script, with $env:NAME filled in.</summary>
@@ -70,12 +70,6 @@ public static class Info
             Regex.Replace(path, @"^\$env:(\w+)", v => Environment.GetEnvironmentVariable(v.Groups[1].Value) ?? v.Value, I);
         return Regex.Matches(code, @"['""]((?:[A-Z]:|\$env:\w+)\\[^'""\r\n]+)['""]", I).Select(m => Fill(m.Groups[1].Value))
             .Where(p => Files.StaysLocal("", p)).Distinct();
-    }
-
-    static string Linux(string script)
-    {
-        var distro = Regex.Match(File.ReadAllText(script), @"\$distro\s*=\s*'([^']+)'");
-        return distro.Success ? $"Linux (WSL), {distro.Groups[1].Value}" : "Linux (WSL)";
     }
 
     /// <summary>Store apps: Windows records each package's folder in the registry.</summary>
@@ -93,20 +87,13 @@ public static class Info
 
     static string Version(Tool t, string folder, string exe)
     {
-        string Find(string file, string pattern) =>
-            Regex.Match(Files.Read(folder, file), pattern) is { Success: true } m ? m.Groups[1].Value : "";
         try
         {
-            if (t.Known == "vllm") return Path.GetFileName(folder);
-            if (t.Known == "comfyui") return Find(@"ComfyUI\comfyui_version.py", @"__version__\s*=\s*""([^""]+)""");
-            var packages = Path.Combine(folder, @"unsloth_studio\Lib\site-packages");
-            if (t.Known == "unsloth" && Directory.Exists(packages))
-                return Directory.EnumerateDirectories(packages, "unsloth-*.dist-info")
-                    .Select(d => Path.GetFileName(d)["unsloth-".Length..^".dist-info".Length]).FirstOrDefault() ?? "";
+            if (t.Rules.Version?.Invoke() is { } own) return own;
             if (Regex.Match(folder, @"\\WindowsApps\\[^\\_]+_([\d.]+)_", I) is { Success: true } pkg) return pkg.Groups[1].Value;
             if (exe != "" && File.Exists(exe))
                 return FileVersionInfo.GetVersionInfo(exe).ProductVersion?.Split('+')[0] is { Length: > 0 } v ? v : Listed(folder);
-            return Find("package.json", @"""version""\s*:\s*""([^""]+)""");
+            return Regex.Match(Files.Read(folder, "package.json"), @"""version""\s*:\s*""([^""]+)""").Groups[1].Value;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ""; }
     }

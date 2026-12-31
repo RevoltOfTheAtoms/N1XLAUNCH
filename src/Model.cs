@@ -27,6 +27,21 @@ public enum PortMode
     VllmYaml,   // the port: line in vLLM Monitor's profiles
 }
 
+/// <summary>What is different about one tool. A rule that is left out works as for any other tool.</summary>
+public record ToolRules
+{
+    /// <summary>The folder it is installed in, when that is not the folder of its program.</summary>
+    public Func<string>? Folder { get; init; }
+    /// <summary>Where it is installed in words, when that is not a folder on Windows.</summary>
+    public Func<string>? Place { get; init; }
+    /// <summary>Its version. Null to look for it as for any other tool.</summary>
+    public Func<string?>? Version { get; init; }
+    /// <summary>Whether its own settings share it on the network, for a tool that takes its address as an option.</summary>
+    public Func<bool>? Shares { get; init; }
+    /// <summary>Tool.Owner is only a name. That is enough for one such tool, but does not tell two apart.</summary>
+    public bool OwnerIsName { get; init; }
+}
+
 public class Tool
 {
     public string Id { get; set; } = "";
@@ -58,8 +73,8 @@ public class Tool
     public bool ApiOnly { get; set; }
     public bool Custom { get; set; }
 
-    /// <summary>Which of the tools with special handling this is. Never set for other folders, whatever they are called.</summary>
-    [JsonIgnore] public string Known { get; set; } = "";
+    /// <summary>What is special about a known tool. Never set for other folders, whatever they are called.</summary>
+    [JsonIgnore] public ToolRules Rules { get; set; } = new();
     /// <summary>The folder or script that a search found. Empty for apps, commands and tools added by hand.</summary>
     [JsonIgnore] public string Found { get; set; } = "";
     /// <summary>Programs that the launch script names. One of them can hold the port without any sign of the script.</summary>
