@@ -95,69 +95,70 @@ public partial class MainWindow
 
     void FooterResized(object s, SizeChangedEventArgs e) => ShowVersion();
 
-    /// <summary>Shows the version and the channel. A narrow window has no room for the commit too, which the tooltip also has.</summary>
+    /// <summary>Shows the version and the channel. A narrow window only has room for a short text; the tooltips have the rest.</summary>
     void ShowVersion()
     {
-        bool narrow = Footer.ActualWidth < 1050;
+        bool narrow = Footer.ActualWidth < 1150;
         foreach (var button in Footer.Children.OfType<Button>()) button.Padding = narrow ? new(6, 5, 6, 5) : new(12, 5, 12, 5);
-        Build.Content = $"Dev v{Release[0]} · {(GetsBetas ? "Beta" : "Stable")}" + (!narrow && Release.Length > 1 ? " · " + Release[1][..7] : "");
+        Build.Content = $"Dev v{Release[0]}" + (!narrow && Release.Length > 1 ? " · " + Release[1][..7] : "");
+        ChannelButton.Content = (narrow ? "" : "Channel: ") + (GetsBetas ? "Beta" : "Stable");
     }
 
-    /// <summary>
-    /// Looks for an update and asks about it. The question can also switch between stable and beta, and then it looks again.
-    /// Null when there is nothing to install.
-    /// </summary>
+    /// <summary>Looks for an update and asks about it. Null when there is nothing to install.</summary>
     async Task<Update?> AskAboutUpdate()
     {
-        const int Switch = 2; // after the buttons
         var current = Release[0];
-        while (true)
+        UpdateButton.Content = "Checking...";
+        bool beta;
+        Update? update;
+        do update = await Update.Check(current, beta = GetsBetas);
+        while (beta != GetsBetas); // the channel changed meanwhile
+        if (update == null)
         {
-            UpdateButton.Content = "Checking...";
-            bool beta = GetsBetas;
-            var update = await Update.Check(current, beta);
-            if (_asking != null) return null; // another question opened meanwhile, and it may use the fields too
-
-            AddChannels(beta, () => Answer(Switch));
-            int answer = update != null
-                ? await Ask($"Version {update.Version} is available", $"You have version {current}. This downloads the installer from GitHub " +
-                    "and opens it. The launcher closes while it installs; your tools keep running.", "Update", "Cancel")
-                : !beta && Update.IsBeta(current)
-                    ? await Ask("No newer stable release", $"You keep version {current} until a newer full release comes out.", "OK")
-                    : await Ask("You have the latest version", "Version " + current, "OK");
-            Fields.Children.Clear();
-
-            if (answer == Switch) _config.Beta = !beta;
-            else if (answer == 0 && update != null && beta) _config.Beta = true; // or the full release of a beta would bring its user back to stable
-            else return answer == 0 ? update : null;
-            ShowVersion();
-            await SaveOrTell();
-            if (answer == 0) return update;
+            if (!beta && Update.IsBeta(current)) Tell("No newer stable release", $"You keep version {current} until a newer full release comes out.");
+            else Tell("You have the latest version", "Version " + current);
+            return null;
         }
+        if (await Ask($"Version {update.Version} is available", $"You have version {current}. This downloads the installer from GitHub " +
+            "and opens it. The launcher closes while it installs; your tools keep running.", "Update", "Cancel") != 0) return null;
+        if (beta)
+        {
+            _config.Beta = true; // or the full release of a beta would bring its user back to stable
+            await SaveOrTell();
+        }
+        return update;
     }
 
-    /// <summary>Adds the choice between stable and beta to the next question.</summary>
-    void AddChannels(bool beta, Action changed)
+    /// <summary>Lets the user choose between stable and beta. This does not need GitHub, so it also works when a check fails.</summary>
+    async void ChannelClick(object s, RoutedEventArgs e)
     {
+        if (_asking != null) return;
         var choices = new UniformGrid { Rows = 1 };
+        var about = new TextBlock { Foreground = (Brush)FindResource("Dim"), TextWrapping = TextWrapping.Wrap, Margin = new(0, 8, 0, 0) };
+        void Explain() => about.Text = GetsBetas ? "New versions to try before their full release. More can go wrong." : "Full releases only.";
         foreach (var name in new[] { "Stable", "Beta" })
         {
-            var choice = new RadioButton { Content = name, IsChecked = beta == (name == "Beta") };
-            choice.Checked += (_, _) => changed();
+            var choice = new RadioButton { Content = name, IsChecked = GetsBetas == (name == "Beta") };
+            choice.Checked += (_, _) =>
+            {
+                _config.Beta = name == "Beta";
+                Explain();
+                ShowVersion();
+                try { _config.Save(); }
+                catch (Exception x) when (x is IOException or UnauthorizedAccessException) { } // tried again, and told, when the question closes
+            };
             choices.Children.Add(choice);
         }
+        Explain();
         var box = new Border { Child = choices, BorderThickness = new(1), Padding = new(3), Margin = new(0, 8, 0, 0) };
         box.SetResourceReference(Border.BackgroundProperty, "FieldBg");
         box.SetResourceReference(Border.BorderBrushProperty, "FieldLine");
         box.SetResourceReference(Border.CornerRadiusProperty, "ButtonRadius");
         Fields.Children.Add(box);
-        Fields.Children.Add(new TextBlock
-        {
-            Text = beta ? "New versions to try before their full release. More can go wrong." : "Full releases only.",
-            Foreground = (Brush)FindResource("Dim"),
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new(0, 8, 0, 0),
-        });
+        Fields.Children.Add(about);
+        await Ask("Update channel", "", "Close");
+        Fields.Children.Clear();
+        await SaveOrTell();
     }
 
     async void NewsClick(object s, RoutedEventArgs e) => await ShowNews();
