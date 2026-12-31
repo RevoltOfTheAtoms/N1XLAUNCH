@@ -61,6 +61,15 @@ static class SettingsTests
             two.For("two").Port = 2; // it still does not know what the other one saved
             two.Save();
             var now = Config.Load();
+            now.For("new").Hidden = true; // both know nothing of this tool yet
+            now.Save();
+            one.For("new").Lan = true;
+            one.Save();
+            now = Config.Load();
+            Equal((true, true), (now.For("new").Hidden, now.For("new").Lan));
+            now.For("new").Hidden = false;
+            now.Save();
+            Equal(false, Config.Load().For("new").Hidden);
             Equal(("New", null, 8123), (now.For("both").Name, now.For("both").Lan, now.For("both").Port));
             Equal((1, 2, 0), (now.For("one").Port, now.For("two").Port, now.Folders.Count));
 

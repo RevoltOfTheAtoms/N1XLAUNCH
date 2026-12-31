@@ -8,7 +8,10 @@ namespace N1XLaunch;
 /// <summary>Each has a file with the same name in the Themes folder.</summary>
 public enum Theme { N1X, KickRoCSS }
 
-/// <summary>The user's changes to a detected tool. Null means "use what was detected".</summary>
+/// <summary>
+/// The user's changes to a detected tool. Null means "use what was detected". Null and false are not written, so that a save
+/// does not mistake them for a change.
+/// </summary>
 public class Override
 {
     /// <summary>Where the tool was found when these changes were made. Another tool with the same id does not get them.</summary>
@@ -17,12 +20,12 @@ public class Override
     public string? Args { get; set; }
     public int? Port { get; set; }
     public bool? Lan { get; set; }
-    public bool Hidden { get; set; }
-    public bool Pinned { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool Hidden { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool Pinned { get; set; }
     /// <summary>The user chose to start it after a warning.</summary>
-    public bool Trusted { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool Trusted { get; set; }
     /// <summary>The same for its stop script. Trusted alone can be from before that was asked about.</summary>
-    public bool StopTrusted { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool StopTrusted { get; set; }
 }
 
 /// <summary>Everything the launcher remembers, and the file it is in.</summary>
