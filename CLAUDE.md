@@ -11,3 +11,5 @@ Only for AI:
 - Work in small steps that were agreed first. Do not add unrelated fixes or features.
 - Run `/code-review` on a substantial change before pushing it.
 - Nothing goes to the original repository unless the owner of this fork asks for it.
+- Never put a link to a Claude session in a commit, a pull request or a file. `.claude/settings.json` turns off the setting that
+  adds it.
