@@ -42,8 +42,17 @@ public partial class MainWindow
         }
         Fields.Children.Clear();
         if (newPort != t.Port) await ChangePort(vm, newPort, couldSetPort: couldSetPort);
-        _config.Save();
+        await SaveEdit();
         Scan();
+    }
+
+    async Task SaveEdit()
+    {
+        try { _config.Save(); }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException)
+        {
+            await Ask("The changes were not saved", x.Message + " They last until the launcher closes.", "OK");
+        }
     }
 
     /// <summary>A batch file that never uses %* would silently ignore extra options.</summary>
@@ -70,11 +79,7 @@ public partial class MainWindow
         }
         if (moved) vm.Prefs.Trusted = false; // that answer was about the old folder
         t.SetUp(n.Name, n.File, n.Port, n.Args, n.Lan);
-        try { _config.Save(); }
-        catch (Exception x) when (x is IOException or UnauthorizedAccessException)
-        {
-            await Ask("The changes were not saved", x.Message + " They last until the launcher closes.", "OK");
-        }
+        await SaveEdit();
         Scan(); // makes a new card, so a check still running with the old settings cannot change it
         if (restart && _tools.FirstOrDefault(v => v.Tool.Id == t.Id) is { } now) await StartTool(now);
     }
