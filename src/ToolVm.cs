@@ -123,7 +123,7 @@ public class ToolVm : INotifyPropertyChanged
     public string Name => Tool.Name;
     public string Description => Tool.Description;
     /// <summary>What the card starts. Names can come from a README, so the file itself must be easy to see.</summary>
-    public string? Source => Tool.Path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase) ? null : Tool.Path;
+    public string? Source => Tool.InStartMenu ? null : Tool.Path;
     public string Initials => string.Concat(Tool.Name.Split(' ', '-', '(').Where(w => w != "" && char.IsLetterOrDigit(w[0])).Take(2).Select(w => char.ToUpper(w[0])));
     public bool NoIcon => Icon == null;
     public bool HasStatus => Tool.Kind != Kind.Terminal;

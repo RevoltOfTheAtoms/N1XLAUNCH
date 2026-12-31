@@ -139,7 +139,7 @@ public partial class App : Application
         if (a[0] == "--port")
         {
             if (!vm.Tool.CanSetPort) throw new InvalidOperationException($"The port of {vm.Name} cannot be changed from here.");
-            if (!int.TryParse(a[2], out int port) || port is < 1 or > 65535) throw new ArgumentException("The port must be from 1 to 65535.");
+            if (Tool.ParsePort(a[2]) is not { } port) throw new ArgumentException("The port must be from 1 to 65535.");
             vm.SetPort(port); config.Save();
         }
         Console.WriteLine("ok");

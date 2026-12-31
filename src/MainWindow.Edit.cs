@@ -14,7 +14,7 @@ public partial class MainWindow
     {
         var t = vm.Tool;
         if (t.Custom) { await EditCustom(vm); return; }
-        bool takesArgs = t.Kind == Kind.Server && !t.OpensManager && !t.Path.StartsWith("shell:") && TakesArgs(t.Path);
+        bool takesArgs = t.Kind == Kind.Server && !t.OpensManager && !t.InStartMenu && TakesArgs(t.Path);
         var name = Field("Name", t.Name);
         var portLabel = t.CanSetPort ? "Port" : "Port the launcher checks and opens (change it in the tool itself too)";
         var port = t.Kind == Kind.Server ? Field(portLabel, PortText(t)) : null;

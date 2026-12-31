@@ -28,6 +28,9 @@ public static class LaunchScript
     // The first is a command. The second also matches lines such as "if exist ComfyUI\main.py", so it is only the fallback.
     static readonly Regex[] ComfyCommands = [new(@"\b(?:python[\w.]*|py|uv)\b.*\bmain\.py\b['""]?", Safe), new(@"ComfyUI\\main\.py\b['""]?", Safe)];
 
+    /// <summary>PowerShell reads a script differently from cmd, and Windows needs help to run one.</summary>
+    public static bool IsPowerShell(string file) => file.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase);
+
     // ---- What a script does ----
 
     /// <summary>

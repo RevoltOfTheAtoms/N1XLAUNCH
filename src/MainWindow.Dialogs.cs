@@ -60,9 +60,13 @@ public partial class MainWindow
     {
         port = 0;
         if (box == null || box.Text.Trim() == "") return true;
-        if (int.TryParse(box.Text, out port) && port is > 0 and < 65536) return true;
-        PortError(box);
-        return false;
+        if (Tool.ParsePort(box.Text) is not { } valid)
+        {
+            PortError(box);
+            return false;
+        }
+        port = valid;
+        return true;
     }
 
     static void PortError(TextBox box)

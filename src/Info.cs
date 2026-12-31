@@ -16,11 +16,11 @@ public static class Info
         void Row(string label, string? value) { if (!string.IsNullOrWhiteSpace(value)) rows.Add((label, value)); }
 
         var (folder, exe) = Install(t);
-        var used = t.Path.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase) ? ScriptPaths(t.Path).Where(Directory.Exists).ToList() : [];
+        var used = LaunchScript.IsPowerShell(t.Path) ? ScriptPaths(t.Path).Where(Directory.Exists).ToList() : [];
         Row("Installed in", t.StopScript != "" && t.Known == "paperclip" ? Linux(t.Path) : folder);
         Row("Version", Version(t, folder, exe));
         if (used.Count > 0) Row("Folders it uses", string.Join("\n", used));
-        if (!t.Path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)) Row("Started by", t.Path);
+        if (!t.InStartMenu) Row("Started by", t.Path);
         Row("Start options", t.FullArgs);
         if (t.Kind == Kind.Server && t.Port > 0)
         {
@@ -41,13 +41,13 @@ public static class Info
         if (t.Known == "vllm") return (Discovery.VllmRoot() ?? "", "");
         if (t.Known == "unsloth") return (Dir(Dir(t.Path)), t.Path);
         if (t.Kind == Kind.Terminal) return (Dir(t.Path), t.Path);
-        if (t.Path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))
+        if (t.InStartMenu)
         {
             if (t.Target != "") return (Dir(t.Target), t.Target);
             return (PackageFolder(t.Process), "");
         }
         // A script that starts a program elsewhere: the program's folder is the install location.
-        if (t.Path.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase))
+        if (LaunchScript.IsPowerShell(t.Path))
         {
             var exe = ScriptPaths(t.Path).FirstOrDefault(p => p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(p));
             if (exe != null) return (Dir(exe), exe);

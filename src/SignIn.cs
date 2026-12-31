@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using System.Security;
-using System.Security.Principal;
 
 namespace N1XLaunch;
 
@@ -11,7 +10,7 @@ namespace N1XLaunch;
 public static class SignIn
 {
     /// <summary>One for each user of the PC: Windows does not let one user replace the task of another.</summary>
-    static readonly string Name = App.Id + "-" + User();
+    static readonly string Name = App.Id + "-" + Trust.Me.Value;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string? title);
 
@@ -21,8 +20,6 @@ public static class SignIn
         service.Connect();
         return service.GetFolder("\\");
     }
-
-    static string User() { using var id = WindowsIdentity.GetCurrent(); return id.User!.Value; }
 
     static bool Has(string task)
     {
@@ -36,7 +33,7 @@ public static class SignIn
     {
         if (on)
         {
-            var user = User();
+            var user = Trust.Me.Value;
             // Priority 5 is normal; the default for tasks is lower and the tools would inherit it.
             Folder().RegisterTask(Name, $"""
                 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">

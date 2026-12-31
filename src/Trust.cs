@@ -9,7 +9,8 @@ namespace N1XLaunch;
 /// <summary>Who made a tool's files and who can change them, because starting a tool runs them as this user.</summary>
 public static class Trust
 {
-    static readonly SecurityIdentifier Me = CurrentUser();
+    /// <summary>The user who runs the launcher.</summary>
+    public static readonly SecurityIdentifier Me = CurrentUser();
     static SecurityIdentifier CurrentUser() { using var id = WindowsIdentity.GetCurrent(); return id.User!; }
 
     /// <summary>Everyone else who has ever signed in to this PC.</summary>
@@ -35,7 +36,7 @@ public static class Trust
         if (!Path.IsPathFullyQualified(t.Path)) return null; // a Start menu entry
         if (Others().Count > 0 && OthersCanChange(t))
             return $"Other users of this PC can change its files, which are in {Path.GetDirectoryName(t.Path)}. Moving it to your own user folder prevents that.";
-        bool windowsAsks = t.Kind == Kind.App && !t.Path.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase);
+        bool windowsAsks = t.Kind == Kind.App && !LaunchScript.IsPowerShell(t.Path);
         return !windowsAsks && Downloaded(t.Path) ? $"Windows marked {Path.GetFileName(t.Path)} as downloaded from the internet, and would normally warn before it runs." : null;
     }
 

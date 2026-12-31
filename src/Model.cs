@@ -71,7 +71,12 @@ public class Tool
     /// <summary>Start options with the port filled in, for tools added by hand.</summary>
     [JsonIgnore] public string FullArgs => Args.Replace("{port}", Port.ToString());
     [JsonIgnore] public bool CanSetPort => Ports != PortMode.None || Args.Contains("{port}");
+    /// <summary>A Start menu entry, which only Windows can open. Its Path is no file.</summary>
+    [JsonIgnore] public bool InStartMenu => Path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase);
     [JsonIgnore] public string OpenUrl => Url != "" ? Url : Port > 0 ? $"http://127.0.0.1:{Port}" : "";
+
+    /// <summary>A port as text. Null when it is empty or not a number from 1 to 65535.</summary>
+    public static int? ParsePort(string text) => int.TryParse(text, out int port) && port is > 0 and < 65536 ? port : null;
 
     /// <summary>Applies the settings of a tool added by hand. What did not change stays, because config.json can hold more than the window shows.</summary>
     public void SetUp(string name, string file, int port, string args, string lan)

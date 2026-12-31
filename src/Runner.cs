@@ -108,7 +108,7 @@ public static class Runner
     /// <summary>Returns the process to watch while the tool starts, or null when Windows opens it.</summary>
     public static Process? Start(Tool t, bool lan)
     {
-        if (t.Path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))
+        if (t.InStartMenu)
         {
             Process.Start(Native.Explorer, t.Path)?.Dispose();
             return null;
@@ -124,8 +124,8 @@ public static class Runner
         if (t.Lan == LanMode.Ollama || t.Kind == Kind.App)
         {
             // Windows opens PowerShell scripts in an editor instead of running them.
-            bool script = t.Path.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase);
-            Process.Start(new ProcessStartInfo(script ? Native.PowerShell : t.Path, script ? $"-NoProfile -ExecutionPolicy Bypass -File \"{t.Path}\" {t.FullArgs}" : t.FullArgs)
+            bool script = LaunchScript.IsPowerShell(t.Path);
+            Process.Start(new ProcessStartInfo(script ? Native.PowerShell : t.Path, script ? PowerShellArgs(t.Path, t.FullArgs) : t.FullArgs)
                 { UseShellExecute = true, WorkingDirectory = t.WorkDir })?.Dispose();
             return null;
         }
@@ -134,7 +134,7 @@ public static class Runner
         var file = t.Lan == LanMode.Script || (newPort && t.Ports == PortMode.Script) ? ScriptCopy(t, lan) : t.Path;
         var args = t.FullArgs;
         // Start options come after the script's own, so an address in them would win over the switch.
-        if (t.Lan == LanMode.Script) args = LaunchScript.SetAddress(args, false, LaunchScript.ProgramIn(LaunchScript.Code(Load(t.Path).Text, IsPs(t.Path))), lan) ?? args;
+        if (t.Lan == LanMode.Script) args = LaunchScript.SetAddress(args, false, LaunchScript.ProgramIn(LaunchScript.Code(Load(t.Path).Text, LaunchScript.IsPowerShell(t.Path))), lan) ?? args;
         if (newPort && t.Ports == PortMode.Args)
         {
             // Replace the option when it is there already, and add it otherwise.
@@ -147,14 +147,14 @@ public static class Runner
         return Hidden(t, file, args.Trim(), LogFile(t));
     }
 
-    static bool IsPs(string file) => file.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase);
+    /// <summary>What PowerShell needs to run a script. By default Windows does not allow scripts.</summary>
+    static string PowerShellArgs(string script, string args) => $"-NoProfile -ExecutionPolicy Bypass -File \"{script}\" {args}";
 
     /// <summary>Runs without a window. cmd does the logging, so the tool keeps running if the launcher closes.</summary>
     static Process Hidden(Tool t, string file, string args, string log)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(log)!);
-        var run = IsPs(file)
-            ? $"\"{Native.PowerShell}\" -NoProfile -ExecutionPolicy Bypass -File \"{file}\" {args}" : $"\"{file}\" {args}";
+        var run = LaunchScript.IsPowerShell(file) ? $"\"{Native.PowerShell}\" {PowerShellArgs(file, args)}" : $"\"{file}\" {args}";
         var info = new ProcessStartInfo(Native.Cmd, $"/d /s /c \"{run} > \"{log}\" 2>&1 < nul\"")
         {
             UseShellExecute = false, CreateNoWindow = true,
@@ -176,7 +176,7 @@ public static class Runner
     public static string ScriptCopy(Tool t, bool lan)
     {
         var (text, encoding) = Load(t.Path);
-        bool ps = IsPs(t.Path);
+        bool ps = LaunchScript.IsPowerShell(t.Path);
         string Need(string? changed, string what) => changed ?? throw new InvalidOperationException($"Could not find the {what} in {Path.GetFileName(t.Path)}.");
         var now = t.Lan == LanMode.Script ? Need(LaunchScript.SetHost(text, ps, lan), "network address") : text;
         if (t.Ports == PortMode.Script && t.Port > 0 && t.Port != t.DefaultPort) now = Need(LaunchScript.SetPort(now, ps, t.DefaultPort, t.Port), "port");
@@ -310,7 +310,7 @@ public static class Runner
                     return Discovery.VllmProfiles().Any(f => Wide(File.ReadAllText(f)));
                 case LanMode.Script:
                     var dir = Path.GetDirectoryName(t.Path)!;
-                    var code = LaunchScript.Code(Files.Read(dir, Path.GetFileName(t.Path)), IsPs(t.Path));
+                    var code = LaunchScript.Code(Files.Read(dir, Path.GetFileName(t.Path)), LaunchScript.IsPowerShell(t.Path));
                     // Relative to the script's folder, which is also where the script runs.
                     return LaunchScript.Shares(code, LaunchScript.ProgramIn(code))
                         ?? (LaunchScript.VllmFile(code) is { } yaml && Wide(Files.Read(dir, yaml.Replace("$PSScriptRoot", "."))));

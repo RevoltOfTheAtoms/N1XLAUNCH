@@ -168,7 +168,7 @@ public static class Discovery
         int colon = s.LastIndexOf(':');
         if (colon >= 0 && (s.IndexOf(':') == colon || s[..colon].EndsWith(']')))
         {
-            if (int.TryParse(s[(colon + 1)..], out int p) && p is > 0 and < 65536) port = p;
+            port = Tool.ParsePort(s[(colon + 1)..]) ?? port;
             s = s[..colon];
         }
         return (!LaunchScript.IsLocal(s), port);
@@ -257,7 +257,7 @@ public static class Discovery
         {
             if (!AiWords.IsMatch(Files.ReadStart(dir, Path.GetFileName(file))) && !AiWords.IsMatch(readme)) continue;
             var text = Files.Read(dir, Path.GetFileName(file));
-            var code = LaunchScript.Code(text, file.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase));
+            var code = LaunchScript.Code(text, LaunchScript.IsPowerShell(file));
             var folder = Visible(Path.GetFileName(dir));
             var plain = Visible(Path.GetFileNameWithoutExtension(file));
             var name = shared
@@ -308,13 +308,10 @@ public static class Discovery
         return info.LengthInTextElements > 60 ? info.SubstringByTextElements(0, 59).TrimEnd() + "\u2026" : s;
     }
 
-    /// <summary>The port a pattern found. Null when it found none, or a number that cannot be a port.</summary>
-    static int? ValidPort(Match m) => m.Success && int.TryParse(m.Groups[1].Value, out int port) && port is > 0 and < 65536 ? port : null;
-
     static int? FindPort(string text)
     {
         foreach (var p in new[] { @"\$Port\s*=\s*(\d{2,5})(?!\d)", @"--port['"" ,=]+(\d{2,5})(?!\d)", @"https?://(?:127\.0\.0\.1|localhost|0\.0\.0\.0):(\d{2,5})(?!\d)" })
-            if (ValidPort(Regex.Match(text, p, I)) is { } port) return port;
+            if (Tool.ParsePort(Regex.Match(text, p, I).Groups[1].Value) is { } port) return port;
         return null;
     }
 
@@ -381,5 +378,5 @@ public static class Discovery
             .SelectMany(d => new[] { ".exe", ".cmd" }.Select(x => Path.Combine(d.Trim('"'), cmd + x))).FirstOrDefault(f => Path.IsPathFullyQualified(f) && File.Exists(f));
 
     public static int? YamlPort(string file) =>
-        ValidPort(Regex.Match(Files.Read(Path.GetDirectoryName(file)!, Path.GetFileName(file)), @"(?m)^port:\s*(\d+)"));
+        Tool.ParsePort(Regex.Match(Files.Read(Path.GetDirectoryName(file)!, Path.GetFileName(file)), @"(?m)^port:\s*(\d+)").Groups[1].Value);
 }
