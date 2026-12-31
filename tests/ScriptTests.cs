@@ -79,6 +79,34 @@ static class ScriptTests
             return Task.CompletedTask;
         });
 
+        await Test("vLLM profiles that are links or too big are left alone", () =>
+        {
+            var configs = Directory.CreateDirectory(Path.Combine(temp, "configs", "more")).Parent!.FullName;
+            string normal = Script(@"configs\more\normal.yaml", "host: 127.0.0.1\n");
+            Script(@"configs\no-host.yaml", "port: 8000\n");
+            Script(@"configs\big.yaml", "host: 0.0.0.0\n" + new string('#', Files.MaxSize));
+            var elsewhere = Directory.CreateDirectory(Path.Combine(temp, "elsewhere")).FullName;
+            File.CreateSymbolicLink(Path.Combine(configs, "link.yaml"), Script(@"elsewhere\other.yaml", "host: 0.0.0.0\n"));
+            Directory.CreateSymbolicLink(Path.Combine(configs, "linked"), elsewhere);
+            Equal(normal, string.Join("|", ToolSettings.VllmProfiles(configs)));
+            return Task.CompletedTask;
+        });
+
+        await Test("Several settings files are all changed, or none", () =>
+        {
+            string one = Script("one.yaml", "\uFEFFport: 1\n"), two = Script("two.yaml", "port: 1\n");
+            var before = Convert.ToHexString(File.ReadAllBytes(one));
+            File.SetAttributes(two, FileAttributes.ReadOnly);
+            var refused = false;
+            try { ToolSettings.ChangeAll([one, two], text => text.Replace("1", "2")); }
+            catch (UnauthorizedAccessException) { refused = true; }
+            Equal((true, before, "port: 1\n"), (refused, Convert.ToHexString(File.ReadAllBytes(one)), File.ReadAllText(two)));
+            File.SetAttributes(two, FileAttributes.Normal);
+            ToolSettings.ChangeAll([one, two], text => text.Replace("1", "2"));
+            Equal(("port: 2\n", "port: 2\n"), (File.ReadAllText(one), File.ReadAllText(two)));
+            return Task.CompletedTask;
+        });
+
         await Test("Only addresses that a script really uses count, and Local only changes every shared one", () =>
         {
             void Case(string file, string text, bool? shared, string? off, string? on)

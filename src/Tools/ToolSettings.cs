@@ -45,19 +45,30 @@ public static class ToolSettings
     /// <summary>The folder of the newest installed vLLM.</summary>
     public static string? VllmRoot()
     {
-        var root = Path.Combine(Local, @"Programs\vLLM for RTX Spark");
-        return !Directory.Exists(root) ? null : Directory.GetDirectories(root).Where(d => Version.TryParse(Path.GetFileName(d), out _))
+        const string programs = @"Programs\vLLM for RTX Spark";
+        var root = Path.Combine(Local, programs);
+        if (!Files.StaysLocal(Local, programs) || !Directory.Exists(root)) return null;
+        return Directory.GetDirectories(root).Where(d => Version.TryParse(Path.GetFileName(d), out _))
             .MaxBy(d => Version.Parse(Path.GetFileName(d)));
     }
 
     /// <summary>Profiles of the newest installed version that already name a host.</summary>
     public static IEnumerable<string> VllmProfiles()
     {
-        var newest = VllmRoot();
-        var configs = newest == null ? "" : Path.Combine(newest, "configs");
-        return !Directory.Exists(configs) ? [] :
-            Directory.EnumerateFiles(configs, "*.yaml", SearchOption.AllDirectories).Where(f => Regex.IsMatch(File.ReadAllText(f), @"(?m)^host:")).Order();
+        if (VllmRoot() is not { } newest) return [];
+        var configs = Path.Combine(newest, "configs");
+        return Files.StaysLocal(Local, Path.GetRelativePath(Local, configs)) ? VllmProfiles(configs) : [];
     }
+
+    /// <summary>The profiles in a folder. Links are skipped, because one can lead to another computer.</summary>
+    public static IEnumerable<string> VllmProfiles(string configs)
+    {
+        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
+        return !Directory.Exists(configs) ? [] :
+            Directory.EnumerateFiles(configs, "*.yaml", options).Where(f => Regex.IsMatch(ReadYaml(f), @"(?m)^host:")).Order();
+    }
+
+    static string ReadYaml(string file) => Files.Read(Path.GetDirectoryName(file)!, Path.GetFileName(file));
 
     // ---- Any tool ----
 
@@ -72,7 +83,7 @@ public static class ToolSettings
             switch (t.Lan)
             {
                 case LanMode.Ollama: return OllamaShares();
-                case LanMode.VllmYaml: return VllmProfiles().Any(f => Wide(File.ReadAllText(f)));
+                case LanMode.VllmYaml: return VllmProfiles().Any(f => Wide(ReadYaml(f)));
                 case LanMode.Script:
                     var dir = Path.GetDirectoryName(t.Path)!;
                     var code = LaunchScript.Code(Files.Read(dir, Path.GetFileName(t.Path)), LaunchScript.IsPowerShell(t.Path));
@@ -94,18 +105,36 @@ public static class ToolSettings
         if (t.Lan == LanMode.Ollama)
             Native.Sql(OllamaDb, $"update settings set expose = {(lan ? 1 : 0)}", write: true);
         else if (t.Lan == LanMode.VllmYaml)
-            foreach (var f in VllmProfiles().ToList())
-                File.WriteAllText(f, Regex.Replace(File.ReadAllText(f), @"(?m)^host:(?:[ \t]+[^\s#]+)?", "host: " + LaunchScript.Host(lan)));
+            ChangeAll(VllmProfiles(), yaml => Regex.Replace(yaml, @"(?m)^host:(?:[ \t]+[^\s#]+)?", "host: " + LaunchScript.Host(lan)));
     }
 
     /// <summary>Sets the port in every vLLM Monitor profile.</summary>
-    public static void WritePort(int port)
+    public static void WritePort(int port) =>
+        ChangeAll(VllmProfiles(), yaml => Regex.Replace(yaml, @"(?m)^port:[ \t]*\d+", "port: " + port));
+
+    /// <summary>Changes all files or none: when one cannot be written, the ones before it get their old text back.</summary>
+    public static void ChangeAll(IEnumerable<string> files, Func<string, string> change)
     {
-        foreach (var f in VllmProfiles().ToList())
-            File.WriteAllText(f, Regex.Replace(File.ReadAllText(f), @"(?m)^port:[ \t]*\d+", "port: " + port));
+        var old = files.Select(f => (File: f, Bytes: File.ReadAllBytes(f), Text: File.ReadAllText(f))).ToList();
+        int tried = 0;
+        try
+        {
+            foreach (var (file, _, text) in old)
+            {
+                tried++;
+                File.WriteAllText(file, change(text));
+            }
+        }
+        catch (Exception)
+        {
+            foreach (var (file, bytes, _) in old.Take(tried))
+                try { File.WriteAllBytes(file, bytes); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // most likely the one that failed
+            throw;
+        }
     }
 
     /// <summary>The port: line of a settings file.</summary>
     public static int? YamlPort(string file) =>
-        Tool.ParsePort(Regex.Match(Files.Read(Path.GetDirectoryName(file)!, Path.GetFileName(file)), @"(?m)^port:\s*(\d+)").Groups[1].Value);
+        Tool.ParsePort(Regex.Match(ReadYaml(file), @"(?m)^port:\s*(\d+)").Groups[1].Value);
 }
