@@ -41,29 +41,34 @@ public partial class App : Application
         catch (Exception x) // without this, a launcher without a window would stay behind and keep others from opening
         {
             Log(x);
-            if (shot < 0) MessageBox.Show($"{Title} could not open.\n\n{x.GetBaseException().Message}\n\nThe details are in {ErrorLog}", Title, MessageBoxButton.OK, MessageBoxImage.Error);
+            var text = $"{Title} could not open.\n\n{x.GetBaseException().Message}\n\nThe details are in {ErrorLog}";
+            if (shot < 0) MessageBox.Show(text, Title, MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(1);
             return;
         }
         MainWindow = w;
         if (shot >= 0)
         {
-            await w.Shoot(a[shot + 1], a.Contains("--edit"), a.Contains("--news"), Array.IndexOf(a, "--info") is > 0 and var n ? a[n + 1] : null);
+            int info = Array.IndexOf(a, "--info");
+            await w.Shoot(a[shot + 1], a.Contains("--edit"), a.Contains("--news"), info > 0 ? a[info + 1] : null);
             Shutdown();
             return;
         }
         AddToTray(w, a.Contains("--boot"));
         w.Loaded += (_, _) => w.ShowNewsOnce(); // at sign-in that is when it is first opened from the tray
         if (a.Contains("--boot")) w.StayInTray(); else w.ShowSliding();
-        new Thread(() =>
+        new Thread(() => Listen(w)) { IsBackground = true }.Start();
+    }
+
+    /// <summary>Waits for the Copilot key, and for a second start of the launcher.</summary>
+    void Listen(MainWindow w)
+    {
+        var signals = new WaitHandle[] { _key!, _open! };
+        while (true)
         {
-            var signals = new WaitHandle[] { _key!, _open! };
-            while (true)
-            {
-                int i = WaitHandle.WaitAny(signals);
-                Dispatcher.Invoke(i == 0 ? w.KeyPressed : w.BringUp);
-            }
-        }) { IsBackground = true }.Start();
+            int i = WaitHandle.WaitAny(signals);
+            Dispatcher.Invoke(i == 0 ? w.KeyPressed : w.BringUp);
+        }
     }
 
     static string ErrorLog => Path.Combine(Config.Dir, "errors.log");

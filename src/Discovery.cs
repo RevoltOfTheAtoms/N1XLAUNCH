@@ -48,7 +48,8 @@ public static class Discovery
     };
 
     static readonly Regex ScriptName = new(@"^(start|launch|run|webui)([-_ ].*)?\.(bat|cmd|ps1)$", I);
-    static readonly Regex AiWords = new(@"llama[-.]?(server|cpp)|\bvllm\b|\bollama\b|comfyui|\bLLMs?\b|language model|stable.?diffusion|text-generation|gradio|transformers|openai[- ]compatible|\bcuda\b|\bpaperclip\b", LaunchScript.Safe);
+    static readonly Regex AiWords = new(@"llama[-.]?(server|cpp)|\bvllm\b|\bollama\b|comfyui|\bLLMs?\b|language model|stable.?diffusion|" +
+        @"text-generation|gradio|transformers|openai[- ]compatible|\bcuda\b|\bpaperclip\b", LaunchScript.Safe);
     static readonly Regex ExeName = new(@"[\w.-]+\.exe", LaunchScript.Safe);
 
     public static List<Tool> Scan(Config config)
@@ -57,8 +58,11 @@ public static class Discovery
         var claimed = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // folders already covered
         void Add(Tool? t)
         {
+            if (t == null) return;
+            bool samePath = !t.Custom && tools.Any(x => x.Path.Equals(t.Path, StringComparison.OrdinalIgnoreCase));
             // A folder that has the id of an app does not replace it; TellApart gives it another one.
-            if (t != null && !tools.Any(x => x.Path.Equals(t.Path, StringComparison.OrdinalIgnoreCase) && !t.Custom || x.Id == t.Id && x.Found == "" && t.Found == "")) tools.Add(t);
+            bool sameId = t.Found == "" && tools.Any(x => x.Id == t.Id && x.Found == "");
+            if (!samePath && !sameId) tools.Add(t);
         }
         // Whatever is wrong with one tool or folder, the others must still show up and the launcher must open.
         static void Try(Action a) { try { a(); } catch (Exception) { } }
@@ -84,7 +88,11 @@ public static class Discovery
                 Add(App(a, about));
         foreach (var (cmd, name, about) in KnownCommands)
             if (OnPath(cmd) is { } exe)
-                Add(new() { Id = cmd + "-cli", Name = name, Description = about, Kind = Kind.Terminal, Path = exe, WorkDir = Home, Icon = exe, LanNote = "Runs in a terminal" });
+                Add(new()
+                {
+                    Id = cmd + "-cli", Name = name, Description = about, Kind = Kind.Terminal,
+                    Path = exe, WorkDir = Home, Icon = exe, LanNote = "Runs in a terminal",
+                });
         foreach (var t in config.Custom) Add(t);
         TellApart(tools, config);
         return tools;
@@ -100,10 +108,11 @@ public static class Discovery
         foreach (var t in tools.Where(t => t.Found != ""))
         {
             // Settings stay with the tool they were made for, as long as it is still there.
-            bool another = taken.Contains(t.Id) || config.Tools.TryGetValue(t.Id, out var o) && o.Found is { } place
+            bool madeForAnother = config.Tools.TryGetValue(t.Id, out var o) && o.Found is { } place
                 && !place.Equals(t.Found, StringComparison.OrdinalIgnoreCase) && Path.Exists(place);
-            var own = t.Id + "-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(t.Found.ToLowerInvariant())))[..8].ToLowerInvariant();
-            if (another || config.Tools.ContainsKey(own)) t.Id = own;
+            var hash = SHA256.HashData(Encoding.UTF8.GetBytes(t.Found.ToLowerInvariant()));
+            var own = t.Id + "-" + Convert.ToHexStringLower(hash)[..8];
+            if (taken.Contains(t.Id) || madeForAnother || config.Tools.ContainsKey(own)) t.Id = own;
             while (!taken.Add(t.Id)) t.Id += "-2"; // a folder can be called what another one is given here
         }
         foreach (var same in tools.GroupBy(t => t.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).ToList())
@@ -121,7 +130,8 @@ public static class Discovery
     /// A pattern for paths in a folder, or the folder itself as the last word or before an option. Not for "C:\Tool - Copy"
     /// when the folder is C:\Tool.
     /// </summary>
-    public static string Inside(string folder) => Regex.Escape(folder.TrimEnd('\\')).Replace(@"\\", @"[\\/]") + @"(?:[\\/""']|\s*$|\s+(?:--?\w|/\w|""))";
+    public static string Inside(string folder) =>
+        Regex.Escape(folder.TrimEnd('\\')).Replace(@"\\", @"[\\/]") + @"(?:[\\/""']|\s*$|\s+(?:--?\w|/\w|""))";
 
     // ---- Tools that need specific handling ----
 
@@ -133,8 +143,10 @@ public static class Discovery
         claimed.Add(dir); claimed.Add(Path.Combine(dir, "ComfyUI"));
         return new()
         {
-            Id = "comfyui", Known = "comfyui", Found = dir, Name = "ComfyUI", Description = "Image and video generation", Path = Path.Combine(dir, bat), WorkDir = dir,
-            Port = FindPort(LaunchScript.Code(Files.Read(dir, bat), false)) ?? 8188, Owner = "ComfyUI", Lan = LanMode.Script, Ports = PortMode.Script,
+            Id = "comfyui", Known = "comfyui", Name = "ComfyUI", Description = "Image and video generation",
+            Path = Path.Combine(dir, bat), WorkDir = dir, Found = dir, Owner = "ComfyUI",
+            Port = FindPort(LaunchScript.Code(Files.Read(dir, bat), false)) ?? 8188,
+            Lan = LanMode.Script, Ports = PortMode.Script,
         };
     }
 
@@ -147,12 +159,15 @@ public static class Discovery
         // Ollama follows this Windows variable whenever its own network setting is off, so then the switch could not keep it local.
         var (shared, port) = ToolSettings.OllamaHost(Environment.GetEnvironmentVariable("OLLAMA_HOST"));
         bool variable = shared || port != 11434;
+        var folder = Path.GetDirectoryName(exe)!;
         return new()
         {
-            Id = "ollama", Known = "ollama", Name = "Ollama", Description = "Local model server", Path = exe, WorkDir = Path.GetDirectoryName(exe)!,
-            Port = shares == true ? 11434 : port, Owner = @"\\Ollama\\", Process = @"\\ollama app\.exe|\\ollama\.exe""?\s+serve", ApiOnly = true,
-            Icon = new[] { "app.ico", "ollama.exe" }.Select(f => Path.Combine(Path.GetDirectoryName(exe)!, f)).FirstOrDefault(File.Exists) ?? exe,
-            Lan = canSwitch && !variable ? LanMode.Ollama : LanMode.None, LanNote = variable ? "Set by OLLAMA_HOST" : canSwitch ? "" : "Set in Ollama's settings",
+            Id = "ollama", Known = "ollama", Name = "Ollama", Description = "Local model server", ApiOnly = true,
+            Path = exe, WorkDir = folder, Owner = @"\\Ollama\\", Process = @"\\ollama app\.exe|\\ollama\.exe""?\s+serve",
+            Icon = new[] { "app.ico", "ollama.exe" }.Select(f => Path.Combine(folder, f)).FirstOrDefault(File.Exists) ?? exe,
+            Port = shares == true ? 11434 : port,
+            Lan = canSwitch && !variable ? LanMode.Ollama : LanMode.None,
+            LanNote = variable ? "Set by OLLAMA_HOST" : canSwitch ? "" : "Set in Ollama's settings",
         };
     }
 
@@ -162,9 +177,10 @@ public static class Discovery
         claimed.Add(dir);
         return new()
         {
-            Id = "sillytavern", Known = "sillytavern", Found = dir, Name = "SillyTavern", Description = "Character chat", Path = Path.Combine(dir, "Start.bat"),
-            Args = "--browserLaunchEnabled false", WorkDir = dir, Port = ToolSettings.YamlPort(Path.Combine(dir, "config.yaml")) ?? 8000,
-            Owner = Inside(dir), Lan = LanMode.Args, LanArgs = "--listen {lan}", Ports = PortMode.Args, PortArgs = "--port {port}",
+            Id = "sillytavern", Known = "sillytavern", Name = "SillyTavern", Description = "Character chat",
+            Path = Path.Combine(dir, "Start.bat"), Args = "--browserLaunchEnabled false", WorkDir = dir, Found = dir, Owner = Inside(dir),
+            Port = ToolSettings.YamlPort(Path.Combine(dir, "config.yaml")) ?? 8000,
+            Lan = LanMode.Args, LanArgs = "--listen {lan}", Ports = PortMode.Args, PortArgs = "--port {port}",
             Icon = apps.FirstOrDefault(a => a.Name == "SillyTavern")?.Parsing ?? "",
         };
     }
@@ -176,9 +192,10 @@ public static class Discovery
         var profiles = ToolSettings.VllmProfiles().ToList();
         return new()
         {
-            Id = "vllm", Known = "vllm", Name = "vLLM", Description = "Pick a model in vLLM Monitor", Path = app.Parsing, Icon = app.Parsing, OpensManager = true,
+            Id = "vllm", Known = "vllm", Name = "vLLM", Description = "Pick a model in vLLM Monitor", OpensManager = true,
+            Path = app.Parsing, Icon = app.Parsing, Owner = "vLLM for RTX Spark",
             Port = profiles.Select(ToolSettings.YamlPort).FirstOrDefault(p => p != null) ?? 8000,
-            Owner = @"vLLM for RTX Spark", Lan = profiles.Count > 0 ? LanMode.VllmYaml : LanMode.None, LanNote = "Set in the vLLM profile",
+            Lan = profiles.Count > 0 ? LanMode.VllmYaml : LanMode.None, LanNote = "Set in the vLLM profile",
             Ports = profiles.Any(p => ToolSettings.YamlPort(p) != null) ? PortMode.VllmYaml : PortMode.None,
         };
     }
@@ -190,8 +207,9 @@ public static class Discovery
         var app = Path.Combine(Local, @"Unsloth Studio (Desktop)\unsloth-studio.exe");
         return new()
         {
-            Id = "unsloth", Known = "unsloth", Name = "Unsloth Studio", Description = "Train and run models", Path = exe, WorkDir = Home,
-            Args = "studio -p 8888 --no-cloudflare", Port = 8888, Owner = "unsloth", Lan = LanMode.Args, LanArgs = "-H {host}", Ports = PortMode.Args, PortArgs = "-p {port}",
+            Id = "unsloth", Known = "unsloth", Name = "Unsloth Studio", Description = "Train and run models",
+            Path = exe, Args = "studio -p 8888 --no-cloudflare", WorkDir = Home, Owner = "unsloth",
+            Port = 8888, Lan = LanMode.Args, LanArgs = "-H {host}", Ports = PortMode.Args, PortArgs = "-p {port}",
             Icon = File.Exists(app) ? app : exe,
         };
     }
@@ -203,9 +221,9 @@ public static class Discovery
         var stop = Path.Combine(Docs, "Stop-Paperclip.ps1");
         return new()
         {
-            Id = "paperclip", Known = "paperclip", Name = "Paperclip", Description = "AI company, runs in Linux", Path = start, Args = "-NoBrowser", WorkDir = Docs,
-            Port = 3100, Owner = "wslrelay|wslhost", StopScript = File.Exists(stop) ? stop : "",
-            LanNote = "Set up for this PC only",
+            Id = "paperclip", Known = "paperclip", Name = "Paperclip", Description = "AI company, runs in Linux",
+            Path = start, Args = "-NoBrowser", WorkDir = Docs, Owner = "wslrelay|wslhost", StopScript = File.Exists(stop) ? stop : "",
+            Port = 3100, LanNote = "Set up for this PC only",
         };
     }
 
@@ -214,45 +232,74 @@ public static class Discovery
     static IEnumerable<Tool> Scripts(string dir)
     {
         bool shared = dir.Equals(Docs, StringComparison.OrdinalIgnoreCase); // many unrelated scripts live here
-        var files = Directory.GetFiles(dir).Where(f => ScriptName.IsMatch(Path.GetFileName(f)) && Files.LocalFile(dir, Path.GetFileName(f))).Order().ToList();
+        var files = Directory.GetFiles(dir).Where(f => ScriptName.IsMatch(Path.GetFileName(f)) && Files.LocalFile(dir, Path.GetFileName(f)))
+            .Order().ToList();
         if (files.Count == 0) yield break;
         var readme = shared ? "" : Files.ReadStart(dir, "README.md");
         if (!shared) files = files.OrderBy(f => Path.GetFileNameWithoutExtension(f).Length).Take(1).ToList();
         foreach (var file in files)
-        {
-            if (!AiWords.IsMatch(Files.ReadStart(dir, Path.GetFileName(file))) && !AiWords.IsMatch(readme)) continue;
-            var text = Files.Read(dir, Path.GetFileName(file));
-            var code = LaunchScript.Code(text, LaunchScript.IsPowerShell(file));
-            var folder = Visible(Path.GetFileName(dir));
-            var plain = Visible(Path.GetFileNameWithoutExtension(file));
-            var name = shared
-                ? Regex.Replace(plain, @"^(start|launch|run)[-_ ]*", "", I) is { Length: > 0 } rest ? rest : plain
-                : Title(Regex.Match(readme, @"(?m)^#[ \t]+(.*)$").Groups[1].Value) is { Length: > 0 } title ? title : folder;
-            static string Letters(string s) => string.Concat(s.Where(char.IsLetterOrDigit)).ToLowerInvariant();
-            var tool = new Tool
-            {
-                Id = Regex.Replace((shared ? name : folder).ToLowerInvariant(), "[^a-z0-9]+", "-"),
-                Name = name, Path = file, WorkDir = dir, Found = shared ? file : dir, Port = FindPort(code) ?? FindPort(text) ?? FindPort(readme) ?? 0,
-                // The name comes from a README, which can say anything. The folder shows what it really is.
-                Description = (Regex.IsMatch(code, @"llama-server|\bvllm\b", I) ? "Local model server" : "Local app") + (shared || Letters(name) == Letters(folder) ? "" : " in " + folder),
-                Owner = shared ? @"(?<![\w.-])" + Regex.Escape(Path.GetFileName(file)) : Inside(dir),
-                Programs = ExeName.Matches(code).Select(m => m.Value).Distinct(StringComparer.OrdinalIgnoreCase)
-                    .Where(e => !Regex.IsMatch(e, @"^(python|pythonw|node|cmd|powershell|pwsh|wsl)\.exe$", I)).ToList(),
-                LanNote = "No network option found",
-            };
-            var vllm = LaunchScript.VllmFile(code) != null;
-            tool.ApiOnly = vllm;
-            var stop = Path.Combine(dir, Regex.Replace(Path.GetFileName(file), "^(start|launch|run)", "Stop", I));
-            if (!stop.Equals(file, StringComparison.OrdinalIgnoreCase) && Files.LocalFile(dir, Path.GetFileName(stop))) tool.StopScript = stop;
-            var lanScript = Path.GetFileNameWithoutExtension(file) + "-lan" + Path.GetExtension(file);
-            if (LaunchScript.NamesAddress(code) || vllm) tool.Lan = LanMode.Script;
-            else if (code.Contains("%*") && LaunchScript.NamesAddress(LaunchScript.Code(Files.Read(dir, lanScript), false))) { tool.Lan = LanMode.Args; tool.LanArgs = "--host {host}"; }
-            if (LaunchScript.NamesPort(code) || vllm) tool.Ports = PortMode.Script;
-            // Scripts that take a network address this way take a port too.
-            else if (tool.Lan == LanMode.Args && tool.Port > 0) { tool.Ports = PortMode.Args; tool.PortArgs = "--port {port}"; }
-            yield return tool;
-        }
+            if (AiWords.IsMatch(Files.ReadStart(dir, Path.GetFileName(file))) || AiWords.IsMatch(readme))
+                yield return ScriptTool(dir, file, readme, shared);
     }
+
+    /// <summary>The tool that a launch script starts. In a shared folder the script stands for the tool, elsewhere its folder does.</summary>
+    static Tool ScriptTool(string dir, string file, string readme, bool shared)
+    {
+        var text = Files.Read(dir, Path.GetFileName(file));
+        var code = LaunchScript.Code(text, LaunchScript.IsPowerShell(file));
+        var folder = Visible(Path.GetFileName(dir));
+        var name = shared ? ScriptTitle(file) : ReadmeTitle(readme) is { Length: > 0 } title ? title : folder;
+        var tool = new Tool
+        {
+            Id = Regex.Replace((shared ? name : folder).ToLowerInvariant(), "[^a-z0-9]+", "-"),
+            Name = name, Path = file, WorkDir = dir, Found = shared ? file : dir,
+            Port = FindPort(code) ?? FindPort(text) ?? FindPort(readme) ?? 0,
+            Description = Regex.IsMatch(code, @"llama-server|\bvllm\b", I) ? "Local model server" : "Local app",
+            Owner = shared ? @"(?<![\w.-])" + Regex.Escape(Path.GetFileName(file)) : Inside(dir),
+            Programs = ExeName.Matches(code).Select(m => m.Value).Distinct(StringComparer.OrdinalIgnoreCase)
+                .Where(e => !Regex.IsMatch(e, @"^(python|pythonw|node|cmd|powershell|pwsh|wsl)\.exe$", I)).ToList(),
+            LanNote = "No network option found",
+        };
+        // The name comes from a README, which can say anything. The folder shows what it really is.
+        if (!shared && Letters(name) != Letters(folder)) tool.Description += " in " + folder;
+
+        var stop = Path.Combine(dir, Regex.Replace(Path.GetFileName(file), "^(start|launch|run)", "Stop", I));
+        if (!stop.Equals(file, StringComparison.OrdinalIgnoreCase) && Files.LocalFile(dir, Path.GetFileName(stop))) tool.StopScript = stop;
+
+        bool vllm = LaunchScript.VllmFile(code) != null;
+        tool.ApiOnly = vllm;
+        if (LaunchScript.NamesAddress(code) || vllm) tool.Lan = LanMode.Script;
+        else if (code.Contains("%*") && LanScriptNamesAddress(dir, file))
+        {
+            tool.Lan = LanMode.Args;
+            tool.LanArgs = "--host {host}";
+        }
+        if (LaunchScript.NamesPort(code) || vllm) tool.Ports = PortMode.Script;
+        else if (tool.Lan == LanMode.Args && tool.Port > 0) // scripts that take a network address this way take a port too
+        {
+            tool.Ports = PortMode.Args;
+            tool.PortArgs = "--port {port}";
+        }
+        return tool;
+    }
+
+    /// <summary>Whether a second script, such as start-lan.bat for start.bat, passes an address to the first.</summary>
+    static bool LanScriptNamesAddress(string dir, string file)
+    {
+        var lanScript = Path.GetFileNameWithoutExtension(file) + "-lan" + Path.GetExtension(file);
+        return LaunchScript.NamesAddress(LaunchScript.Code(Files.Read(dir, lanScript), false));
+    }
+
+    static string Letters(string s) => string.Concat(s.Where(char.IsLetterOrDigit)).ToLowerInvariant();
+
+    /// <summary>"start-my-tool.bat" is called my-tool.</summary>
+    static string ScriptTitle(string file)
+    {
+        var plain = Visible(Path.GetFileNameWithoutExtension(file));
+        return Regex.Replace(plain, @"^(start|launch|run)[-_ ]*", "", I) is { Length: > 0 } rest ? rest : plain;
+    }
+
+    static string ReadmeTitle(string readme) => Title(Regex.Match(readme, @"(?m)^#[ \t]+(.*)$").Groups[1].Value);
 
     /// <summary>A heading from a README as a name, without markup.</summary>
     public static string Title(string heading)
@@ -266,16 +313,25 @@ public static class Discovery
     /// <summary>A name without characters that are invisible or change the direction of the text, and not endless.</summary>
     static string Visible(string name)
     {
-        var s = string.Concat(name.EnumerateRunes().Where(r => Rune.GetUnicodeCategory(r) is not (UnicodeCategory.Control or UnicodeCategory.Format
-            or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator or UnicodeCategory.OtherNotAssigned)));
+        static bool Seen(Rune r) => Rune.GetUnicodeCategory(r) is not (UnicodeCategory.Control or UnicodeCategory.Format
+            or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator or UnicodeCategory.OtherNotAssigned);
+        var s = string.Concat(name.EnumerateRunes().Where(Seen));
         s = Regex.Replace(s, @"\s+", " ").Trim();
         var info = new StringInfo(s);
         return info.LengthInTextElements > 60 ? info.SubstringByTextElements(0, 59).TrimEnd() + "\u2026" : s;
     }
 
+    static readonly string[] PortPatterns =
+    [
+        @"\$Port\s*=\s*(\d{2,5})(?!\d)",
+        @"--port['"" ,=]+(\d{2,5})(?!\d)",
+        @"https?://(?:127\.0\.0\.1|localhost|0\.0\.0\.0):(\d{2,5})(?!\d)",
+    ];
+
+    /// <summary>The port in a script or README, by the pattern that says it most clearly.</summary>
     static int? FindPort(string text)
     {
-        foreach (var p in new[] { @"\$Port\s*=\s*(\d{2,5})(?!\d)", @"--port['"" ,=]+(\d{2,5})(?!\d)", @"https?://(?:127\.0\.0\.1|localhost|0\.0\.0\.0):(\d{2,5})(?!\d)" })
+        foreach (var p in PortPatterns)
             if (Tool.ParsePort(Regex.Match(text, p, I).Groups[1].Value) is { } port) return port;
         return null;
     }
@@ -284,9 +340,10 @@ public static class Discovery
     static List<string> SearchFolders(Config config)
     {
         var list = new List<string>();
+        static bool Ordinary(string d) => (File.GetAttributes(d) & (FileAttributes.System | FileAttributes.ReparsePoint)) == 0;
         static IEnumerable<string> Sub(string d)
         {
-            try { return Directory.Exists(d) ? Directory.GetDirectories(d).Where(x => (File.GetAttributes(x) & (FileAttributes.System | FileAttributes.ReparsePoint)) == 0) : []; }
+            try { return Directory.Exists(d) ? Directory.GetDirectories(d).Where(Ordinary) : []; }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
         }
         if (Docs != "") // Windows gives no path when the folder is missing
@@ -296,16 +353,18 @@ public static class Discovery
             list.AddRange(Sub(Path.Combine(Docs, "GitHub")));
         }
         list.AddRange(Sub(Home).Where(d => !Path.GetFileName(d).StartsWith('.')));
-        foreach (var d in Sub(@"C:\").Where(d => !Regex.IsMatch(Path.GetFileName(d), @"^(Windows|Users|Program.*|\$.*|PerfLogs|Recovery|inetpub)$", I)))
+        foreach (var d in Sub(@"C:\"))
         {
+            if (Regex.IsMatch(Path.GetFileName(d), @"^(Windows|Users|Program.*|\$.*|PerfLogs|Recovery|inetpub)$", I)) continue;
             if (Trust.Ours(d)) list.Add(d);
             if (Regex.IsMatch(Path.GetFileName(d), "tavern|comfy|^AI$|pinokio$", I)) list.AddRange(Sub(d).Where(Trust.Ours));
         }
         foreach (var d in config.Folders) { list.Add(d); list.AddRange(Sub(d)); }
         var others = Trust.Others();
+        bool Safe(string d) => others.Count == 0 || d.StartsWith(Home + "\\", StringComparison.OrdinalIgnoreCase) || !Trust.Theirs(d, others);
         return list.Where(Path.IsPathFullyQualified).Distinct(StringComparer.OrdinalIgnoreCase)
             .Where(d => !Path.GetFileName(d).Equals("N1XLAUNCH", StringComparison.OrdinalIgnoreCase))
-            .Where(d => others.Count == 0 || d.StartsWith(Home + "\\", StringComparison.OrdinalIgnoreCase) || !Trust.Theirs(d, others)).ToList();
+            .Where(Safe).ToList();
     }
 
     // ---- Start menu ----
@@ -329,8 +388,9 @@ public static class Discovery
     {
         // Packaged apps: Name_publisher!App lives in WindowsApps\Name_version_arch__publisher.
         var pkg = Regex.Match(a.Id, @"^(.+)_([a-z0-9]{13})!", I);
-        var match = pkg.Success ? $@"\\WindowsApps\\{Regex.Escape(pkg.Groups[1].Value)}_[^\\]*_{pkg.Groups[2].Value}\\"
-            : a.Target != "" ? "^" + Regex.Escape(a.Target) + @"\n" : "";
+        var match = "";
+        if (pkg.Success) match = $@"\\WindowsApps\\{Regex.Escape(pkg.Groups[1].Value)}_[^\\]*_{pkg.Groups[2].Value}\\";
+        else if (a.Target != "") match = "^" + Regex.Escape(a.Target) + @"\n";
         return new()
         {
             Id = Regex.Replace(a.Name.ToLowerInvariant(), "[^a-z0-9]+", "-"), Name = a.Name, Description = about, Kind = Kind.App,
@@ -338,7 +398,12 @@ public static class Discovery
         };
     }
 
-    static string? OnPath(string cmd) =>
-        (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries).Append(Path.Combine(Home, @".local\bin"))
-            .SelectMany(d => new[] { ".exe", ".cmd" }.Select(x => Path.Combine(d.Trim('"'), cmd + x))).FirstOrDefault(f => Path.IsPathFullyQualified(f) && File.Exists(f));
+    /// <summary>The program that a command runs, or null when it is not installed.</summary>
+    static string? OnPath(string cmd)
+    {
+        var path = Environment.GetEnvironmentVariable("PATH") ?? "";
+        var folders = path.Split(';', StringSplitOptions.RemoveEmptyEntries).Append(Path.Combine(Home, @".local\bin"));
+        return folders.SelectMany(d => new[] { ".exe", ".cmd" }.Select(x => Path.Combine(d.Trim('"'), cmd + x)))
+            .FirstOrDefault(f => Path.IsPathFullyQualified(f) && File.Exists(f));
+    }
 }

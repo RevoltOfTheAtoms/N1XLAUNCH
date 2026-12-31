@@ -28,11 +28,18 @@ public static class Info
             Row("Address", $"http://127.0.0.1:{t.Port}{end}");
             if (s.Online && s.OnNetwork && Runner.LanAddress() is { Length: > 0 } ip) Row("LAN address", $"http://{ip}:{t.Port}{end}");
         }
-        if (t.Lan != LanMode.None) Row("LAN sharing", s.Online ? s.OnNetwork ? "On" : "Off" : lanWanted ? "On when started" : "Off");
-        else if (t.Kind != Kind.Terminal) Row("LAN sharing", s.Online && s.OnNetwork ? "On, set by the tool itself" : t.LanNote);
+        if (t.Kind != Kind.Terminal || t.Lan != LanMode.None) Row("LAN sharing", LanText(t, s, lanWanted));
         if (s.Online) Row("Running", Running(s.Pids));
         if (File.Exists(Runner.LogFile(t))) Row("Log", Runner.LogFile(t));
         return (Directory.Exists(folder) ? folder : Directory.Exists(t.WorkDir) ? t.WorkDir : "", rows);
+    }
+
+    static string LanText(Tool t, Status s, bool lanWanted)
+    {
+        bool shared = s.Online && s.OnNetwork;
+        if (t.Lan == LanMode.None) return shared ? "On, set by the tool itself" : t.LanNote;
+        if (shared) return "On";
+        return !s.Online && lanWanted ? "On when started" : "Off";
     }
 
     static (string Folder, string Exe) Install(Tool t)
@@ -59,18 +66,23 @@ public static class Info
     static IEnumerable<string> ScriptPaths(string script)
     {
         var code = LaunchScript.Code(Files.Read(Path.GetDirectoryName(script)!, Path.GetFileName(script)), ps: true);
-        return Regex.Matches(code, @"['""]((?:[A-Z]:|\$env:\w+)\\[^'""\r\n]+)['""]", I)
-            .Select(m => Regex.Replace(m.Groups[1].Value, @"^\$env:(\w+)", v => Environment.GetEnvironmentVariable(v.Groups[1].Value) ?? v.Value, I))
+        static string Fill(string path) =>
+            Regex.Replace(path, @"^\$env:(\w+)", v => Environment.GetEnvironmentVariable(v.Groups[1].Value) ?? v.Value, I);
+        return Regex.Matches(code, @"['""]((?:[A-Z]:|\$env:\w+)\\[^'""\r\n]+)['""]", I).Select(m => Fill(m.Groups[1].Value))
             .Where(p => Files.StaysLocal("", p)).Distinct();
     }
 
-    static string Linux(string script) =>
-        Regex.Match(File.ReadAllText(script), @"\$distro\s*=\s*'([^']+)'") is { Success: true } m ? $"Linux (WSL), {m.Groups[1].Value}" : "Linux (WSL)";
+    static string Linux(string script)
+    {
+        var distro = Regex.Match(File.ReadAllText(script), @"\$distro\s*=\s*'([^']+)'");
+        return distro.Success ? $"Linux (WSL), {distro.Groups[1].Value}" : "Linux (WSL)";
+    }
 
     /// <summary>Store apps: Windows records each package's folder in the registry.</summary>
     static string PackageFolder(string pattern)
     {
-        using var all = Registry.CurrentUser.OpenSubKey(@"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages");
+        using var all = Registry.CurrentUser.OpenSubKey(
+            @"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages");
         foreach (var name in all?.GetSubKeyNames() ?? [])
         {
             using var k = all!.OpenSubKey(name);
@@ -87,11 +99,13 @@ public static class Info
         {
             if (t.Known == "vllm") return Path.GetFileName(folder);
             if (t.Known == "comfyui") return Find(@"ComfyUI\comfyui_version.py", @"__version__\s*=\s*""([^""]+)""");
-            if (t.Known == "unsloth" && Directory.Exists(Path.Combine(folder, @"unsloth_studio\Lib\site-packages")))
-                return Directory.EnumerateDirectories(Path.Combine(folder, @"unsloth_studio\Lib\site-packages"), "unsloth-*.dist-info")
+            var packages = Path.Combine(folder, @"unsloth_studio\Lib\site-packages");
+            if (t.Known == "unsloth" && Directory.Exists(packages))
+                return Directory.EnumerateDirectories(packages, "unsloth-*.dist-info")
                     .Select(d => Path.GetFileName(d)["unsloth-".Length..^".dist-info".Length]).FirstOrDefault() ?? "";
             if (Regex.Match(folder, @"\\WindowsApps\\[^\\_]+_([\d.]+)_", I) is { Success: true } pkg) return pkg.Groups[1].Value;
-            if (exe != "" && File.Exists(exe)) return FileVersionInfo.GetVersionInfo(exe).ProductVersion?.Split('+')[0] is { Length: > 0 } v ? v : Listed(folder);
+            if (exe != "" && File.Exists(exe))
+                return FileVersionInfo.GetVersionInfo(exe).ProductVersion?.Split('+')[0] is { Length: > 0 } v ? v : Listed(folder);
             return Find("package.json", @"""version""\s*:\s*""([^""]+)""");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ""; }
@@ -112,7 +126,9 @@ public static class Info
 
     static string Running(List<int> pids)
     {
-        long bytes = 0; DateTime since = DateTime.MaxValue; var alive = new List<int>();
+        long bytes = 0;
+        var since = DateTime.MaxValue;
+        var alive = new List<int>();
         foreach (var pid in pids)
             try
             {
