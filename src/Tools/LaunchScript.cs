@@ -33,6 +33,21 @@ public static class LaunchScript
 
     // ---- What a script does ----
 
+    static readonly string[] PortPatterns =
+    [
+        @"\$Port\s*=\s*(\d{2,5})(?!\d)",
+        @"--port['"" ,=]+(\d{2,5})(?!\d)",
+        @"https?://(?:127\.0\.0\.1|localhost|0\.0\.0\.0):(\d{2,5})(?!\d)",
+    ];
+
+    /// <summary>The port in a script or README, by the pattern that says it most clearly.</summary>
+    public static int? FindPort(string text)
+    {
+        foreach (var p in PortPatterns)
+            if (Tool.ParsePort(Regex.Match(text, p, I).Groups[1].Value) is { } port) return port;
+        return null;
+    }
+
     /// <summary>
     /// The script with comments and messages blanked out, because an option that is only mentioned there does nothing.
     /// Everything else keeps its place, so that what is found here can be changed in the script itself.

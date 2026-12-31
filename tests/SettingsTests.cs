@@ -109,7 +109,7 @@ static class SettingsTests
             Equal(@"C:\old\stop.bat", tool.StopScript);
             tool.SetUp("Server", @"C:\new\run.bat", 8000, "--port {port}", "--host {host}");
             Equal("", tool.StopScript);
-            Equal((Kind.Server, @"C:\new", Discovery.Inside(@"C:\new"), "", LanMode.Args), (tool.Kind, tool.WorkDir, tool.Owner, tool.Process, tool.Lan));
+            Equal((Kind.Server, @"C:\new", Tool.Inside(@"C:\new"), "", LanMode.Args), (tool.Kind, tool.WorkDir, tool.Owner, tool.Process, tool.Lan));
             tool.Owner = tool.WorkDir = "set in config.json";
             tool.SetUp("Renamed", @"C:\new\run.bat", 8001, "", "--host {host}");
             Equal(("Renamed", 8001, "", "set in config.json"), (tool.Name, tool.Port, tool.Args, tool.Owner));

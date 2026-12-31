@@ -126,7 +126,7 @@ static class DiscoveryTests
             Tool In(string folder) => tools.Single(t => t.WorkDir == folder); // one card each, so none for its launch script
             string? Version(Tool t) => Info.For(t, new(false, false, [], ""), false).Rows.FirstOrDefault(r => r.Label == "Version").Value;
             Equal((8190, "1.2.3", "4.5.6"), (In(one).Port, Version(In(one)), Version(In(two))));
-            Equal((Discovery.Inside(one), Discovery.Inside(two)), (In(one).Owner, In(two).Owner));
+            Equal((Tool.Inside(one), Tool.Inside(two)), (In(one).Owner, In(two).Owner));
             Equal((8010, true), (In(tavern).Port, ToolSettings.ReadLan(In(tavern))));
             File.WriteAllText(Path.Combine(tavern, "config.yaml"), "listen: false\n");
             Equal(false, ToolSettings.ReadLan(In(tavern)));
@@ -160,10 +160,10 @@ static class DiscoveryTests
 
         await Test("A folder is not mistaken for one with a longer name", () =>
         {
-            bool Match(string text) => System.Text.RegularExpressions.Regex.IsMatch(text, Discovery.Inside(@"C:\Tool"), System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            bool Match(string text) => System.Text.RegularExpressions.Regex.IsMatch(text, Tool.Inside(@"C:\Tool"), System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             foreach (var text in new[] { @"C:\tool\server.exe", "python C:/Tool/server.py", "serve \"C:\\Tool\" -x", @"serve C:\Tool --port 80", @"serve C:\Tool" }) Equal((text, true), (text, Match(text)));
             foreach (var text in new[] { @"C:\Tool-old\server.exe", @"C:\Tool - Copy\server.exe", @"C:\Tool (2)\server.exe", @"C:\Tools\server.exe", @"C:\Tool.bak\x" }) Equal((text, false), (text, Match(text)));
-            Equal(true, System.Text.RegularExpressions.Regex.IsMatch(@"D:\server.exe", Discovery.Inside(@"D:\")));
+            Equal(true, System.Text.RegularExpressions.Regex.IsMatch(@"D:\server.exe", Tool.Inside(@"D:\")));
             return Task.CompletedTask;
         });
 

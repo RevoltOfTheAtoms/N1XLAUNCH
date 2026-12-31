@@ -33,7 +33,7 @@ public static class Discovery
         // Whatever is wrong with one tool or folder, the others must still show up and the launcher must open.
         static void Try(Action a) { try { a(); } catch (Exception) { } }
 
-        List<StartApp> apps = StartApps();
+        List<StartApp> apps = StartMenu.Apps();
         List<string> folders = [];
         Try(() => folders = SearchFolders(config));
 
@@ -84,15 +84,8 @@ public static class Discovery
         }
         // The name is enough to recognise the only ComfyUI, however it was started. Several need their folder too.
         foreach (var several in tools.Where(t => t.Rules.OwnerIsName).GroupBy(t => t.Owner).Where(g => g.Count() > 1).ToList())
-            foreach (var t in several) t.Owner = Inside(t.WorkDir);
+            foreach (var t in several) t.Owner = Tool.Inside(t.WorkDir);
     }
-
-    /// <summary>
-    /// A pattern for paths in a folder, or the folder itself as the last word or before an option. Not for "C:\Tool - Copy"
-    /// when the folder is C:\Tool.
-    /// </summary>
-    public static string Inside(string folder) =>
-        Regex.Escape(folder.TrimEnd('\\')).Replace(@"\\", @"[\\/]") + @"(?:[\\/""']|\s*$|\s+(?:--?\w|/\w|""))";
 
     // ---- Launch scripts in the user's own folders ----
 
@@ -120,9 +113,9 @@ public static class Discovery
         {
             Id = Regex.Replace((shared ? name : folder).ToLowerInvariant(), "[^a-z0-9]+", "-"),
             Name = name, Path = file, WorkDir = dir, Found = shared ? file : dir,
-            Port = FindPort(code) ?? FindPort(text) ?? FindPort(readme) ?? 0,
+            Port = LaunchScript.FindPort(code) ?? LaunchScript.FindPort(text) ?? LaunchScript.FindPort(readme) ?? 0,
             Description = Regex.IsMatch(code, @"llama-server|\bvllm\b", I) ? "Local model server" : "Local app",
-            Owner = shared ? @"(?<![\w.-])" + Regex.Escape(Path.GetFileName(file)) : Inside(dir),
+            Owner = shared ? @"(?<![\w.-])" + Regex.Escape(Path.GetFileName(file)) : Tool.Inside(dir),
             Programs = ExeName.Matches(code).Select(m => m.Value).Distinct(StringComparer.OrdinalIgnoreCase)
                 .Where(e => !Regex.IsMatch(e, @"^(python|pythonw|node|cmd|powershell|pwsh|wsl)\.exe$", I)).ToList(),
             LanNote = "No network option found",
@@ -188,21 +181,6 @@ public static class Discovery
         return info.LengthInTextElements > 60 ? info.SubstringByTextElements(0, 59).TrimEnd() + "\u2026" : s;
     }
 
-    static readonly string[] PortPatterns =
-    [
-        @"\$Port\s*=\s*(\d{2,5})(?!\d)",
-        @"--port['"" ,=]+(\d{2,5})(?!\d)",
-        @"https?://(?:127\.0\.0\.1|localhost|0\.0\.0\.0):(\d{2,5})(?!\d)",
-    ];
-
-    /// <summary>The port in a script or README, by the pattern that says it most clearly.</summary>
-    public static int? FindPort(string text)
-    {
-        foreach (var p in PortPatterns)
-            if (Tool.ParsePort(Regex.Match(text, p, I).Groups[1].Value) is { } port) return port;
-        return null;
-    }
-
     /// <summary>Documents, its subfolders and their GitHub projects, plus top-level folders on C: and in the profile.</summary>
     static List<string> SearchFolders(Config config)
     {
@@ -234,22 +212,7 @@ public static class Discovery
             .Where(Safe).ToList();
     }
 
-    // ---- Start menu ----
-
-    public record StartApp(string Name, string Id, string Target) { public string Parsing => @"shell:AppsFolder\" + Id; }
-
-    static List<StartApp> StartApps()
-    {
-        var list = new List<StartApp>();
-        try
-        {
-            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")!)!;
-            foreach (dynamic item in shell.NameSpace("shell:AppsFolder").Items())
-                list.Add(new((string)item.Name, (string)item.Path, item.ExtendedProperty("System.Link.TargetParsingPath") as string ?? ""));
-        }
-        catch (Exception) { } // keep the ones found so far
-        return list;
-    }
+    // ---- Apps and commands ----
 
     static Tool App(StartApp a, string about)
     {

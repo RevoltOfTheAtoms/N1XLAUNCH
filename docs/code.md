@@ -66,6 +66,7 @@ that script if the tool has one. Otherwise it ends the tool's processes, but not
 | `src/App.xaml` | How buttons, switches and menus look |
 | `src/Themes/` | Colours, fonts and shapes of each theme |
 | `src/Tools/KnownTools.cs` | The tools that the launcher knows by name, with all that is special about each |
+| `src/Tools/StartMenu.cs` | The apps in the Start menu |
 | `src/Config.cs` | The user's settings, and loading and saving them |
 | `src/Tools/Files.cs` | Opens files that came with a tool, and refuses any that lead to another computer |
 | `src/Tools/Trust.cs` | Who made a tool's files and who can change them, for the question before the first start |

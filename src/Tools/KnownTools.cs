@@ -51,7 +51,7 @@ static class KnownTools
     /// A search for each tool with rules of its own, in the order of their cards. A search that finds its tool in a folder
     /// adds that folder to claimed, so that its launch scripts do not get a card too.
     /// </summary>
-    public static IEnumerable<Func<Tool?>> Searches(List<string> folders, List<Discovery.StartApp> apps, HashSet<string> claimed)
+    public static IEnumerable<Func<Tool?>> Searches(List<string> folders, List<StartApp> apps, HashSet<string> claimed)
     {
         foreach (var dir in folders) yield return () => ComfyUi(dir, claimed);
         yield return Ollama;
@@ -71,7 +71,7 @@ static class KnownTools
         {
             Id = "comfyui", Name = "ComfyUI", Description = "Image and video generation",
             Path = Path.Combine(dir, bat), WorkDir = dir, Found = dir, Owner = "ComfyUI",
-            Port = Discovery.FindPort(LaunchScript.Code(Files.Read(dir, bat), false)) ?? 8188,
+            Port = LaunchScript.FindPort(LaunchScript.Code(Files.Read(dir, bat), false)) ?? 8188,
             Lan = LanMode.Script, Ports = PortMode.Script,
             Rules = new()
             {
@@ -102,14 +102,14 @@ static class KnownTools
         };
     }
 
-    static Tool? SillyTavern(string dir, HashSet<string> claimed, List<Discovery.StartApp> apps)
+    static Tool? SillyTavern(string dir, HashSet<string> claimed, List<StartApp> apps)
     {
         if (!Files.LocalFile(dir, "server.js") || !Files.LocalFile(dir, "Start.bat") || !Files.LocalFile(dir, @"default\config.yaml")) return null;
         claimed.Add(dir);
         return new()
         {
             Id = "sillytavern", Name = "SillyTavern", Description = "Character chat",
-            Path = Path.Combine(dir, "Start.bat"), Args = "--browserLaunchEnabled false", WorkDir = dir, Found = dir, Owner = Discovery.Inside(dir),
+            Path = Path.Combine(dir, "Start.bat"), Args = "--browserLaunchEnabled false", WorkDir = dir, Found = dir, Owner = Tool.Inside(dir),
             Port = ToolSettings.YamlPort(Path.Combine(dir, "config.yaml")) ?? 8000,
             Lan = LanMode.Args, LanArgs = "--listen {lan}", Ports = PortMode.Args, PortArgs = "--port {port}",
             Icon = apps.FirstOrDefault(a => a.Name == "SillyTavern")?.Parsing ?? "",
@@ -117,7 +117,7 @@ static class KnownTools
         };
     }
 
-    static Tool? Vllm(List<Discovery.StartApp> apps)
+    static Tool? Vllm(List<StartApp> apps)
     {
         var app = apps.FirstOrDefault(a => a.Name == "vLLM Monitor");
         if (app == null) return null;

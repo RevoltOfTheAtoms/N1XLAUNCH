@@ -88,6 +88,13 @@ public class Tool
     /// <summary>A port as text. Null when it is empty or not a number from 1 to 65535.</summary>
     public static int? ParsePort(string text) => int.TryParse(text, out int port) && port is > 0 and < 65536 ? port : null;
 
+    /// <summary>
+    /// A pattern for paths in a folder, or the folder itself as the last word or before an option. Not for "C:\Tool - Copy"
+    /// when the folder is C:\Tool.
+    /// </summary>
+    public static string Inside(string folder) =>
+        Regex.Escape(folder.TrimEnd('\\')).Replace(@"\\", @"[\\/]") + @"(?:[\\/""']|\s*$|\s+(?:--?\w|/\w|""))";
+
     /// <summary>Applies the settings of a tool added by hand. What did not change stays, because config.json can hold more than the window shows.</summary>
     public void SetUp(string name, string file, int port, string args, string lan)
     {
@@ -103,7 +110,7 @@ public class Tool
                 if (!added && System.IO.Path.GetDirectoryName(Path) is { } old && !old.Equals(folder, StringComparison.OrdinalIgnoreCase)
                     && StopScript.StartsWith(old.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) StopScript = "";
             }
-            Owner = server ? Discovery.Inside(folder) : "";
+            Owner = server ? Inside(folder) : "";
             Process = server ? "" : Regex.Escape(file);
             Icon = file;
         }
