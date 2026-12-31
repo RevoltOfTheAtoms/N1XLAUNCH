@@ -86,7 +86,7 @@
       </ScrollViewer>
 
       <Border Grid.Row="2" Background="{DynamicResource BarBg}" BorderBrush="{DynamicResource BarLine}" BorderThickness="{DynamicResource FooterEdge}" Padding="{DynamicResource FooterPadding}">
-      <DockPanel LastChildFill="False">
+      <DockPanel x:Name="Footer" LastChildFill="False" SizeChanged="FooterResized">
         <Button Style="{StaticResource Quiet}" Content="Add a tool" Click="AddClick"/>
         <Button Style="{StaticResource Quiet}" Content="Scan again" Click="ScanClick" ToolTip="F5"/>
         <Button x:Name="UpdateButton" Style="{StaticResource Quiet}" Content="Check for updates" Click="UpdateClick"/>

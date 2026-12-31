@@ -29,7 +29,6 @@ public partial class MainWindow : Window
         InitializeComponent();
         SetTheme();
         Boot.IsChecked = SignIn.Enabled;
-        Build.Content = "Dev v" + Release[0] + (Release.Length > 1 ? " · " + Release[1][..7] : "");
         Build.ToolTip = $"See what's new\nVersion {Release[0]}" + (Release.Length > 1 ? $"\nCommit {Release[1]}" : "");
         Scan();
         Tick();

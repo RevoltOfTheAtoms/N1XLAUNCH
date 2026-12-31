@@ -46,7 +46,8 @@ choose what you get:
 - **Stable:** full releases, which were tried by hand.
 - **Beta:** also pre-releases, to try a version before its full release. More can go wrong.
 
-If you switch back to stable, you keep the beta you have until a newer stable release comes out.
+The bottom bar shows your choice next to the version. If you switch back to stable, you keep the beta you have until a newer
+stable release comes out.
 
 ## Settings and files
 

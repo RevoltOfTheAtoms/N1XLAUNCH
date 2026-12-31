@@ -58,6 +58,26 @@
       </Trigger></Style.Triggers>
     </Style>
 
+    <!-- One of a few choices next to each other -->
+    <Style TargetType="RadioButton">
+      <Setter Property="Foreground" Value="{DynamicResource Dim}"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+        <Border x:Name="B" Background="Transparent" CornerRadius="{DynamicResource ButtonRadius}" Padding="12,5">
+          <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource Text}"/></Trigger>
+          <Trigger Property="IsChecked" Value="True">
+            <Setter TargetName="B" Property="Background" Value="{DynamicResource Line}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+          </Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+
     <Style TargetType="CheckBox">
       <Setter Property="Foreground" Value="{DynamicResource Dim}"/>
       <Setter Property="FontSize" Value="13"/>
