@@ -40,8 +40,13 @@ The header shows this PC's internal IP. Click it to copy it.
 
 ## Updates
 
-**Check for updates** installs the latest release, or the newest beta if you have a beta. It only contacts GitHub when
-you press it.
+**Check for updates** installs the newest version. It only contacts GitHub when you press it, and its question also lets you
+choose what you get:
+
+- **Stable:** releases that were tried by hand. If you have a beta, you also get newer betas.
+- **Rolling:** every change, as soon as it passes the tests. More can go wrong, and there can be several a day.
+
+If you switch back to stable, you keep the build you have until a newer stable release comes out.
 
 ## Settings and logs
 
