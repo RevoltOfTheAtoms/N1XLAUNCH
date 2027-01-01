@@ -46,7 +46,10 @@ public static class Files
         if (!LocalFile(folder, path)) return "";
         using var s = File.OpenRead(Path.Combine(folder, path));
         if (s.Length > MaxSize) return "";
-        using var r = new StreamReader(s, Encoding.UTF8);
+        var bytes = new byte[s.Length + 1];
+        int size = s.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
+        if (size == bytes.Length) return ""; // it grew while it was read, so it may never end
+        using var r = new StreamReader(new MemoryStream(bytes, 0, size), Encoding.UTF8);
         return r.ReadToEnd();
     }
 

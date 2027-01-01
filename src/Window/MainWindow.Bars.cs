@@ -86,8 +86,7 @@ public partial class MainWindow
         catch (Exception x) when (x is HttpRequestException or OperationCanceledException or IOException or InvalidDataException
             or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
-            await NoQuestion();
-            Tell("Could not update", Update.Problem(x));
+            _ = TellNext("Could not update", Update.Problem(x));
         }
         finally { UpdateButton.Content = normal; UpdateButton.IsEnabled = true; }
     }
@@ -115,7 +114,7 @@ public partial class MainWindow
         do
         {
             update = await Update.Check(current, beta = GetsBetas);
-            await NoQuestion();
+            while (_asking is { } open) await open.Task; // so that the answer is not missed
         } while (beta != GetsBetas); // the channel changed meanwhile
         if (update == null)
         {
@@ -230,7 +229,8 @@ public partial class MainWindow
     {
         var names = Themes.Names();
         int now = names.FindIndex(n => n == _config.OwnTheme);
-        int next = ((now < 0 ? (int)_config.Theme : now) + 1) % names.Count;
+        bool deleted = now < 0 && _config.OwnTheme != null; // the guide promises the last built-in theme then
+        int next = deleted ? (int)_config.Theme : ((now < 0 ? (int)_config.Theme : now) + 1) % names.Count;
         bool builtIn = next < Themes.BuiltIn.Length;
         _config.OwnTheme = builtIn ? null : names[next];
         if (builtIn) _config.Theme = (Theme)next;

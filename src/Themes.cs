@@ -22,7 +22,7 @@ public static class Themes
     public static List<string> Names()
     {
         string[] files = [];
-        try { if (Directory.Exists(Folder)) files = Directory.GetFiles(Folder, "*.json"); }
+        try { if (Files.StaysLocal(Config.Dir, "Themes") && Directory.Exists(Folder)) files = Directory.GetFiles(Folder, "*.json"); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // the built-in ones always work
         var own = files.Select(f => Path.GetFileNameWithoutExtension(f)).Where(n => FindBuiltIn(n) == null);
         return [.. BuiltIn, .. own.Order(StringComparer.CurrentCultureIgnoreCase)];
@@ -35,7 +35,7 @@ public static class Themes
         try
         {
             var options = new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
-            var text = Files.Read(Folder, name + ".json");
+            var text = Files.Read(Config.Dir, Path.Combine("Themes", name + ".json"));
             if (text == "") return (LoadBuiltIn(BuiltIn[0]), [$"The file is empty, larger than {Files.MaxSize / 1024} KB, on another computer or has ~ in its name."]);
             using var file = JsonDocument.Parse(text, options);
             if (file.RootElement.ValueKind == JsonValueKind.Object) return Apply(file.RootElement);
