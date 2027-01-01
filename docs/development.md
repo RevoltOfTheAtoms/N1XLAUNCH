@@ -71,11 +71,14 @@ The launcher also has commands for testing. They only print when their output go
 
 A version is MAJOR.MINOR.PATCH, such as 1.2.3:
 
-| Part | Raise it for | Beta first? |
-|---|---|---|
-| PATCH, 1.2.3 to 1.2.4 | Fixes only | Only when the fix is risky |
-| MINOR, 1.2.3 to 1.3.0 | Something new | Yes, such as 1.3.0-beta.1 |
-| MAJOR, 1.2.3 to 2.0.0 | A change that breaks what people have, such as their settings | Yes |
+| Part | Raise it for |
+|---|---|
+| PATCH, 1.2.3 to 1.2.4 | Fixes only |
+| MINOR, 1.2.3 to 1.3.0 | Something new |
+| MAJOR, 1.2.3 to 2.0.0 | A change that breaks what people have, such as their settings |
+
+A beta, such as 1.3.0-beta.1, is optional. The owner decides for each MAJOR or MINOR release whether to have any. A patch
+normally goes out without one.
 
 Check for updates takes the highest version on the channel. Stable only gets full releases. Beta gets those and betas, so a
 patch reaches both channels without a beta of its own. 1.3.0-beta.1 is higher than 1.2.4, so people who have that beta get the
