@@ -14,8 +14,13 @@ public partial class MainWindow
 
     public void Tell(string title, string text) { if (_asking == null) _ = Ask(title, text, "OK"); }
 
-    /// <summary>Waits until no question is open, for something that must not be missed.</summary>
-    async Task NoQuestion() { while (_asking is { } open) await open.Task; }
+    /// <summary>Like Tell, but waits until no question is open, for something that must not be missed.</summary>
+    async Task TellNext(string title, string text)
+    {
+        // Several can wait for the same question. The first one to go on opens the next, so the others look again.
+        while (_asking is { } open) await open.Task;
+        await Ask(title, text, "OK");
+    }
 
     /// <summary>Shows a question and returns the index of the button used, or -1 for Esc.</summary>
     Task<int> Ask(string title, string text, params string[] buttons)

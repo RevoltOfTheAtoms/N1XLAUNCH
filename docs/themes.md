@@ -25,7 +25,8 @@ If something in the file is wrong, the launcher says what, and uses the value of
 file, you get the built-in theme that you used last.
 
 To share a theme, send the file. It can only hold values, so it cannot run anything or open anything from the internet. A
-file called `N1X.json` or `KickRoCSS.json` is ignored. A file larger than 256 KB or with `~` in its name is not read.
+file called `N1X.json` or `KickRoCSS.json` is ignored. A file larger than 256 KB or with `~` in its name is not read,
+and neither is one on another computer.
 
 ## What you can change
 

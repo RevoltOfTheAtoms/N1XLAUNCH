@@ -54,6 +54,29 @@ static class ThemeTests
             return Task.CompletedTask;
         });
 
+        await Test("A Themes folder that is a link to another computer is not opened", () =>
+        {
+            Load("""{"Bg":"red"}""");
+            var real = Themes.Folder + " real";
+            Directory.Move(Themes.Folder, real);
+            try
+            {
+                Directory.CreateSymbolicLink(Themes.Folder, real);
+                Equal(0, Themes.Load("Mine").Mistakes.Count);
+                Directory.Delete(Themes.Folder);
+                Directory.CreateSymbolicLink(Themes.Folder, @"\\localhost\" + real.Replace(':', '$')); // the same files, so opening it would show
+                Equal("N1X KickRoCSS", string.Join(" ", Themes.Names()));
+                Equal(true, Themes.Load("Mine").Mistakes.Single().Contains("on another computer"));
+            }
+            catch (IOException) { Console.WriteLine("      skipped: making links needs Developer Mode or an administrator"); }
+            finally
+            {
+                if (new DirectoryInfo(Themes.Folder).Attributes is var a && a != (FileAttributes)(-1)) Directory.Delete(Themes.Folder);
+                Directory.Move(real, Themes.Folder);
+            }
+            return Task.CompletedTask;
+        });
+
         await Test("Mistakes in a theme file are named, and the rest of it still works", () =>
         {
             var (look, mistakes) = Load("""

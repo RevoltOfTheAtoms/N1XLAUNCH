@@ -86,8 +86,7 @@ public partial class MainWindow
         catch (Exception x) when (x is HttpRequestException or OperationCanceledException or IOException or InvalidDataException
             or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
-            await NoQuestion();
-            Tell("Could not update", Update.Problem(x));
+            _ = TellNext("Could not update", Update.Problem(x));
         }
         finally { UpdateButton.Content = normal; UpdateButton.IsEnabled = true; }
     }
@@ -115,7 +114,7 @@ public partial class MainWindow
         do
         {
             update = await Update.Check(current, beta = GetsBetas);
-            await NoQuestion();
+            while (_asking is { } open) await open.Task; // so that the answer is not missed
         } while (beta != GetsBetas); // the channel changed meanwhile
         if (update == null)
         {
@@ -218,7 +217,7 @@ public partial class MainWindow
     void SetTheme()
     {
         // The name of a theme whose file is gone is kept, because the file can come back.
-        var name = Themes.Names().Find(n => n == _config.OwnTheme) ?? _config.Theme.ToString();
+        var name = Themes.Names().Find(IsOwnTheme) ?? _config.Theme.ToString();
         var (look, mistakes) = Themes.Load(name);
         App.Current.Resources.MergedDictionaries[0] = look;
         ThemeButton.Content = "Theme: " + (name.Length > 20 ? name[..19] + "…" : name); // a long one has no room
@@ -226,11 +225,16 @@ public partial class MainWindow
         if (mistakes.Count > 0) Tell($"The theme {name} has mistakes", string.Join("\n", mistakes));
     }
 
+    /// <summary>Whether this is the user's own theme that is in use. Windows does not look at capitals in the name of a file.</summary>
+    bool IsOwnTheme(string name) => name.Equals(_config.OwnTheme, StringComparison.OrdinalIgnoreCase);
+
     async void ThemeClick(object s, RoutedEventArgs e)
     {
         var names = Themes.Names();
-        int now = names.FindIndex(n => n == _config.OwnTheme);
-        int next = ((now < 0 ? (int)_config.Theme : now) + 1) % names.Count;
+        int now = names.FindIndex(IsOwnTheme);
+        bool deleted = now < 0 && _config.OwnTheme != null; // the guide promises the last built-in theme then
+        int last = Math.Max(0, Array.IndexOf(Themes.BuiltIn, _config.Theme.ToString())); // someone can have typed any number there
+        int next = deleted ? last : ((now < 0 ? last : now) + 1) % names.Count;
         bool builtIn = next < Themes.BuiltIn.Length;
         _config.OwnTheme = builtIn ? null : names[next];
         if (builtIn) _config.Theme = (Theme)next;

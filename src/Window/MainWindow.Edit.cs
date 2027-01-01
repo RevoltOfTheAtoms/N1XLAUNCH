@@ -48,8 +48,7 @@ public partial class MainWindow
         try { _config.Save(); }
         catch (Exception x) when (x is IOException or UnauthorizedAccessException)
         {
-            await NoQuestion();
-            await Ask("The changes were not saved", x.Message + " They last until the launcher closes.", "OK");
+            await TellNext("The changes were not saved", x.Message + " They last until the launcher closes.");
         }
     }
 
