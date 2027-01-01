@@ -5,6 +5,7 @@
   <Window.Resources>
     <BooleanToVisibilityConverter x:Key="Vis"/>
     <ItemsPanelTemplate x:Key="CardGrid"><UniformGrid Columns="{Binding Columns, RelativeSource={RelativeSource AncestorType=Window}}" VerticalAlignment="Top"/></ItemsPanelTemplate>
+    <!-- The buttons have the same names on every card. The help text tells a screen reader which tool they are for. -->
     <DataTemplate x:Key="Card">
             <Border Background="{DynamicResource Panel}" BorderThickness="1" CornerRadius="{DynamicResource CardRadius}" Margin="0,0,12,12" Padding="16" MouseRightButtonUp="MoreClick">
               <Border.Style><Style TargetType="Border">
@@ -20,8 +21,8 @@
                     </Border>
                     <Image Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality"/>
                   </Grid>
-                  <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Content="&#xE712;" FontFamily="Segoe Fluent Icons" Padding="6,4" Margin="4,-4,-6,0" VerticalAlignment="Top" Click="MoreClick" ToolTip="More options" AutomationProperties.Name="More options"/>
-                  <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Content="&#xE946;" FontFamily="Segoe Fluent Icons" Padding="6,4" Margin="4,-4,-4,0" VerticalAlignment="Top" Click="InfoClick" ToolTip="Info" AutomationProperties.Name="Info"/>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Content="&#xE712;" FontFamily="Segoe Fluent Icons" Padding="6,4" Margin="4,-4,-6,0" VerticalAlignment="Top" Click="MoreClick" ToolTip="More options" AutomationProperties.Name="More options" AutomationProperties.HelpText="{Binding Name}"/>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Content="&#xE946;" FontFamily="Segoe Fluent Icons" Padding="6,4" Margin="4,-4,-4,0" VerticalAlignment="Top" Click="InfoClick" ToolTip="Info" AutomationProperties.Name="Info" AutomationProperties.HelpText="{Binding Name}"/>
                   <StackPanel VerticalAlignment="Center" Background="Transparent" ToolTip="{Binding Source}">
                     <TextBlock Text="{Binding Name}" Foreground="{DynamicResource CardTitle}" FontFamily="{DynamicResource Head}" FontWeight="{DynamicResource HeadWeight}" FontSize="16" TextTrimming="CharacterEllipsis"/>
                     <TextBlock Text="{Binding Description}" Foreground="{DynamicResource Dim}" FontSize="12" TextTrimming="CharacterEllipsis"/>
@@ -35,10 +36,10 @@
                 </Grid>
                 <DockPanel Grid.Row="2" LastChildFill="False">
                   <CheckBox IsChecked="{Binding LanWanted, Mode=OneWay}" Content="{Binding LanText}" IsEnabled="{Binding LanEnabled}" Checked="LanToggled" Unchecked="LanToggled"
-                            Visibility="{Binding CanLan, Converter={StaticResource Vis}}" VerticalAlignment="Center" AutomationProperties.Name="Share on LAN"/>
+                            Visibility="{Binding CanLan, Converter={StaticResource Vis}}" VerticalAlignment="Center" AutomationProperties.Name="Share on LAN" AutomationProperties.HelpText="{Binding Name}"/>
                   <TextBlock Text="{Binding LanNote}" Foreground="{DynamicResource Dim}" FontSize="12" VerticalAlignment="Center" Visibility="{Binding NoLan, Converter={StaticResource Vis}}"/>
-                  <Button DockPanel.Dock="Right" Content="{Binding MainAction}" IsEnabled="{Binding MainEnabled}" Click="MainClick"/>
-                  <Button DockPanel.Dock="Right" Content="Stop" Margin="0,0,6,0" Click="StopClick" Foreground="{DynamicResource Bad}" Visibility="{Binding CanStop, Converter={StaticResource Vis}}"/>
+                  <Button DockPanel.Dock="Right" Content="{Binding MainAction}" IsEnabled="{Binding MainEnabled}" Click="MainClick" AutomationProperties.HelpText="{Binding Name}"/>
+                  <Button DockPanel.Dock="Right" Content="Stop" Margin="0,0,6,0" Click="StopClick" Foreground="{DynamicResource Bad}" Visibility="{Binding CanStop, Converter={StaticResource Vis}}" AutomationProperties.HelpText="{Binding Name}"/>
                 </DockPanel>
               </Grid>
             </Border>
@@ -107,7 +108,7 @@
         <DockPanel>
           <!-- Docked, so that no text can push the buttons off the screen. -->
           <StackPanel x:Name="AskButtons" DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0"/>
-          <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+          <ScrollViewer x:Name="AskScroll" VerticalScrollBarVisibility="Auto" Focusable="False" FocusVisualStyle="{StaticResource Focus}" AutomationProperties.Name="{Binding Text, ElementName=AskTitle}">
             <StackPanel>
               <TextBlock x:Name="AskTitle" FontFamily="{DynamicResource Head}" FontWeight="{DynamicResource HeadWeight}" FontSize="20" TextWrapping="Wrap"/>
               <TextBlock x:Name="AskText" Foreground="{DynamicResource Dim}" TextWrapping="Wrap" Margin="0,8,0,0"/>

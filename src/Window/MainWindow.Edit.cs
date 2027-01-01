@@ -74,7 +74,7 @@ public partial class MainWindow
         if (restart)
         {
             var text = "Anything it is working on now will be interrupted.";
-            if (await Ask($"Restart {t.Name} with the new settings?", text, "Restart now", "Cancel") != 0) return;
+            if (await AskNext($"Restart {t.Name} with the new settings?", text, "Restart now", "Cancel") != 0) return;
             // Stop it with its old settings, or it would no longer be found.
             if (!await StopTool(vm)) return;
         }
