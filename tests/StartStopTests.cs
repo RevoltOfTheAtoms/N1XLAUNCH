@@ -342,6 +342,46 @@ static class StartStopTests
             Equal((false, true), (app.HasExited, problem?.StartsWith("Unsaved is still open")));
         });
 
+        await Test("Show brings back the window of a running tool, and does not start it again", async () =>
+        {
+            if (!Environment.UserInteractive) { Console.WriteLine("      skipped: there is no desktop to show a window on"); return; }
+            // The title says whether the window is minimised. It is see-through, so that nobody is disturbed by it.
+            var script = Script("window.ps1", """
+                Add-Type -AssemblyName System.Windows.Forms
+                $form = [Windows.Forms.Form]@{ Text = 'Minimized'; WindowState = 'Minimized'; Opacity = 0 }
+                $form.add_Resize({ $form.Text = "$($form.WindowState)" })
+                # An overlay above it, which must not be taken for the window.
+                $over = [Windows.Forms.Form]@{ Text = 'Overlay'; FormBorderStyle = 'FixedToolWindow'; ShowInTaskbar = $false; TopMost = $true; Opacity = 0 }
+                $form.add_Shown({ $over.Show() })
+                $null = $form.ShowDialog()
+                """);
+            // The window belongs to a program that the tool started, as with most scripts.
+            var tool = new Tool { Id = "window", Kind = Kind.App, Custom = true, Path = Script("window.bat", $"@powershell -NoProfile -ExecutionPolicy Bypass -File \"{script}\"\r\n") };
+            Equal(false, Runner.Show(tool)); // it does not run yet
+            var app = Process.Start(new ProcessStartInfo("cmd.exe", $"/c \"{tool.Path}\"") { CreateNoWindow = true })!;
+            started.Add(app);
+            string Title() => Native.Processes().Values.Where(p => p.Parent == app.Id && p.Name == "powershell.exe")
+                .Select(p => { try { using var w = Process.GetProcessById(p.Pid); return w.MainWindowTitle; } catch (ArgumentException) { return ""; } }).FirstOrDefault() ?? "";
+            await Until(() => Title() == "Minimized", "the window");
+            Equal(true, Runner.Show(tool));
+            await Until(() => Title() == "Normal", "the window to come back");
+            // The user's browser is not part of a tool that started it, but it can be a tool by itself.
+            Runner.Browser = Native.PowerShell;
+            try { Equal((false, true), (Runner.Show(tool), Runner.Show(new Tool { Id = "browser", Kind = Kind.App, Custom = true, Path = script }))); }
+            finally { Runner.Browser = null; }
+            Equal(1, Check(tool).Pids.Count);
+            await Runner.Stop(tool);
+        });
+
+        await Test("Show says so when a running tool has no window", async () =>
+        {
+            var tool = new Tool { Id = "windowless", Path = Script("windowless.bat", "@ping -n 60 127.0.0.1 > nul\r\n") };
+            Start(tool);
+            await Until(() => Check(tool).Online, "the tool");
+            Equal(false, Runner.Show(tool));
+            await Runner.Stop(tool);
+        });
+
         await Test("A stop script that never ends is reported", async () =>
         {
             var flag = Path.Combine(temp, "end-it");

@@ -98,7 +98,7 @@ public static class Checker
     /// Whether a process above the server is part of the tool, so that Stop closes it too. An editor or terminal with the
     /// tool's folder open also names the tool, but must stay. So must Explorer: everything opened from it would close too.
     /// </summary>
-    static bool IsWrapper(Tool t, Proc p)
+    public static bool IsWrapper(Tool t, Proc p)
     {
         if (!IsOwner(t, p)) return false;
         if (IsShell(p)) return StartedHere(t, p) || Regex.IsMatch(p.Command, @"\s(?:/c|-f(?:ile)?)[\s""]", I); // it runs a script
@@ -110,7 +110,7 @@ public static class Checker
         procs.Values.Where(p => p.Pid != Environment.ProcessId && p.Path != "" && Regex.IsMatch(p.Text, pattern, I)).Select(p => p.Pid).ToList();
 
     /// <summary>A process and its ancestors. Windows reuses ids, so a "parent" younger than its child is ignored.</summary>
-    static IEnumerable<Proc> Chain(int pid, Dictionary<int, Proc> procs)
+    public static IEnumerable<Proc> Chain(int pid, Dictionary<int, Proc> procs)
     {
         long born = long.MaxValue;
         for (int i = 0; i < 8 && procs.TryGetValue(pid, out var p); i++)
