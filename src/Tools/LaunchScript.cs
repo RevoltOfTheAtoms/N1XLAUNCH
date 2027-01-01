@@ -69,7 +69,14 @@ public static class LaunchScript
             {
                 if (c == '"') inText = false;
                 else if (c == '$' && i + 1 < text.Length && text[i + 1] == '$') i++; // $$ is a variable, so a bracket after it is text
-                else if (c == '$' && i + 1 < text.Length && text[i + 1] == '(') { outer.Push(brackets); brackets = 0; inText = false; i++; }
+                else if (c == '$' && i + 1 < text.Length && text[i + 1] == '(')
+                {
+                    // Code starts here. The text goes on after the bracket that ends it.
+                    outer.Push(brackets);
+                    brackets = 0;
+                    inText = false;
+                    i++;
+                }
             }
             else if (c is '\'' or '"' && before == '@') i = Find($"\n{c}@", i) + 2;
             else if (c == '\'') i = Find("'", i + 1);

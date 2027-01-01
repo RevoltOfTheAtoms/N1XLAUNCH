@@ -130,6 +130,7 @@ static class ScriptTests
             Case("ps1", "\"$((1) + \"$(\"# d\")\") # e\"; x --host 0.0.0.0 # --host 127.0.0.1", true, "\"$((1) + \"$(\"# d\")\") # e\"; x --host 127.0.0.1 # --host 127.0.0.1", "\"$((1) + \"$(\"# d\")\") # e\"; x --host 0.0.0.0 # --host 127.0.0.1");
             Case("ps1", "\"a `$(b\" # --host 127.0.0.1", null, null, null);
             Case("ps1", "\"$$(\" # --host 127.0.0.1", null, null, null);
+            Case("ps1", "@\"\r\n$(x --host 0.0.0.0)\r\n\"@", true, "@\"\r\n$(x --host 127.0.0.1)\r\n\"@", "@\"\r\n$(x --host 0.0.0.0)\r\n\"@");
             // A second server that is meant to stay private does.
             Case("bat", "back --host 127.0.0.1\r\nfront --host 0.0.0.0", true, "back --host 127.0.0.1\r\nfront --host 127.0.0.1", "back --host 127.0.0.1\r\nfront --host 0.0.0.0");
             foreach (var text in new[] { "<#\r\n--host 127.0.0.1\r\n#>\r\nx", "x # --host 127.0.0.1", "Write-Host \"use --host 127.0.0.1\"", "x --host $address" }) Case("ps1", text, null, null, null);
