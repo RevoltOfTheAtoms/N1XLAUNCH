@@ -122,13 +122,9 @@ public partial class MainWindow
     {
         if (await Task.Run(() => Runner.Show(vm.Tool))) return true;
         if (vm.Tool.OpensManager) return false; // its server can run while the manager is closed
-        if (vm.Tool.Kind != Kind.App)
-        {
-            Tell($"{vm.Name} is running", "It works in the background, so it has no window to show.");
-            return true;
-        }
-        return await Ask($"{vm.Name} is already running", "It has no open window. Opening it again could start a second copy.",
-            "Open again", "Cancel") != 0;
+        if (vm.Tool.InStartMenu) return false; // opening such an app again brings it back from the system tray
+        Tell($"{vm.Name} is running", "It works in the background, so it has no window to show.");
+        return true;
     }
 
     /// <summary>
