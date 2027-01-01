@@ -136,6 +136,7 @@ public partial class MainWindow
     async Task<bool> AskAboutTakenPort(ToolVm vm)
     {
         var t = vm.Tool;
+        while (_asking is { } open) await open.Task; // first, because its answer can change who has which port
         var holder = _tools.FirstOrDefault(o => o != vm && o.Running && o.Tool.Kind == Kind.Server && o.Tool.Port == t.Port);
         int free = t.CanSetPort ? FreePort(t.Port) : 0;
 
@@ -145,7 +146,7 @@ public partial class MainWindow
         else text = $"{t.Name} needs that port. Close the other program first.";
 
         // A button without a text is left out, and the others keep their numbers.
-        int answer = await AskNext($"{holder?.Name ?? vm.PortTakenBy} is using port {t.Port}", text,
+        int answer = await Ask($"{holder?.Name ?? vm.PortTakenBy} is using port {t.Port}", text,
             free > 0 ? $"Use port {free}" : "",
             holder != null ? "Stop " + holder.Name : "",
             t.OpensManager ? "Open anyway" : "Cancel");
@@ -185,7 +186,7 @@ public partial class MainWindow
         if (port != t.Port && (t.CanSetPort || couldSetPort) && (vm.Running || vm.State == State.Starting))
         {
             var note = t.OpensManager ? " Start the model again in vLLM Monitor afterwards." : "";
-            if (await Ask($"Restart {vm.Name} on port {port}?", "Anything it is working on now will be interrupted." + note,
+            if (await AskNext($"Restart {vm.Name} on port {port}?", "Anything it is working on now will be interrupted." + note,
                 t.OpensManager ? "Stop it now" : "Restart now", "Cancel") != 0) return;
             if (!await StopTool(vm)) return;
             start = true;
@@ -228,12 +229,14 @@ public partial class MainWindow
         }
     }
 
-    void OnReady(ToolVm vm)
+    async void OnReady(ToolVm vm)
     {
         if (vm.OpenWhenReady) Browse(vm.Tool.OpenUrl);
         vm.OpenWhenReady = false;
-        if (vm.Exposed)
-            _ = TellNext($"{vm.Name} is open to your network", "It was started as Local only, but other computers can reach it anyway, " +
+        if (!vm.Exposed) return;
+        while (_asking is { } open) await open.Task;
+        if (vm.Running && vm.OnNetwork) // its answer can have stopped the tool
+            Tell($"{vm.Name} is open to your network", "It was started as Local only, but other computers can reach it anyway, " +
                 "so another setting in the tool itself decides that. Stop it if you do not want this.");
     }
 

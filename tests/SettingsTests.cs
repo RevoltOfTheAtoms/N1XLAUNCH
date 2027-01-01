@@ -129,6 +129,26 @@ static class SettingsTests
             Equal("--port 8123", File.ReadAllText(output).Trim());
         });
 
+        await Test("The command for LAN sharing only takes on or off, and only for a tool that can be shared", async () =>
+        {
+            var config = new Config();
+            var script = Script("shared.bat", "");
+            config.Custom.Add(new() { Id = "shared", Custom = true, Path = script, Port = 8000, Lan = LanMode.Args, LanArgs = "--host {host}" });
+            config.Custom.Add(new() { Id = "unshared", Custom = true, Path = script, Port = 8001 });
+            config.Save();
+            async Task<(int, bool?)> Lan(string id, string value)
+            {
+                var output = Console.Out;
+                Console.SetOut(TextWriter.Null);
+                try { return (await Cli.Run(["--lan", id, value]), Config.Load().For(id).Lan); }
+                finally { Console.SetOut(output); }
+            }
+            Equal((0, true), await Lan("shared", "on"));
+            Equal((1, true), await Lan("shared", "Off")); // a typo must not count as off
+            Equal((0, false), await Lan("shared", "off"));
+            Equal((1, null), await Lan("unshared", "on"));
+        });
+
         await Test("Editing a tool added by hand moves it, and keeps what the window does not show", () =>
         {
             var tool = new Tool { Id = "edited", Custom = true };

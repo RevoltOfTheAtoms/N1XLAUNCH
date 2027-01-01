@@ -1,7 +1,7 @@
 namespace N1XLaunch;
 
 /// <summary>The commands for testing. docs/development.md lists them. Pipe the output to see it.</summary>
-static class Cli
+public static class Cli
 {
     public static bool Has(string[] args) =>
         args.Length > 0 && args[0] is "--scan" or "--info" or "--start" or "--stop" or "--lan" or "--port" or "--signin";
