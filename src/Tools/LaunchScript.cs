@@ -58,15 +58,25 @@ public static class LaunchScript
         void Blank(int from, int to) { for (; from < to && from < code.Length; from++) if (code[from] is not ('\r' or '\n')) code[from] = ' '; }
         int Find(string mark, int from) => from < text.Length && text.IndexOf(mark, from, StringComparison.Ordinal) is >= 0 and var at ? at : text.Length;
 
-        for (int i = 0; ps && i < text.Length; i++)
+        // A text can have code in it, "$(Get-Item "a # b")", with texts of its own. Each level keeps its count of open brackets.
+        var outer = new Stack<int>();
+        bool inText = false;
+        for (int i = 0, brackets = 0; ps && i < text.Length; i++)
         {
             char c = text[i], before = i > 0 ? text[i - 1] : '\n';
             if (c == '`') i++;
-            else if (c is '\'' or '"')
+            else if (inText)
             {
-                if (before == '@') i = Find($"\n{c}@", i) + 2;
-                else for (i++; i < text.Length && text[i] != c; i++) if (c == '"' && text[i] == '`') i++;
+                if (c == '"') inText = false;
+                else if (c == '$' && i + 1 < text.Length && text[i + 1] == '$') i++; // $$ is a variable, so a bracket after it is text
+                else if (c == '$' && i + 1 < text.Length && text[i + 1] == '(') { outer.Push(brackets); brackets = 0; inText = false; i++; }
             }
+            else if (c is '\'' or '"' && before == '@') i = Find($"\n{c}@", i) + 2;
+            else if (c == '\'') i = Find("'", i + 1);
+            else if (c == '"') inText = true;
+            else if (c == '(') brackets++;
+            else if (c == ')' && brackets > 0) brackets--;
+            else if (c == ')' && outer.Count > 0) { brackets = outer.Pop(); inText = true; }
             else if (c == '#' && before == '<') { int end = Find("#>", i) + 2; Blank(i - 1, end); i = end - 1; }
             else if (c == '#' && (char.IsWhiteSpace(before) || ";(){}|&,".Contains(before))) { int end = Find("\n", i); Blank(i, end); i = end; }
         }

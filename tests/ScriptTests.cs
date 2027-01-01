@@ -125,6 +125,11 @@ static class ScriptTests
             Case("bat", "x ^\r\n --host ^\r\n 0.0.0.0", true, "x ^\r\n --host ^\r\n 127.0.0.1", "x ^\r\n --host ^\r\n 0.0.0.0");
             Case("ps1", "& x @('--host',\r\n '0.0.0.0',\r\n '--port', '80')", true, "& x @('--host',\r\n '127.0.0.1',\r\n '--port', '80')", "& x @('--host',\r\n '0.0.0.0',\r\n '--port', '80')");
             Case("ps1", "x \"--host=0.0.0.0\"", true, "x \"--host=127.0.0.1\"", "x \"--host=0.0.0.0\"");
+            // A # in a text is no comment, also when that text is in code in another text.
+            Case("ps1", "\"$(Get-X \"b # c\")\"; x --host 0.0.0.0", true, "\"$(Get-X \"b # c\")\"; x --host 127.0.0.1", "\"$(Get-X \"b # c\")\"; x --host 0.0.0.0");
+            Case("ps1", "\"$((1) + \"$(\"# d\")\") # e\"; x --host 0.0.0.0 # --host 127.0.0.1", true, "\"$((1) + \"$(\"# d\")\") # e\"; x --host 127.0.0.1 # --host 127.0.0.1", "\"$((1) + \"$(\"# d\")\") # e\"; x --host 0.0.0.0 # --host 127.0.0.1");
+            Case("ps1", "\"a `$(b\" # --host 127.0.0.1", null, null, null);
+            Case("ps1", "\"$$(\" # --host 127.0.0.1", null, null, null);
             // A second server that is meant to stay private does.
             Case("bat", "back --host 127.0.0.1\r\nfront --host 0.0.0.0", true, "back --host 127.0.0.1\r\nfront --host 127.0.0.1", "back --host 127.0.0.1\r\nfront --host 0.0.0.0");
             foreach (var text in new[] { "<#\r\n--host 127.0.0.1\r\n#>\r\nx", "x # --host 127.0.0.1", "Write-Host \"use --host 127.0.0.1\"", "x --host $address" }) Case("ps1", text, null, null, null);
