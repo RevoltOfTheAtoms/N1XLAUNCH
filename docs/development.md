@@ -67,13 +67,36 @@ The launcher also has commands for testing. They only print when their output go
 | `--port ID NUMBER` | Changes the port |
 | `--signin on\|off` | Switches opening at sign-in |
 
+## Version numbers
+
+A version is MAJOR.MINOR.PATCH, such as 1.2.3:
+
+| Part | Raise it for |
+|---|---|
+| PATCH, 1.2.3 to 1.2.4 | Fixes only |
+| MINOR, 1.2.3 to 1.3.0 | Something new |
+| MAJOR, 1.2.3 to 2.0.0 | A change that breaks what people have, such as their settings |
+
+A beta, such as 1.3.0-beta.1, is optional. The owner decides for each MAJOR or MINOR release whether to have any. A patch
+normally goes out without one.
+
+Check for updates takes the highest version on the channel. Stable only gets full releases. Beta gets those and betas, so a
+patch reaches both channels without a beta of its own. 1.3.0-beta.1 is higher than 1.2.4, so people who have that beta get the
+fix with the next beta.
+
+Where to make a patch:
+
+- **`dev` has nothing new since the last full release:** fix it in `dev` and release from there. Merge new features after it.
+- **`dev` already has something new:** make a branch such as `release/1.2` from the last tag (`git switch -c release/1.2 v1.2.3`),
+  put only the fix and the new version on it, and run the release workflow on that branch. Then put the fix in `dev` too.
+
 ## Make a release
 
 1. Update `src/whats-new.txt`, which the launcher shows once after an update. The first line is the version without
    `-beta.1`, and has to match `<Version>` in `src/N1XLaunch.csproj`. Each other line is one change that people will
    notice, in plain words.
-2. On GitHub, open **Actions > Release > Run workflow** on `dev` and enter a version such as `1.0.1` or `1.1.0-beta.1`. It
-   runs the tests, builds and tries both installers, and puts them in a draft release.
+2. On GitHub, open **Actions > Release > Run workflow** on `dev`, or on the `release/` branch of a patch, and enter a version
+   such as `1.0.1` or `1.1.0-beta.1`. It runs the tests, builds and tries both installers, and puts them in a draft release.
 3. Add the technical details to the draft's notes. What's new links to them.
 4. Check the draft and publish it. That also creates the tag. People on the beta channel get betas and full releases, and
    everyone else only full releases.
