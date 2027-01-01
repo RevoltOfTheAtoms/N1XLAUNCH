@@ -18,8 +18,8 @@ row at the top.
 
 - **Info button:** shows where the tool is installed, its version, addresses and running process.
 - **Name:** point at it to see the file that the card starts. Tools with the same name get their folder behind it.
-- **Show:** brings the window of a running app to the front. If it has none, such as an app that hides next to the clock,
-  the launcher asks before it opens the app again.
+- **Show:** brings the window of a running app to the front. If it has none, the launcher asks
+  before it opens the app again.
 - **Stop:** ends the tool and everything it started, except your browser. An app gets 5 seconds to close by itself. It
   stays open if it still shows a window, such as a question about unsaved work.
 

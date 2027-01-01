@@ -127,8 +127,8 @@ public partial class MainWindow
             Tell($"{vm.Name} is running", "It works in the background, so it has no window to show.");
             return true;
         }
-        return await Ask($"{vm.Name} is already running", "It has no open window. Look for its icon next to the clock. " +
-            "Opening it again brings most apps back, but some start a second time.", "Open again", "Cancel") != 0;
+        return await Ask($"{vm.Name} is already running", "It has no open window. Opening it again could start a second copy.",
+            "Open again", "Cancel") != 0;
     }
 
     /// <summary>
