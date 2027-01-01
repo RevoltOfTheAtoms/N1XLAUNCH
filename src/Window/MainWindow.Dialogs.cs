@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -15,11 +16,14 @@ public partial class MainWindow
     public void Tell(string title, string text) { if (_asking == null) _ = Ask(title, text, "OK"); }
 
     /// <summary>Like Tell, but waits until no question is open, for something that must not be missed.</summary>
-    async Task TellNext(string title, string text)
+    Task TellNext(string title, string text) => AskNext(title, text, "OK");
+
+    /// <summary>Like Ask, but waits until no question is open. For a question after other work, when a message can have opened.</summary>
+    async Task<int> AskNext(string title, string text, params string[] buttons)
     {
         // Several can wait for the same question. The first one to go on opens the next, so the others look again.
         while (_asking is { } open) await open.Task;
-        await Ask(title, text, "OK");
+        return await Ask(title, text, buttons);
     }
 
     /// <summary>Shows a question and returns the index of the button used, or -1 for Esc.</summary>
@@ -43,7 +47,14 @@ public partial class MainWindow
         _before = FocusManager.GetFocusedElement(this);
         var boxes = Fields.Children.OfType<TextBox>().ToList();
         UIElement first = boxes.Find(b => b.ToolTip != null) ?? boxes.FirstOrDefault() ?? (UIElement)AskButtons.Children[0]; // one with a mistake
-        Dispatcher.BeginInvoke(() => first.Focus(), DispatcherPriority.Input);
+        // A screen reader only reads what gets the focus. A field with a mistake has that as its tooltip, which it reads instead.
+        foreach (var box in boxes) AutomationProperties.SetHelpText(box, "");
+        if (first is not TextBox { ToolTip: not null }) AutomationProperties.SetHelpText(first, $"{title}\n{text}".Trim());
+        Dispatcher.BeginInvoke(() =>
+        {
+            AskScroll.Focusable = AskScroll.ScrollableHeight > 0; // so that the keyboard can scroll a long text
+            first.Focus();
+        }, DispatcherPriority.Input);
         return (_asking = new()).Task;
     }
 
@@ -59,7 +70,7 @@ public partial class MainWindow
     TextBox Field(string label, string value)
     {
         var box = new TextBox { Text = value };
-        System.Windows.Automation.AutomationProperties.SetName(box, label);
+        AutomationProperties.SetName(box, label);
         Fields.Children.Add(new TextBlock
         {
             Text = label,

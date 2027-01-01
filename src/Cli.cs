@@ -24,7 +24,7 @@ static class Cli
     {
         if (args[0] == "--signin")
         {
-            SignIn.Set(args[1] == "on");
+            SignIn.Set(On(args[1]));
             Console.WriteLine("ok");
             return;
         }
@@ -47,7 +47,8 @@ static class Cli
                 await Runner.Stop(vm.Tool);
                 break;
             case "--lan":
-                vm.SetLan(args[2] == "on");
+                if (!vm.CanLan) throw new InvalidOperationException($"{vm.Name} cannot be shared from here.");
+                vm.SetLan(On(args[2]));
                 config.Save();
                 break;
             case "--port":
@@ -59,6 +60,8 @@ static class Cli
         }
         Console.WriteLine("ok");
     }
+
+    static bool On(string text) => text switch { "on" => true, "off" => false, _ => throw new ArgumentException("Use on or off.") };
 
     static void PrintInfo(List<ToolVm> vms)
     {

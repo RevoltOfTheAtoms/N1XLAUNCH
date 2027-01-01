@@ -145,7 +145,7 @@ public partial class MainWindow
         else text = $"{t.Name} needs that port. Close the other program first.";
 
         // A button without a text is left out, and the others keep their numbers.
-        int answer = await Ask($"{holder?.Name ?? vm.PortTakenBy} is using port {t.Port}", text,
+        int answer = await AskNext($"{holder?.Name ?? vm.PortTakenBy} is using port {t.Port}", text,
             free > 0 ? $"Use port {free}" : "",
             holder != null ? "Stop " + holder.Name : "",
             t.OpensManager ? "Open anyway" : "Cancel");
@@ -233,7 +233,7 @@ public partial class MainWindow
         if (vm.OpenWhenReady) Browse(vm.Tool.OpenUrl);
         vm.OpenWhenReady = false;
         if (vm.Exposed)
-            Tell($"{vm.Name} is open to your network", "It was started as Local only, but other computers can reach it anyway, " +
+            _ = TellNext($"{vm.Name} is open to your network", "It was started as Local only, but other computers can reach it anyway, " +
                 "so another setting in the tool itself decides that. Stop it if you do not want this.");
     }
 
@@ -262,7 +262,7 @@ public partial class MainWindow
         if (doubt == null) return true;
         var (action, what) = start ? ("Start", "Starting it runs it") : ("Stop", "Stopping it runs its stop script");
         var text = $"{doubt} {what} with your permissions, so only do that when you trust it.";
-        if (await Ask($"{action} {vm.Name}?", text, "Cancel", action + " anyway") != 1) return false;
+        if (await AskNext($"{action} {vm.Name}?", text, "Cancel", action + " anyway") != 1) return false;
         if (first) vm.Prefs.Trusted = true;
         if (last) vm.Prefs.StopTrusted = true;
         await SaveOrTell(); // the user agreed, so it goes on even when that cannot be saved
@@ -335,6 +335,7 @@ public partial class MainWindow
     {
         var vm = Vm(sender);
         var menu = new ContextMenu { PlacementTarget = (UIElement)sender };
+        if (sender is Button) menu.Placement = PlacementMode.Bottom; // the mouse can be anywhere when the keyboard opens it
         void Item(string text, Action run, bool enabled = true)
         {
             var i = new MenuItem { Header = Plain(text), IsEnabled = enabled };
@@ -410,7 +411,8 @@ public partial class MainWindow
                 BorderThickness = new(0),
                 Background = Brushes.Transparent,
                 Padding = new(0),
-                Margin = new(0, 5, 0, 5),
+                Margin = new(0, 5, 4, 5), // room for the line around it
+                FocusVisualStyle = (Style)FindResource("Focus"), // it has no border to show the focus
             };
             System.Windows.Automation.AutomationProperties.SetName(text, label);
             int row = grid.RowDefinitions.Count;
@@ -431,7 +433,7 @@ public partial class MainWindow
 
     void HiddenClick(object sender, RoutedEventArgs e)
     {
-        var menu = new ContextMenu { PlacementTarget = HiddenButton };
+        var menu = new ContextMenu { PlacementTarget = HiddenButton, Placement = PlacementMode.Top };
         foreach (var vm in _tools.Where(t => t.Hidden))
         {
             var i = new MenuItem { Header = Plain("Show " + vm.Name) };
