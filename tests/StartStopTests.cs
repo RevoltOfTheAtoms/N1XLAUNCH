@@ -327,6 +327,10 @@ static class StartStopTests
             await Until(() => Title() == "Minimized", "the window");
             Equal(true, Runner.Show(tool));
             await Until(() => Title() == "Normal", "the window to come back");
+            // The user's browser is not part of a tool that started it, but it can be a tool by itself.
+            Runner.Browser = Native.PowerShell;
+            try { Equal((false, true), (Runner.Show(tool), Runner.Show(new Tool { Id = "browser", Kind = Kind.App, Custom = true, Path = script }))); }
+            finally { Runner.Browser = null; }
             Equal(1, Check(tool).Pids.Count);
             await Runner.Stop(tool);
         });

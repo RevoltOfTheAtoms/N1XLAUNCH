@@ -86,8 +86,9 @@ public static class Runner
         bool BelongsTo(Proc p)
         {
             if (t.OpensManager) return Checker.IsWrapper(t, p); // the status is about its server, which has no window
-            if (t.InStartMenu) return own.Contains(p.Pid); // what an app starts, such as an editor, is not that app
-            return !IsBrowser(p, browser) && Checker.Chain(p.Pid, procs).Any(a => roots.Contains(a.Pid));
+            if (own.Contains(p.Pid)) return true;
+            // What a script starts is part of the tool. What an app starts, such as an editor, is not that app.
+            return !t.InStartMenu && !IsBrowser(p, browser) && Checker.Chain(p.Pid, procs).Any(a => roots.Contains(a.Pid));
         }
         var windows = Native.OpenWindows().Where(w => procs.TryGetValue(w.Pid, out var p) && BelongsTo(p))
             .OrderBy(w => w.Console).ThenByDescending(w => own.Contains(w.Pid)).ToList(); // a script's own window before its console
