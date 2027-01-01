@@ -14,6 +14,9 @@ public partial class MainWindow
 
     public void Tell(string title, string text) { if (_asking == null) _ = Ask(title, text, "OK"); }
 
+    /// <summary>Waits until no question is open, for something that must not be missed.</summary>
+    async Task NoQuestion() { while (_asking is { } open) await open.Task; }
+
     /// <summary>Shows a question and returns the index of the button used, or -1 for Esc.</summary>
     Task<int> Ask(string title, string text, params string[] buttons)
     {
@@ -67,8 +70,11 @@ public partial class MainWindow
     {
         port = 0;
         if (box == null) return true;
-        bool valid = box.Text.Trim() == "" ? !required : Tool.ParsePort(box.Text) is { } p && (port = p) > 0;
+        bool empty = box.Text.Trim() == "";
+        int? number = Tool.ParsePort(box.Text);
+        bool valid = empty ? !required : number != null;
         Mark(box, valid ? null : "Enter a number from 1 to 65535.");
+        port = number ?? 0;
         return valid;
     }
 
