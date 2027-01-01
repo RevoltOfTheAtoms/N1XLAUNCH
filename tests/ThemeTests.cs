@@ -46,6 +46,14 @@ static class ThemeTests
             return Task.CompletedTask;
         });
 
+        await Test("A theme file that is too large is not read", () =>
+        {
+            var (look, mistakes) = Load("""{"Bg":"red"}""" + new string(' ', Files.MaxSize));
+            Equal(true, mistakes.Single().Contains("larger than 256 KB"));
+            Equal(Show(Themes.Load("N1X").Look, "Bg"), Show(look, "Bg"));
+            return Task.CompletedTask;
+        });
+
         await Test("Mistakes in a theme file are named, and the rest of it still works", () =>
         {
             var (look, mistakes) = Load("""

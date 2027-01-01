@@ -351,7 +351,7 @@ public partial class MainWindow
         var id = vm.Tool.Id;
         _config.Custom.RemoveAll(t => t.Id == id);
         _config.Tools.Remove(id);
-        _config.Save();
+        await SaveOrTell();
         Scan();
     }
 

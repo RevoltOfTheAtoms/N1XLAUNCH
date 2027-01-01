@@ -15,7 +15,6 @@ public static class Themes
 {
     public static readonly string[] BuiltIn = Enum.GetNames<Theme>();
     public static string Folder => Path.Combine(Config.Dir, "Themes");
-    static string FileOf(string name) => Path.Combine(Folder, name + ".json");
 
     static string? FindBuiltIn(string name) => BuiltIn.FirstOrDefault(b => b.Equals(name, StringComparison.OrdinalIgnoreCase));
 
@@ -36,7 +35,9 @@ public static class Themes
         try
         {
             var options = new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
-            using var file = JsonDocument.Parse(File.ReadAllText(FileOf(name)), options);
+            var text = Files.Read(Folder, name + ".json");
+            if (text == "") return (LoadBuiltIn(BuiltIn[0]), [$"The file is empty, larger than {Files.MaxSize / 1024} KB, on another computer or has ~ in its name."]);
+            using var file = JsonDocument.Parse(text, options);
             if (file.RootElement.ValueKind == JsonValueKind.Object) return Apply(file.RootElement);
             return (LoadBuiltIn(BuiltIn[0]), ["The file has to start with { and end with }."]);
         }

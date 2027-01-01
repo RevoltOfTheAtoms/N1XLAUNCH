@@ -22,10 +22,10 @@ A theme is a small text file. It starts from a built-in theme and lists only wha
 After you change the file, click **Theme** until it comes round again, or restart the launcher.
 
 If something in the file is wrong, the launcher says what, and uses the value of the base theme for it. If you delete the
-file, you get N1X.
+file, you get the built-in theme that you used last.
 
 To share a theme, send the file. It can only hold values, so it cannot run anything or open anything from the internet. A
-file called `N1X.json` or `KickRoCSS.json` is ignored.
+file called `N1X.json` or `KickRoCSS.json` is ignored. A file larger than 256 KB or with `~` in its name is not read.
 
 ## What you can change
 

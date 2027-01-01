@@ -86,6 +86,7 @@ public partial class MainWindow
         catch (Exception x) when (x is HttpRequestException or OperationCanceledException or IOException or InvalidDataException
             or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
+            await NoQuestion();
             Tell("Could not update", Update.Problem(x));
         }
         finally { UpdateButton.Content = normal; UpdateButton.IsEnabled = true; }
@@ -111,8 +112,11 @@ public partial class MainWindow
         UpdateButton.Content = "Checking...";
         bool beta;
         Update? update;
-        do update = await Update.Check(current, beta = GetsBetas);
-        while (beta != GetsBetas); // the channel changed meanwhile
+        do
+        {
+            update = await Update.Check(current, beta = GetsBetas);
+            await NoQuestion();
+        } while (beta != GetsBetas); // the channel changed meanwhile
         if (update == null)
         {
             if (!beta && Update.IsBeta(current)) Tell("No newer stable release", $"You keep version {current} until a newer full release comes out.");
@@ -217,12 +221,12 @@ public partial class MainWindow
         var name = Themes.Names().Find(n => n == _config.OwnTheme) ?? _config.Theme.ToString();
         var (look, mistakes) = Themes.Load(name);
         App.Current.Resources.MergedDictionaries[0] = look;
-        ThemeButton.Content = "Theme: " + name;
+        ThemeButton.Content = "Theme: " + (name.Length > 20 ? name[..19] + "…" : name); // a long one has no room
         foreach (var t in _tools) t.Refresh(); // the status colours are looked up by the cards
         if (mistakes.Count > 0) Tell($"The theme {name} has mistakes", string.Join("\n", mistakes));
     }
 
-    void ThemeClick(object s, RoutedEventArgs e)
+    async void ThemeClick(object s, RoutedEventArgs e)
     {
         var names = Themes.Names();
         int now = names.FindIndex(n => n == _config.OwnTheme);
@@ -231,6 +235,6 @@ public partial class MainWindow
         _config.OwnTheme = builtIn ? null : names[next];
         if (builtIn) _config.Theme = (Theme)next;
         SetTheme();
-        _config.Save();
+        await SaveOrTell();
     }
 }
