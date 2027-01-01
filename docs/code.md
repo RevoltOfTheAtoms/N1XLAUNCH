@@ -73,7 +73,7 @@ that script if the tool has one. Otherwise it ends the tool's processes, but not
 | `src/Tools/Files.cs` | Opens files that came with a tool, and refuses any that lead to another computer |
 | `src/Tools/Trust.cs` | Who made a tool's files and who can change them, for the question before the first start |
 | `src/Tools/ToolSettings.cs` | The address and port in a tool's own files. Ollama and vLLM keep them there, so it changes those. |
-| `src/Tools/LaunchScript.cs` | Finds the address and port in the text of a launch script, and changes them in a copy |
+| `src/Tools/LaunchScript.cs` | Finds the address and port in the text of a launch script, and changes them in a copy. Skips comments and messages, but reads code inside a PowerShell text, such as `"$(...)"` |
 | `src/Tools/Info.cs` | The details behind a card's info button |
 | `src/Native.cs` | All calls to Windows: processes, ports, icons |
 | `src/Themes.cs` | Finds and reads the themes, and checks the files that [users make](themes.md) |
