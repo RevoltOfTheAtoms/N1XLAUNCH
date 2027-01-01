@@ -117,6 +117,25 @@ static class ThemeTests
             Equal(true, File.ReadAllText(Path.Combine(Config.Dir, "config.json")).Contains("\"Theme\": \"N1X\""));
             return Task.CompletedTask;
         });
+
+        await Test("The chosen theme is remembered, and the last built-in one is used when its file is gone", () =>
+        {
+            var config = new Config();
+            Equal("N1X", Themes.InUse(config));
+            Load("""{"Bg":"#000000"}""");
+            Themes.Use(config, "KickRoCSS");
+            Themes.Use(config, "Mine");
+            Equal(("Mine", Theme.KickRoCSS), (Themes.InUse(config), config.Theme));
+            config.OwnTheme = "mine"; // typed by hand
+            Equal("Mine", Themes.InUse(config));
+            Directory.Delete(Themes.Folder, true);
+            Equal(("KickRoCSS", "mine"), (Themes.InUse(config), config.OwnTheme)); // the file can come back
+            Themes.Use(config, "N1X");
+            Equal(("N1X", null), (Themes.InUse(config), config.OwnTheme));
+            config.Theme = (Theme)7;
+            Equal("N1X", Themes.InUse(config));
+            return Task.CompletedTask;
+        });
     }
 
     static string Repository()

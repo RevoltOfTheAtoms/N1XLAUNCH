@@ -36,7 +36,8 @@ All code is in the namespace `N1XLaunch`, whatever its folder.
 | `src/Window/MainWindow.Cards.cs` | Finding the tools, updating the cards, and their buttons and menus |
 | `src/Window/MainWindow.Edit.cs` | Adding a tool and changing its settings |
 | `src/Window/MainWindow.Dialogs.cs` | The box that asks a question, with its text fields |
-| `src/Window/MainWindow.Bars.cs` | The top and bottom bars: clock, memory, address, updates, What's new and theme |
+| `src/Window/MainWindow.Bars.cs` | The top and bottom bars: clock, memory, address, updates and What's new |
+| `src/Window/MainWindow.Theme.cs` | The theme and the menu to choose one |
 | `src/Window/MainWindow.Slide.cs` | The slide animation of the Copilot key |
 
 ## Follow a click
