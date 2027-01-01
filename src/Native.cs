@@ -146,6 +146,43 @@ public static class Native
         finally { Marshal.FreeHGlobal(buf); }
     });
 
+    delegate bool EachWindow(IntPtr window, IntPtr unused);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EachWindow each, IntPtr unused);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out int pid);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint which);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern int GetWindowTextLengthW(IntPtr window);
+    [DllImport("user32.dll")] static extern int GetWindowLongW(IntPtr window, int what);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr window, StringBuilder name, int size);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window, int how);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+
+    /// <summary>The windows that the user can see or has minimised, with their process. The one used last comes first.</summary>
+    public static List<(IntPtr Window, int Pid, bool Console)> OpenWindows()
+    {
+        static string Class(IntPtr window) { var name = new StringBuilder(256); _ = GetClassNameW(window, name, name.Capacity); return name.ToString(); }
+        var list = new List<(IntPtr, int, bool)>();
+        EnumWindows((window, _) =>
+        {
+            GetWindowThreadProcessId(window, out int pid);
+            // In Windows Terminal, a program only has a hidden window. The one on the screen owns it.
+            var shown = GetAncestor(window, 3 /* GA_ROOTOWNER */);
+            // Overlays are tool windows, and a Store app that Windows has paused keeps a CoreWindow. Neither can be seen.
+            bool tool = (GetWindowLongW(shown, -20 /* GWL_EXSTYLE */) & 0x80 /* WS_EX_TOOLWINDOW */) != 0;
+            if (IsWindowVisible(shown) && GetWindowTextLengthW(shown) > 0 && !tool && Class(shown) != "Windows.UI.Core.CoreWindow")
+                list.Add((shown, pid, Class(window) is "ConsoleWindowClass" or "PseudoConsoleWindow"));
+            return true;
+        }, 0);
+        return list;
+    }
+
+    public static void BringToFront(IntPtr window)
+    {
+        if (IsIconic(window)) ShowWindowAsync(window, 9 /* SW_RESTORE */);
+        SetForegroundWindow(window);
+    }
+
     [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
     static extern int AssocQueryStringW(int flags, int what, string type, string verb, StringBuilder text, ref int size);
 

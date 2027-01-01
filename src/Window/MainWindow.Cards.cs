@@ -95,12 +95,13 @@ public partial class MainWindow
     async Task StartTool(ToolVm vm)
     {
         var t = vm.Tool;
+        if (vm.HasStatus) await Poll();
         if (t.Kind == Kind.Server && t.Port > 0)
         {
-            await Poll();
             if (vm.State == State.Online && !t.OpensManager) return;
             if (vm.PortTakenBy != "" && !await AskAboutTakenPort(vm)) return;
         }
+        if ((vm.Running || t.OpensManager) && await ShowOpen(vm)) return;
         if (!vm.Trusted && !await MayRun(vm, start: true)) return;
         try
         {
@@ -114,6 +115,20 @@ public partial class MainWindow
             vm.Set(State.Failed);
             Tell($"{t.Name} did not start", x.Message);
         }
+    }
+
+    /// <summary>Shows the window of a tool that is already open. False means that it can be started.</summary>
+    async Task<bool> ShowOpen(ToolVm vm)
+    {
+        if (await Task.Run(() => Runner.Show(vm.Tool))) return true;
+        if (vm.Tool.OpensManager) return false; // its server can run while the manager is closed
+        if (vm.Tool.Kind != Kind.App)
+        {
+            Tell($"{vm.Name} is running", "It works in the background, so it has no window to show.");
+            return true;
+        }
+        return await Ask($"{vm.Name} is already running", "It has no open window. Look for its icon next to the clock. " +
+            "Opening it again brings most apps back, but some start a second time.", "Open again", "Cancel") != 0;
     }
 
     /// <summary>

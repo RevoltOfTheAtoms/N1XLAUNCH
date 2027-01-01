@@ -76,6 +76,26 @@ public static class Runner
         Process.Start(info)?.Dispose();
     }
 
+    /// <summary>Brings the window of a running tool to the front. False when it has none.</summary>
+    public static bool Show(Tool t)
+    {
+        var procs = Native.Processes();
+        var own = Checker.Check(t, Native.Listeners(), procs).Pids.ToHashSet();
+        var roots = Checker.Roots(t);
+        var browser = Browser ?? Native.Browser();
+        bool BelongsTo(Proc p)
+        {
+            if (t.OpensManager) return Checker.IsWrapper(t, p); // the status is about its server, which has no window
+            if (t.InStartMenu) return own.Contains(p.Pid); // what an app starts, such as an editor, is not that app
+            return !IsBrowser(p, browser) && Checker.Chain(p.Pid, procs).Any(a => roots.Contains(a.Pid));
+        }
+        var windows = Native.OpenWindows().Where(w => procs.TryGetValue(w.Pid, out var p) && BelongsTo(p))
+            .OrderBy(w => w.Console).ThenByDescending(w => own.Contains(w.Pid)).ToList(); // a script's own window before its console
+        if (windows.Count == 0) return false;
+        Native.BringToFront(windows[0].Window);
+        return true;
+    }
+
     static bool HasNewPort(Tool t) => t.Port > 0 && t.Port != t.DefaultPort;
 
     /// <summary>The tool's start options, with its port and network address when it takes those as options.</summary>
@@ -200,6 +220,10 @@ public static class Runner
     /// <summary>The browser that End leaves open. Null for the one that Windows opens web pages with.</summary>
     public static string? Browser;
 
+    /// <summary>Whether a process is the user's browser. One that the tool controls by itself is part of the tool.</summary>
+    static bool IsBrowser(Proc p, string browser) =>
+        p.Path.Equals(browser, StringComparison.OrdinalIgnoreCase) && !Regex.IsMatch(p.Command, "-headless|--remote-debugging", I);
+
     /// <summary>
     /// Ends a process and everything it started, except the user's browser: a tool that opens its page starts the browser
     /// when none is open yet, and all its tabs would close with the tool. Returns what went wrong.
@@ -207,9 +231,6 @@ public static class Runner
     public static string End(int pid)
     {
         var browser = Browser ?? Native.Browser();
-        // A browser that the tool controls by itself is part of it.
-        bool Keep(Proc p) =>
-            p.Path.Equals(browser, StringComparison.OrdinalIgnoreCase) && !Regex.IsMatch(p.Command, "-headless|--remote-debugging", I);
         string problem = "";
         try
         {
@@ -219,7 +240,7 @@ public static class Runner
             catch (System.ComponentModel.Win32Exception e) { problem = e.Message; }
             // Windows reuses ids, so a "child" older than its parent is ignored.
             bool Started(Proc c) => c.Parent == pid && c.Pid != pid && Native.Created(c.Pid) >= born;
-            foreach (var child in Native.Processes().Values.Where(c => Started(c) && !Keep(c)))
+            foreach (var child in Native.Processes().Values.Where(c => Started(c) && !IsBrowser(c, browser)))
                 problem = End(child.Pid) is { Length: > 0 } more ? more : problem;
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException) { } // already gone
