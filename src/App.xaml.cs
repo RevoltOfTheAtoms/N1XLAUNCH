@@ -35,6 +35,7 @@ public partial class App : Application
             if (Log(x.Exception)) (MainWindow as MainWindow)?.Tell("Something went wrong", x.Exception.Message);
             x.Handled = true;
         };
+        if (shot < 0) _ = Task.Run(Runner.DeleteOldLogs);
         if (a.Contains("--boot")) await SignIn.Desktop();
         MainWindow w;
         try { w = new MainWindow(); }

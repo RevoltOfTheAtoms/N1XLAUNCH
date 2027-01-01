@@ -39,7 +39,7 @@ static class Cli
             case "--start":
                 if (!vm.Trusted && Trust.Doubt(vm.Tool, start: true, stop: !vm.StopTrusted) is { } doubt)
                     throw new InvalidOperationException(doubt + " To start it anyway, use its card in the launcher once.");
-                Runner.Start(vm.Tool, vm.LanWanted, vm.SavesLog)?.Dispose();
+                Runner.Start(vm.Tool, vm.LanWanted)?.Dispose();
                 break;
             case "--stop":
                 if (!vm.StopTrusted && Trust.Doubt(vm.Tool, start: false, stop: true) is { } stopDoubt)
