@@ -104,7 +104,7 @@ public partial class MainWindow
         if (!vm.Trusted && !await MayRun(vm, start: true)) return;
         try
         {
-            var p = Runner.Start(t, vm.LanWanted);
+            var p = Runner.Start(t, vm.LanWanted, vm.SavesLog);
             if (vm.HasStatus && !(t.OpensManager || vm.Running)) vm.Begin(p);
             else p?.Dispose();
         }
@@ -335,16 +335,36 @@ public partial class MainWindow
         }
         if (vm.HasPage) Item("Open in browser", () => Browse(vm.Tool.OpenUrl), vm.Running);
         if (Directory.Exists(vm.Tool.WorkDir)) Item("Open folder", () => OpenFolder(vm.Tool.WorkDir));
+        if (vm.SavesLog) Item("View log", () => Shell(Runner.LogFile(vm.Tool)), File.Exists(Runner.LogFile(vm.Tool)));
         menu.Items.Add(new Separator());
         Item(vm.Pinned ? "Unpin" : "Pin to top", () => { vm.Prefs.Pinned = !vm.Pinned; _config.Save(); ShowCards(); });
         if (vm.Tool.Kind == Kind.Server && vm.Tool.CanSetPort) Item("Change port", () => _ = AskPort(vm));
+        if (vm.SavesLog) Item("Stop saving log", () => _ = StopLog(vm));
+        else if (Runner.CanSaveLog(vm.Tool)) Item("Save log", () => _ = StartLog(vm));
         Item("Edit", () => _ = Edit(vm), vm.State != State.Stopping); // stopping still needs the old settings
         if (vm.Tool.Custom) Item("Remove from launcher", async () => await Remove(vm));
         else Item("Hide", () => { vm.Prefs.Hidden = true; _config.Save(); ShowCards(); });
         menu.IsOpen = true;
     }
 
-    /// <summary>Forgets a tool that was added by hand, with its settings.</summary>
+    async Task StartLog(ToolVm vm)
+    {
+        if (await Ask($"Save what {vm.Name} prints?", "From its next start, the launcher writes it to a file on this PC, which helps to find " +
+            "out why a tool fails. It can be private, such as chats. Each start replaces the file.", "Save log", "Cancel") != 0) return;
+        vm.Prefs.SaveLog = true;
+        await SaveOrTell();
+    }
+
+    async Task StopLog(ToolVm vm)
+    {
+        vm.Prefs.SaveLog = false;
+        await SaveOrTell();
+        Runner.DeleteLogs(_config);
+        if (File.Exists(Runner.LogFile(vm.Tool)))
+            await TellNext($"{vm.Name} is still writing its log", "It stops when the tool does. The file is deleted the next time the launcher opens.");
+    }
+
+    /// <summary>Forgets a tool that was added by hand, with its settings and log.</summary>
     async Task Remove(ToolVm vm)
     {
         if (await Ask($"Remove {vm.Name} from the launcher?", "Its settings here are deleted. The program itself stays on this PC.", "Remove", "Cancel") != 0) return;
@@ -352,6 +372,7 @@ public partial class MainWindow
         _config.Custom.RemoveAll(t => t.Id == id);
         _config.Tools.Remove(id);
         await SaveOrTell();
+        Runner.DeleteLogs(_config);
         Scan();
     }
 
