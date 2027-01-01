@@ -51,7 +51,8 @@ for each tool.
 1. `MainWindow.MainClick` calls `StartTool`.
 2. `StartTool` asks first if the port is taken, or if the start or stop script was downloaded or can be changed by
    others.
-3. `Runner.Start` runs the tool without a window. What the tool prints is thrown away, because it can be private.
+3. `Runner.Start` runs the tool without a window. What the tool prints is thrown away, because it can be private,
+   unless the user chose **Save log** for it.
 4. The card shows **Starting** until a check finds the tool on its port.
 
 **When you press Stop:** `StopTool` asks the same about the stop script, unless you already said yes. `Runner.Stop` runs

@@ -10,7 +10,7 @@
     <AssemblyTitle>N1XLaunch Dev</AssemblyTitle>
     <RootNamespace>N1XLaunch</RootNamespace>
     <!-- The next release. Check for updates compares it with the latest one. -->
-    <Version>1.1.1</Version>
+    <Version>1.2.0</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>

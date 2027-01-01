@@ -19,6 +19,9 @@ The [Copilot key](copilot-key.md#from-source) has its own script.
 - A change for the original goes on a branch from `main`, with a pull request to the original. Never start it from `dev`, or
   it brings everything in `dev` along.
 
+Squash a pull request into one commit when you merge it, after the checks and Sourcery's review. Only the merge of `main` stays
+a merge, or git loses track of what came from the original.
+
 Merge `main` into `dev` when the original has something new, and always before a stable release: small merges are easy.
 `git log dev..main` shows what is new. In a conflict, `dev` keeps its own structure: put what the change does where that code
 is now, and leave out what does not fit this project.

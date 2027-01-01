@@ -66,6 +66,8 @@ public partial class MainWindow
         var found = await Task.Run(() =>
             Checker.Check(tools.Select(t => t.Tool).ToList(), Native.Listeners(), Native.Processes()));
         for (int i = 0; i < tools.Count; i++) tools[i].Apply(found[i], now);
+        // Here, so that it also happens once a tool has stopped, was uninstalled or is not to be logged any more.
+        Runner.DeleteLogs(_tools.Where(t => t.SavesLog).Select(t => t.Tool.Id));
         int online = _tools.Count(t => t.Running), shared = _tools.Count(t => t.Running && t.OnNetwork);
         Summary.Text = $"{online} online, {shared} shared on LAN";
     }
@@ -105,7 +107,7 @@ public partial class MainWindow
         if (!vm.Trusted && !await MayRun(vm, start: true)) return;
         try
         {
-            var p = Runner.Start(t, vm.LanWanted);
+            var p = Runner.Start(t, vm.LanWanted, vm.SavesLog);
             if (vm.HasStatus && !(t.OpensManager || vm.Running)) vm.Begin(p);
             else p?.Dispose();
         }
@@ -346,16 +348,36 @@ public partial class MainWindow
         }
         if (vm.HasPage) Item("Open in browser", () => Browse(vm.Tool.OpenUrl), vm.Running);
         if (Directory.Exists(vm.Tool.WorkDir)) Item("Open folder", () => OpenFolder(vm.Tool.WorkDir));
+        if (vm.SavesLog) Item("View log", () => Shell(Runner.LogFile(vm.Tool)), File.Exists(Runner.LogFile(vm.Tool)));
         menu.Items.Add(new Separator());
         Item(vm.Pinned ? "Unpin" : "Pin to top", () => { vm.Prefs.Pinned = !vm.Pinned; _config.Save(); ShowCards(); });
         if (vm.Tool.Kind == Kind.Server && vm.Tool.CanSetPort) Item("Change port", () => _ = AskPort(vm));
+        if (vm.SavesLog) Item("Stop saving log", () => _ = StopLog(vm));
+        else if (Runner.CanSaveLog(vm.Tool)) Item("Save log", () => _ = StartLog(vm));
         Item("Edit", () => _ = Edit(vm), vm.State != State.Stopping); // stopping still needs the old settings
         if (vm.Tool.Custom) Item("Remove from launcher", async () => await Remove(vm));
         else Item("Hide", () => { vm.Prefs.Hidden = true; _config.Save(); ShowCards(); });
         menu.IsOpen = true;
     }
 
-    /// <summary>Forgets a tool that was added by hand, with its settings.</summary>
+    async Task StartLog(ToolVm vm)
+    {
+        if (await Ask($"Save what {vm.Name} prints?", "From its next start, the launcher writes it to a file on this PC, which helps to find " +
+            "out why a tool fails. It can be private, such as chats. Each start replaces the file.", "Save log", "Cancel") != 0) return;
+        vm.Prefs.SaveLog = true;
+        await SaveOrTell();
+    }
+
+    async Task StopLog(ToolVm vm)
+    {
+        vm.Prefs.SaveLog = false;
+        await SaveOrTell();
+        await Poll(); // deletes it
+        if (File.Exists(Runner.LogFile(vm.Tool)))
+            await TellNext($"{vm.Name} is still writing its log", "The file is deleted when the tool stops.");
+    }
+
+    /// <summary>Forgets a tool that was added by hand, with its settings and log.</summary>
     async Task Remove(ToolVm vm)
     {
         if (await Ask($"Remove {vm.Name} from the launcher?", "Its settings here are deleted. The program itself stays on this PC.", "Remove", "Cancel") != 0) return;
