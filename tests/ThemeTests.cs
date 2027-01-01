@@ -64,7 +64,7 @@ static class ThemeTests
                 Directory.CreateSymbolicLink(Themes.Folder, real);
                 Equal(0, Themes.Load("Mine").Mistakes.Count);
                 Directory.Delete(Themes.Folder);
-                Directory.CreateSymbolicLink(Themes.Folder, @"\\localhost\c$");
+                Directory.CreateSymbolicLink(Themes.Folder, @"\\localhost\" + real.Replace(':', '$')); // the same files, so opening it would show
                 Equal("N1X KickRoCSS", string.Join(" ", Themes.Names()));
                 Equal(true, Themes.Load("Mine").Mistakes.Single().Contains("on another computer"));
             }

@@ -217,7 +217,7 @@ public partial class MainWindow
     void SetTheme()
     {
         // The name of a theme whose file is gone is kept, because the file can come back.
-        var name = Themes.Names().Find(n => n == _config.OwnTheme) ?? _config.Theme.ToString();
+        var name = Themes.Names().Find(IsOwnTheme) ?? _config.Theme.ToString();
         var (look, mistakes) = Themes.Load(name);
         App.Current.Resources.MergedDictionaries[0] = look;
         ThemeButton.Content = "Theme: " + (name.Length > 20 ? name[..19] + "…" : name); // a long one has no room
@@ -225,12 +225,16 @@ public partial class MainWindow
         if (mistakes.Count > 0) Tell($"The theme {name} has mistakes", string.Join("\n", mistakes));
     }
 
+    /// <summary>Whether this is the user's own theme that is in use. Windows does not look at capitals in the name of a file.</summary>
+    bool IsOwnTheme(string name) => name.Equals(_config.OwnTheme, StringComparison.OrdinalIgnoreCase);
+
     async void ThemeClick(object s, RoutedEventArgs e)
     {
         var names = Themes.Names();
-        int now = names.FindIndex(n => n == _config.OwnTheme);
+        int now = names.FindIndex(IsOwnTheme);
         bool deleted = now < 0 && _config.OwnTheme != null; // the guide promises the last built-in theme then
-        int next = deleted ? (int)_config.Theme : ((now < 0 ? (int)_config.Theme : now) + 1) % names.Count;
+        int last = Math.Max(0, Array.IndexOf(Themes.BuiltIn, _config.Theme.ToString())); // someone can have typed any number there
+        int next = deleted ? last : ((now < 0 ? last : now) + 1) % names.Count;
         bool builtIn = next < Themes.BuiltIn.Length;
         _config.OwnTheme = builtIn ? null : names[next];
         if (builtIn) _config.Theme = (Theme)next;
