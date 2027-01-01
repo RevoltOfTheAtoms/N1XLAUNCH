@@ -1,7 +1,8 @@
 # N1XLaunch Dev
 
 Everything a developer needs is in the docs, for people and AI alike. Work on the `dev` branch: `main` is a copy of another
-project. Read these before changing anything:
+project. Only a change for that project and some patches [start elsewhere](docs/development.md#branches). Read these before
+changing anything:
 
 - [docs/code.md](docs/code.md): how the code works, where to make a change and what is easy to break
 - [docs/development.md](docs/development.md): branches, rules, [checks at each stage](docs/development.md#checks-at-each-stage),

@@ -46,7 +46,7 @@ ones you did. The owner of the repository merges and releases.
 
 | When | What |
 |---|---|
-| Before the code | Start a branch from `dev`. Show a mockup of a change that people will see, and agree on it first. |
+| Before the code | Start a branch from `dev`. A change for the original starts [from `main`](#branches), and a patch can start [from the last tag](#version-numbers). Show a mockup of a change that people will see, and agree on it first. |
 | Before every push | Build without warnings and run all tests. Check what the change means for [security](../SECURITY.md#what-counts). Have a larger change reviewed, fix what is real and test again. |
 | Also, for a risky part | A full security review. Risky parts are files that others wrote, starting and stopping tools, network sharing, downloads, updates, the installer and the PowerShell scripts. |
 | Also, for a change that people see | Check the design and accessibility: pictures in both built-in themes, contrast, the keyboard, and names for screen readers. |
