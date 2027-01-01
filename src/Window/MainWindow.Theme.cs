@@ -34,6 +34,8 @@ public partial class MainWindow
         foreach (var t in _tools) t.Refresh(); // the status colours are looked up by the cards
     }
 
+    ContextMenu? _themeMenu; // the last one opened
+
     void ThemeClick(object s, RoutedEventArgs e)
     {
         var names = Themes.Names(); // once, because a file can come or go in between
@@ -43,7 +45,7 @@ public partial class MainWindow
         Wear(inUse, kept); // its file can have changed since it was read
 
         bool chosen = false;
-        var menu = new ContextMenu { PlacementTarget = ThemeButton, Placement = PlacementMode.Top };
+        var menu = _themeMenu = new ContextMenu { PlacementTarget = ThemeButton, Placement = PlacementMode.Top };
         foreach (var (name, theme) in themes)
         {
             if (menu.Items.Count == Themes.BuiltIn.Length) menu.Items.Add(new Separator());
@@ -64,7 +66,11 @@ public partial class MainWindow
 
         // The mouse and the arrow keys both highlight an item. Nothing is highlighted once the mouse leaves or the menu closes.
         var items = menu.Items.OfType<MenuItem>().ToList();
-        void Show() { if (!chosen) Preview(items.Find(i => menu.IsOpen && i.IsHighlighted)?.Tag as ResourceDictionary ?? kept); }
+        void Show()
+        {
+            if (chosen || menu != _themeMenu) return; // a menu that was opened after this one decides now
+            Preview(items.Find(i => menu.IsOpen && i.IsHighlighted)?.Tag as ResourceDictionary ?? kept);
+        }
         // A click comes after both, so this waits for it. Otherwise the old theme would show in between.
         EventHandler changed = (_, _) => Dispatcher.BeginInvoke(Show, DispatcherPriority.Background);
         var highlight = DependencyPropertyDescriptor.FromProperty(MenuItem.IsHighlightedProperty, typeof(MenuItem));
@@ -111,6 +117,11 @@ public partial class MainWindow
 
     void OpenThemes()
     {
+        if (!Files.StaysLocal(Config.Dir, "Themes"))
+        {
+            Tell("The themes folder was not opened", "It is a link to another computer.");
+            return;
+        }
         try
         {
             Directory.CreateDirectory(Themes.Folder);
