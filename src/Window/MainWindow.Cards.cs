@@ -66,6 +66,8 @@ public partial class MainWindow
         var found = await Task.Run(() =>
             Checker.Check(tools.Select(t => t.Tool).ToList(), Native.Listeners(), Native.Processes()));
         for (int i = 0; i < tools.Count; i++) tools[i].Apply(found[i], now);
+        // Here, so that it also happens once a tool has stopped, was uninstalled or is not to be logged any more.
+        Runner.DeleteLogs(_tools.Where(t => t.SavesLog).Select(t => t.Tool.Id));
         int online = _tools.Count(t => t.Running), shared = _tools.Count(t => t.Running && t.OnNetwork);
         Summary.Text = $"{online} online, {shared} shared on LAN";
     }
@@ -359,9 +361,9 @@ public partial class MainWindow
     {
         vm.Prefs.SaveLog = false;
         await SaveOrTell();
-        Runner.DeleteLogs(_config);
+        await Poll(); // deletes it
         if (File.Exists(Runner.LogFile(vm.Tool)))
-            await TellNext($"{vm.Name} is still writing its log", "It stops when the tool does. The file is deleted the next time the launcher opens.");
+            await TellNext($"{vm.Name} is still writing its log", "The file is deleted when the tool stops.");
     }
 
     /// <summary>Forgets a tool that was added by hand, with its settings and log.</summary>
@@ -372,7 +374,6 @@ public partial class MainWindow
         _config.Custom.RemoveAll(t => t.Id == id);
         _config.Tools.Remove(id);
         await SaveOrTell();
-        Runner.DeleteLogs(_config);
         Scan();
     }
 

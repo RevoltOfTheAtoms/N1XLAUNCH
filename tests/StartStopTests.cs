@@ -84,7 +84,6 @@ static class StartStopTests
 
         await Test("What a tool prints is saved when the user wants it, and deleted when not any more", async () =>
         {
-            var config = new Config();
             var tool = new Tool { Id = "logged", Path = Script("logged.bat", "@echo %1\r\n@echo problem 1>&2\r\n@ping -n 60 127.0.0.1 > nul\r\n"), StopScript = Script("logged-stop.bat", "@echo bye\r\n") };
             var log = Runner.LogFile(tool);
             string Saved() { using var r = new StreamReader(new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)); return r.ReadToEnd(); }
@@ -100,11 +99,9 @@ static class StartStopTests
                 Runner.End(process.Id);
                 await process.WaitForExitAsync();
             }
-            config.For("logged").SaveLog = true;
-            Runner.DeleteLogs(config);
+            Runner.DeleteLogs(["logged"]);
             Equal(false, Saved().Contains("bye"));
-            config.For("logged").SaveLog = false;
-            await Until(() => { Runner.DeleteLogs(config); return !File.Exists(log); }, "the log to go");
+            await Until(() => { Runner.DeleteLogs([]); return !File.Exists(log); }, "the log to go");
         });
 
         await Test("A tool starts while its log is still in use", async () =>
@@ -120,7 +117,7 @@ static class StartStopTests
                 await process.WaitForExitAsync();
             }
             Equal(true, File.Exists(ran));
-            Runner.DeleteLogs(new());
+            Runner.DeleteLogs([]);
         });
 
         await Test("A tool that the original N1XLaunch started is recognised", async () =>
@@ -143,12 +140,12 @@ static class StartStopTests
             var process = Process.Start(new ProcessStartInfo("cmd.exe", $"/d /s /c \"\"{tool.Path}\" > \"{logs}\\older.log\" 2>&1 < nul\"") { CreateNoWindow = true })!;
             started.Add(process);
             await Until(() => File.Exists(Path.Combine(logs, "older.log")) && Check(tool).Online, "the older tool");
-            Runner.DeleteLogs(new());
+            Runner.DeleteLogs([]);
             Equal("mine.txt, older.log", string.Join(", ", Directory.GetFiles(logs).Select(Path.GetFileName).Order())); // one is not the launcher's, one is in use
             await Runner.Stop(tool);
             await Until(() => process.HasExited, "the older tool to end");
             File.Delete(Path.Combine(logs, "mine.txt"));
-            await Until(() => { Runner.DeleteLogs(new()); return !Directory.Exists(logs); }, "the folder to go");
+            await Until(() => { Runner.DeleteLogs([]); return !Directory.Exists(logs); }, "the folder to go");
         });
 
         await Test("A stop script that fails is reported", async () =>

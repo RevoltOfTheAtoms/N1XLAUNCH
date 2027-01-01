@@ -25,13 +25,14 @@ public static class Runner
     public static bool CanSaveLog(Tool t) => t.Kind == Kind.Server && !t.InStartMenu && t.Lan != LanMode.Ollama;
 
     /// <summary>
-    /// Deletes what tools printed, except for the tools whose log the user wants. It can be private, such as chats, and older
-    /// versions saved it for every tool. A tool that still runs keeps its file locked, so that one goes another time.
+    /// Deletes what tools printed, except for the tools whose log the user wants, by their ids. It can be private, such as
+    /// chats, and older versions saved it for every tool. A tool that still runs keeps its file locked, so that one goes
+    /// another time.
     /// </summary>
-    public static void DeleteLogs(Config config)
+    public static void DeleteLogs(IEnumerable<string> wanted)
     {
         var logs = Logs;
-        var keep = config.Tools.Where(t => t.Value.SaveLog).Select(t => t.Key + ".log").ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var keep = wanted.Select(id => id + ".log").ToHashSet(StringComparer.OrdinalIgnoreCase);
         try
         {
             if (!Directory.Exists(logs)) return;
