@@ -28,6 +28,22 @@ public static class Themes
         return [.. BuiltIn, .. own.Order(StringComparer.CurrentCultureIgnoreCase)];
     }
 
+    /// <summary>The theme to show. When the file of the user's own theme is gone, that is the built-in one used last.</summary>
+    public static string InUse(Config config, List<string>? names = null)
+    {
+        // Windows does not look at capitals in the name of a file. Someone can have typed any number for a built-in theme.
+        var own = (names ?? Names()).Find(name => name.Equals(config.OwnTheme, StringComparison.OrdinalIgnoreCase));
+        return own ?? (Enum.IsDefined(config.Theme) ? config.Theme.ToString() : BuiltIn[0]);
+    }
+
+    /// <summary>Remembers a theme. The built-in one stays noted next to the user's own, for when that is deleted.</summary>
+    public static void Use(Config config, string name)
+    {
+        bool builtIn = Enum.TryParse<Theme>(FindBuiltIn(name), out var theme);
+        if (builtIn) config.Theme = theme;
+        config.OwnTheme = builtIn ? null : name;
+    }
+
     /// <summary>The theme's colours, fonts and shapes, and what is wrong with its file. Anything wrong keeps the value of its base.</summary>
     public static (ResourceDictionary Look, List<string> Mistakes) Load(string name)
     {

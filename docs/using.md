@@ -37,8 +37,9 @@ The header shows this PC's internal IP. Click it to copy it.
 
 ## Themes
 
-**Theme** at the bottom goes to the next look: the original, one based on
-[KickRoCSS](https://github.com/retr0gr4d3/kickrocss), and then any that you [made yourself](themes.md).
+**Theme** at the bottom opens a menu with the original look, one based on
+[KickRoCSS](https://github.com/retr0gr4d3/kickrocss), and any that you [made yourself](themes.md). Point at a theme to try it,
+or use the arrow keys. A click or Enter keeps it, and Esc goes back.
 
 ## Updates
 

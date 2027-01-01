@@ -1,2 +1,3 @@
 1.2.0
 You can save what a tool prints, such as errors. Choose Save log in the tool's menu. It's off until you do.
+Theme now opens a menu. Point at a theme to try it, and click to keep it.

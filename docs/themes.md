@@ -2,8 +2,8 @@
 
 A theme is a small text file. It starts from a built-in theme and lists only what you want to change.
 
-1. Make a folder called `Themes` in `%LOCALAPPDATA%\N1XLaunchDev`.
-2. Save this in it as `Midnight.json`. The name of the file is the name of the theme.
+1. Click **Theme** at the bottom of the launcher, then **Open themes folder**.
+2. Save this in that folder as `Midnight.json`. The name of the file is the name of the theme.
 
    ```json
    {
@@ -17,12 +17,12 @@ A theme is a small text file. It starts from a built-in theme and lists only wha
    }
    ```
 
-3. Click **Theme** at the bottom of the launcher until it says **Midnight**.
+3. Click **Theme** again and choose **Midnight**.
 
-After you change the file, click **Theme** until it comes round again, or restart the launcher.
+After you change the file, click **Theme** to see the changes.
 
-If something in the file is wrong, the launcher says what, and uses the value of the base theme for it. If you delete the
-file, you get the built-in theme that you used last.
+If something in the file is wrong, the menu says how many mistakes it has. Choose the theme to see what they are. It uses the
+value of the base theme for each. If you delete the file, you get the built-in theme that you used last.
 
 To share a theme, send the file. It can only hold values, so it cannot run anything or open anything from the internet. A
 file called `N1X.json` or `KickRoCSS.json` is ignored. A file larger than 256 KB or with `~` in its name is not read,
