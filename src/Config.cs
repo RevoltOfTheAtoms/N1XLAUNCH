@@ -26,8 +26,6 @@ public class Override
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool Trusted { get; set; }
     /// <summary>The same for its stop script. Trusted alone can be from before that was asked about.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool StopTrusted { get; set; }
-    /// <summary>The user wants what it prints in a file. Off by default, because that can be private.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool SaveLog { get; set; }
 }
 
 /// <summary>Everything the launcher remembers, and the file it is in.</summary>
