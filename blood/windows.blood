@@ -1,4 +1,5 @@
-/// What the launcher asks Windows itself. Only open, start_hidden, end, bring_to_front, ask_to_close and copy change something.
+/// What the launcher asks Windows itself. Only open, start_hidden, end, bring_to_front,
+/// ask_to_close, copy, set_variable and sql change something.
 namespace v31nlaunch.windows
 
 /// An app in the Start menu, with the program behind it when Windows knows that.
@@ -82,6 +83,10 @@ pub extern service Api {
     fn unlock_global(memory: u64) -> i32 = "GlobalUnlock"
     fn free_global(memory: u64) -> u64 = "GlobalFree"
     fn write_text(to: u64, @ptr text: [u16], size: u64) = "RtlMoveMemory"
+    fn set_variable(@ptr name: [u16], @ptr value: [u16]) -> i32 = "SetEnvironmentVariableW"
+    fn message_box(window: u64, @ptr text: [u16], @ptr title: [u16], kind: u32) -> i32 = "MessageBoxW"
+    fn open_path(@ptr path: [u16], access: u32, share: u32, security: u64, mode: u32, flags: u32, like: u64) -> u64 = "CreateFileW"
+    fn ask_device(file: u64, code: u32, input: u64, input_size: u32, @ptr mut output: [u16], size: u32, mut used: u32, later: u64) -> i32 = "DeviceIoControl"
     fn about_memory(@ptr mut facts: [u64]) -> i32 = "GlobalMemoryStatusEx"
     fn take_memory(size: u64) -> u64 = "CoTaskMemAlloc"
     fn adapters(family: u32, flags: u32, reserved: u64, list: u64, mut size: u32) -> u32 = "GetAdaptersAddresses"
@@ -90,7 +95,7 @@ pub extern service Api {
     fn find(library: u64, @ptr name: [u8]) -> u64 = "GetProcAddress"
 }
 
-/// Methods of Windows objects, each found by its place in the object's table, and functions of the NVIDIA driver.
+/// Methods of Windows objects, each found by its place in the object's table, and functions of the NVIDIA driver and SQLite.
 pub extern service Method {
     @indirect fn release(at: u64, this: u64) -> u32
     @indirect fn as_kind(at: u64, this: u64, @ptr iid: [u8], mut item: u64) -> i32
@@ -103,6 +108,12 @@ pub extern service Method {
     @indirect fn stop_nvidia(at: u64) -> i32
     @indirect fn first_gpu(at: u64, index: u32, mut gpu: u64) -> i32
     @indirect fn gpu_memory(at: u64, gpu: u64, @ptr mut facts: [u64]) -> i32
+    @indirect fn open_database(at: u64, @ptr file: [u8], mut database: u64, flags: i32, system: u64) -> i32
+    @indirect fn set_patience(at: u64, database: u64, milliseconds: i32) -> i32
+    @indirect fn prepare(at: u64, database: u64, @ptr text: [u8], length: i32, mut statement: u64, rest: u64) -> i32
+    @indirect fn step(at: u64, statement: u64) -> i32
+    @indirect fn first_number(at: u64, statement: u64, column: i32) -> i32
+    @indirect fn finish(at: u64, what: u64) -> i32
 }
 pub layer Live = { Api, Method }
 
@@ -360,6 +371,32 @@ pub fn start_hidden(program: str, command: str, folder: str, mut made: Option<St
     ""
 }
 
+/// Sets an environment variable for the programs that the launcher starts.
+pub fn set_variable(name: str, value: str) needs { Api } { let _ = Api.set_variable(wide(name), wide(value)) }
+
+/// Shows a message of Windows itself, for when the launcher has no window.
+pub fn message(title: str, text: str) needs { Api } { let _ = Api.message_box(0, wide(text), wide(title), 0x10) }
+
+/// Runs one statement in an SQLite file, with the SQLite that comes with Windows. Returns the first number of the result, or 0
+/// when there is none, and what went wrong.
+pub fn sql(file: str, statement: str, write: bool) -> (i32, str) needs { std.Unsafe, Api, Method } {
+    let library = Api.load(wide("winsqlite3.dll"), 0, 0x800)
+    let (open, wait, prepare) = (entry(library, "sqlite3_open_v2"), entry(library, "sqlite3_busy_timeout"), entry(library, "sqlite3_prepare_v2"))
+    let (step, number, finish, close) = (entry(library, "sqlite3_step"), entry(library, "sqlite3_column_int"), entry(library, "sqlite3_finalize"), entry(library, "sqlite3_close"))
+    if open == 0 || wait == 0 || prepare == 0 || step == 0 || number == 0 || finish == 0 || close == 0 { return (0, "Could not open $file") }
+    let (database, prepared): (u64, u64) = (0, 0)
+    // The library stays loaded: this is asked at every scan.
+    defer { if prepared != 0 { let _ = Method.finish(finish, prepared) }; if database != 0 { let _ = Method.finish(close, database) } }
+    if Method.open_database(open, ended_text(file), mut database, if write { 2 } else { 1 }, 0) != 0 { return (0, "Could not open $file") }
+    let _ = Method.set_patience(wait, database, 3000)
+    if Method.prepare(prepare, database, ended_text(statement), -1, mut prepared, 0) != 0 { return (0, "Unexpected layout in $file") }
+    match Method.step(step, prepared) {
+        100 => (Method.first_number(number, prepared, 0), "")
+        101 => (0, "")
+        code => (0, "SQLite error $code in $file")
+    }
+}
+
 /// The code that a program ended with. .None while it runs.
 pub fn ended(s: Started) -> Option<u32> needs { Api } {
     if Api.wait(s.process, 0) != 0 { return .None }
@@ -408,6 +445,30 @@ pub fn entry_at(path: str) -> Option<Entry> needs { Api } {
     if search == NO_HANDLE { return .None }
     let _ = Api.end_search(search)
     .Some(entry_of(found))
+}
+
+/// Where a symbolic link or junction goes, without following it. .None when the path is no link, and empty when it goes anywhere
+/// but a drive letter or a relative path.
+pub fn link_target(path: str) -> Option<str> needs { Api } {
+    let .Some(e) = entry_at(path) else { return .None }
+    if !e.link { return .None }
+    let file = Api.open_path(wide(path), 0, 7, 0, 3, 0x02200000, 0) // the link itself
+    if file == NO_HANDLE { return .Some("") }
+    let (data, size): (Vec<u16>, u32) = (Vec.filled(8192, 0), 0)
+    let done = Api.ask_device(file, 0x000900A8, 0, 0, mut data, 16384, mut size, 0)
+    let _ = Api.close(file)
+    if done == 0 || size < 20 { return .Some("") }
+    let symlink = data[1] == 0xA000 && data[0] == 12
+    if !symlink && !(data[1] == 0xA000 && data[0] == 3) { return .Some("") }
+    // The place and length of the target are in bytes, and it has two for each letter.
+    let start = (if symlink { 10u64 } else { 8u64 }) + data[4].to_u64() / 2
+    let end = start + data[5].to_u64() / 2
+    if end * 2 > size.to_u64() { return .Some("") }
+    let target = std.sys.utf16_slice_to_utf8(data.slice(start, end)) ?? ""
+    if symlink && data[8] & 1 != 0 { return .Some(if target.starts_with("\\") || target.contains(":") { "" } else { target }) }
+    if !symlink && std.text.lower(target).starts_with("\\??\\volume{") { return .None } // a drive mounted in a folder
+    if !target.starts_with("\\??\\") || target.len() < 7 || target.byte(5) != ':' || target.byte(6) != '\\' { return .Some("") }
+    .Some(target[4..target.len()].clone())
 }
 
 /// What is in a folder, by name. Empty when it cannot be read.
@@ -600,10 +661,13 @@ pub fn let_go(g: Gpu) needs { std.Unsafe, Api, Method } {
     let _ = Api.unload(g.library)
 }
 
-fn entry(library: u64, name: str) -> u64 needs { Api } {
-    let text = std.bytes.of_str(name)
+fn entry(library: u64, name: str) -> u64 needs { Api } { if library == 0 { 0 } else { Api.find(library, ended_text(name)) } }
+
+/// A text with a 0 at its end, as C functions expect it.
+fn ended_text(s: str) -> Vec<u8> {
+    let text = std.bytes.of_str(s).view_of().to_vec()
     text.push(0)
-    Api.find(library, text)
+    text
 }
 
 pub fn used_memory(g: Gpu) -> Option<Amount> needs { std.Unsafe, Method } {

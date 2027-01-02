@@ -1,20 +1,27 @@
 /// Opens, shows and stops tools, with the same rules as src/Runner.cs and Discovery.cs in the C# version.
 namespace v31nlaunch.runner
 
-/// Opens or starts a tool. Returns what went wrong, or an empty text. made is the process to watch while a server starts.
-pub fn open(t: v31nlaunch.tools.Tool, home: str, mut made: Option<v31nlaunch.windows.Started>) -> str needs { v31nlaunch.windows.Api, std.sys.Env, std.sys.Fs } {
+/// Opens or starts a tool. copies is the folder for a changed copy of its script. Returns what went wrong, or an empty text.
+/// made is the process to watch while a server starts.
+pub fn open(t: v31nlaunch.tools.Tool, home: str, lan: bool, copies: str, mut made: Option<v31nlaunch.windows.Started>) -> str needs { v31nlaunch.windows.Api, std.sys.Env, std.sys.Fs } {
     if t.path.starts_with("shell:") { return v31nlaunch.windows.open("${v31nlaunch.windows.windows_folder()}\\explorer.exe", t.path, home) }
     if t.windowed { return v31nlaunch.windows.open(t.path, t.options, t.folder) }
-    if t.kind == .Server { return hidden(t.path, t.options, t.folder, t.id, mut made) }
+    if t.kind == .Server {
+        let file = ""
+        let problem = v31nlaunch.sharing.script(t, lan, copies, mut file)
+        return if problem.is_empty() { hidden(t, file, v31nlaunch.sharing.options(t, lan), t.id, mut made) } else { problem }
+    }
     let terminal = "${std.os.env("LOCALAPPDATA") ?? ""}\\Microsoft\\WindowsApps\\wt.exe"
     if std.sys.Fs.exists(terminal) ?? false { return v31nlaunch.windows.open(terminal, "-d \"$home\" \"${t.path}\"", home) }
     v31nlaunch.windows.open(t.path, "", home)
 }
 
 /// Runs a script or program without a window. What it prints can be private, so that is thrown away, never read or saved.
-fn hidden(file: str, options: str, folder: str, id: str, mut made: Option<v31nlaunch.windows.Started>) -> str needs { v31nlaunch.windows.Api } {
+fn hidden(t: v31nlaunch.tools.Tool, file: str, options: str, id: str, mut made: Option<v31nlaunch.windows.Started>) -> str needs { v31nlaunch.windows.Api } {
+    let (root, _) = split(t.path)
+    v31nlaunch.windows.set_variable(v31nlaunch.sharing.ROOT, root)
     let system = "${v31nlaunch.windows.windows_folder()}\\System32"
-    v31nlaunch.windows.start_hidden("$system\\cmd.exe", command(file, options, id, system), folder, mut made)
+    v31nlaunch.windows.start_hidden("$system\\cmd.exe", command(file, options, id, system), if t.folder.is_empty() { root } else { t.folder.clone() }, mut made)
 }
 
 /// The command line for cmd. The mark at the start tells later which tool it is for.
@@ -75,7 +82,7 @@ pub fn go_on(mut s: Stop, t: v31nlaunch.tools.Tool, now: u64) -> Progress needs 
 fn run_stop_script(mut s: Stop, t: v31nlaunch.tools.Tool, now: u64) -> Progress needs { v31nlaunch.windows.Api } {
     let .Some(script) = s.script else {
         s.until = now + 180 * SECOND
-        let problem = hidden(t.stop_script, "", t.folder, "", mut s.script)
+        let problem = hidden(t, t.stop_script, "", "", mut s.script)
         return if problem.is_empty() { .Busy } else { .Failed { why: problem } }
     }
     let code = v31nlaunch.windows.ended(script)
@@ -148,7 +155,7 @@ pub fn doubt(t: v31nlaunch.tools.Tool, home: str, start: bool, stop: bool) -> st
     std.text.join(reasons, " ")
 }
 
-fn split(path: str) -> (str, str) {
+pub fn split(path: str) -> (str, str) {
     let end: u64 = 0
     for i in 0..path.len() { if path.byte(i) == '\\' || path.byte(i) == '/' { end = i + 1 } }
     (path[0..if end > 0 { end - 1 } else { 0 }].clone(), path[end..path.len()].clone())

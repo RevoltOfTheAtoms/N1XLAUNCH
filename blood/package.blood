@@ -19,7 +19,9 @@ Package {
             "NtQueryInformationProcess", "CreateProcessW", "WaitForSingleObject", "GetExitCodeProcess", "GetLastError", "GetExtendedTcpTable"
             "FindFirstFileW", "FindNextFileW", "FindClose", "SHGetKnownFolderPath", "GetNamedSecurityInfoW", "ConvertSidToStringSidW"
             "LocalFree", "OpenProcessToken", "GetTokenInformation", "OpenClipboard", "EmptyClipboard", "SetClipboardData", "CloseClipboard"
-            "GlobalAlloc", "GlobalLock", "GlobalUnlock", "GlobalFree", "RtlMoveMemory", "blood_win_hwnd_for_host", "blood_win_set_titlebar"
+            "GlobalAlloc", "GlobalLock", "GlobalUnlock", "GlobalFree", "RtlMoveMemory", "SetEnvironmentVariableW", "MessageBoxW"
+            "CreateFileW", "DeviceIoControl"
+            "blood_win_hwnd_for_host", "blood_win_set_titlebar"
         ]
         windows: Link { libs: ["ole32", "shell32", "kernel32", "gdi32", "iphlpapi", "user32", "shlwapi", "advapi32", "ntdll"] }
     } }

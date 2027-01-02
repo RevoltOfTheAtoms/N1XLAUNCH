@@ -1,0 +1,420 @@
+/// Finds and changes the network address in the text of a launch script. Nothing here opens a file or runs anything.
+/// The rules come from src/LaunchScript.cs in the C# version. Each is a small search of its own, as in script.blood.
+namespace v31nlaunch.address
+
+/// Programs with known network options that a script runs.
+@derive(Copy) pub struct Programs { pub comfy: bool = false, pub vllm: bool = false }
+
+/// One address option: the part to replace, what goes around a new address, and what it says now.
+struct Place { at: u64, end: u64, before: str = "", after: str = "", shared: bool, local: bool }
+
+/// Programs that run in a script. code is the script without its comments, as script.code gives it.
+pub fn programs(code: str) -> Programs {
+    let s = v31nlaunch.script.small(code)
+    Programs { comfy: !words(s, "main.py").is_empty(), vllm: vllm_config(s, 0) is .Some(_) }
+}
+
+pub fn names_address(code: str) -> bool { !options(code, Programs {}).is_empty() }
+
+/// The settings file that a script gives to vLLM. Empty without one.
+pub fn vllm_file(code: str) -> str {
+    let .Some((start, end)) = vllm_config(v31nlaunch.script.small(code), 0) else { return "" }
+    trim(code[start..end].clone(), "\"")
+}
+
+/// Whether the script opens a server to other computers. .None when it names no address.
+pub fn shares(code: str, runs: Programs) -> Option<bool> {
+    let all = options(code, runs)
+    if all.is_empty() { return .None }
+    let (shared, last, from) = (false, false, 0u64)
+    for o in all {
+        // Programs use the last address they are given. Another line is taken to be another program.
+        if last && ends_line(code, from, o.at) { shared = true }
+        last = o.shared
+        from = o.at
+    }
+    .Some(shared || last)
+}
+
+/// Whether a command ends between two places. A line that ends with ^ or ` goes on.
+fn ends_line(s: str, from: u64, to: u64) -> bool {
+    for i in from..to {
+        if s.byte(i) != '\n' { continue }
+        let start = if i > from && s.byte(i - 1) == '\r' { i - 1 } else { i }
+        if start == from || !is_one(s.byte(start - 1), "^`\r") { return true }
+    }
+    false
+}
+
+/// Changes the addresses in a script or in start options. .None when there are none.
+pub fn set_address(text: str, powershell: bool, runs: Programs, lan: bool) -> Option<str> {
+    let code = v31nlaunch.script.code(text, powershell)
+    let all = options(code, runs)
+    if all.is_empty() { return .None }
+    // A script that already shares keeps the rest as it is: it may run a second server that is meant to stay private.
+    if lan && shares(code, runs) is .Some(true) { return .Some(text.clone()) }
+    let (out, done) = ("", 0u64)
+    for o in all {
+        if (if lan { o.shared } else { o.local }) || o.at < done { continue } // or inside a value that was just replaced
+        out.push("${text[done..o.at]}${o.before}${host(lan)}${o.after}")
+        done = o.end
+    }
+    out.push(text[done..text.len()])
+    .Some(out)
+}
+
+/// The script with its network address set. .None when the launcher cannot tell where it belongs.
+pub fn set_host(text: str, powershell: bool, lan: bool) -> Option<str> {
+    let runs = programs(v31nlaunch.script.code(text, powershell))
+    if set_address(text, powershell, runs, lan) is .Some(changed) { return .Some(changed.clone()) }
+    if runs.comfy && !runs.vllm && !lan { return .Some(text.clone()) } // ComfyUI is local by itself
+    add(text, powershell, "--host", "--listen", host(lan))
+}
+
+pub fn host(lan: bool) -> str { if lan { "0.0.0.0" } else { "127.0.0.1" } }
+
+/// Adds an option behind the command that starts vLLM or ComfyUI.
+fn add(text: str, powershell: bool, vllm: str, comfy: str, value: str) -> Option<str> {
+    let code = v31nlaunch.script.code(text, powershell)
+    let s = v31nlaunch.script.small(code)
+    let (ends, option): (Vec<u64>, str) = ([], vllm.clone())
+    loop (from: u64 = 0) {
+        let .Some((_, end)) = vllm_config(s, from) else { break }
+        ends.push(end)
+        continue(end)
+    }
+    if ends.is_empty() { ends = comfy_commands(s); option = comfy.clone() }
+    if ends.is_empty() { return .None }
+    let (out, done) = ("", 0u64)
+    for end in ends {
+        // In a PowerShell list, every part is an item of its own.
+        let next = v31nlaunch.script.skip(code, end)
+        let list = powershell && is_one(code.byte(end - 1), "'\"") && next < code.len() && is_one(code.byte(next), ",)")
+        out.push("${text[done..end]}${if list { ", '$option', '$value'" } else { " $option $value" }}")
+        done = end
+    }
+    out.push(text[done..text.len()])
+    .Some(out)
+}
+
+/// The ends of the commands that start ComfyUI.
+fn comfy_commands(s: str) -> Vec<u64> {
+    let ends: Vec<u64> = []
+    loop (from: u64 = 0) {
+        let to = s.find_from("\n", from) ?? s.len()
+        let line = s[from..to].clone()
+        let start = line.len()
+        for at in v31nlaunch.script.places(line, "py") {
+            let python = begins_word(line, at) && (line.matches_at(at, "python") || ends_word(line, at + 2))
+            if python && at < start { start = at }
+        }
+        for at in v31nlaunch.script.places(line, "uv") { if begins_word(line, at) && ends_word(line, at + 2) && at < start { start = at } }
+        let found = words(line, "main.py")
+        if !found.is_empty() && found[found.len() - 1] > start { ends.push(from + after_quote(line, found[found.len() - 1] + 7)) }
+        if to >= s.len() { break }
+        continue(to + 1)
+    }
+    if !ends.is_empty() { return ends }
+    // This also matches lines such as "if exist ComfyUI\main.py", so it only counts when there is no command.
+    for at in v31nlaunch.script.places(s, "comfyui\\main.py") { if ends_word(s, at + 15) { ends.push(after_quote(s, at + 15)) } }
+    ends
+}
+
+fn after_quote(s: str, at: u64) -> u64 { if at < s.len() && is_one(s.byte(at), "'\"") { at + 1 } else { at } }
+
+/// The place of the first settings file for vLLM: vllm serve --config my.yaml, or "my file.yaml" with its quotes. On each line
+/// the last --config counts.
+fn vllm_config(s: str, from: u64) -> Option<(u64, u64)> {
+    loop (line: u64 = from) {
+        let to = s.find_from("\n", line) ?? s.len()
+        let start = to
+        for at in words(s[line..to].clone(), "serve") {
+            // The word can also have begun before the place where this search starts.
+            if line + at < start && begins_word(s, line + at) { start = line + at }
+        }
+        if start < to {
+            let all = v31nlaunch.script.places(s[start..to].clone(), "--config")
+            for i in 0..all.len() {
+                let end = start + all[all.len() - 1 - i] + 8
+                let value = v31nlaunch.script.skip(s, end)
+                if value == end {
+                    if end >= s.len() || s.byte(end) != '=' { continue }
+                    value = end + 1
+                }
+                if value >= s.len() { continue }
+                let stop = value
+                if s.byte(value) == '"' {
+                    stop += 1
+                    while stop < s.len() && !is_one(s.byte(stop), "\"\r\n") { stop += 1 }
+                    if stop == value + 1 || stop >= s.len() || s.byte(stop) != '"' { continue }
+                    return .Some((value, stop + 1))
+                }
+                while stop < s.len() && !v31nlaunch.script.is_space(s.byte(stop)) && !is_one(s.byte(stop), "'\"") { stop += 1 }
+                if stop > value { return .Some((value, stop)) }
+            }
+        }
+        if to >= s.len() { return .None }
+        continue(to + 1)
+    }
+    .None
+}
+
+/// The address options of a script, in order. Without a known program, only an address that is written out counts: that means
+/// the same in every program.
+fn options(code: str, runs: Programs) -> Vec<Place> {
+    let s = v31nlaunch.script.small(code)
+    let found: Vec<Place> = []
+    let all = v31nlaunch.script.places(s, "--")
+    let (seen, done) = (Vec.filled(all.len(), false), 0u64)
+    for i in 0..all.len() {
+        let (at, name) = (all[i], option_at(s, all[i]))
+        if name == 0 || at < done || !runs.comfy && !runs.vllm { continue }
+        let .Some(v) = any_value(s, at + name) else { continue }
+        done = v.end
+        let listen = name == 8
+        if !(if listen { runs.comfy } else { runs.vllm && v.start < v.end }) { continue }
+        seen[i] = true
+        if v.start < v.end {
+            let value = s[v.start..v.end].clone()
+            let quote = if value.starts_with("\"") { "\"" } else if value.starts_with("'") || v.comma { "'" } else { "" }
+            found.push(Place { at: v.start, end: v.end, before: quote.clone(), after: quote.clone(), shared: is_shared(value), local: is_local(value) })
+        } else {
+            // ComfyUI listens on every address when --listen has none.
+            found.push(Place { at, end: v.end, before: "${code[at..at + name]}=", after: v.quote, shared: true, local: false })
+        }
+    }
+    for i in 0..all.len() {
+        let name = option_at(s, all[i])
+        if name == 0 || seen[i] { continue }
+        let .Some((start, end)) = written_out(s, all[i] + name) else { continue }
+        let value = s[start..end].clone()
+        let (shared, local) = (is_shared(value), is_local(value))
+        if shared || local { found.push(Place { at: start, end, shared, local }) }
+    }
+    found.sort_by_key({ o => o.at })
+    found
+}
+
+/// The length of --host or --listen at this place. 0 when it is something else.
+fn option_at(s: str, at: u64) -> u64 { if s.matches_at(at, "--host") { 6 } else if s.matches_at(at, "--listen") { 8 } else { 0 } }
+
+/// What follows an option. Without a value, start is the same as end.
+struct Given { start: u64, end: u64, quote: str, comma: bool = false }
+
+/// Any value of an option, for programs that are known to use it this way. .None when it is a longer option, such as --hostname.
+fn any_value(s: str, from: u64) -> Option<Given> {
+    if from < s.len() && (v31nlaunch.script.in_word(s.byte(from)) || s.byte(from) >= 128 || s.byte(from) == '-') { return .None }
+    let p = after_quote(s, from)
+    let quote = s[from..p].clone()
+    // After a comma or equals sign, after spaces or a line that goes on, or after a space between two quoted texts.
+    let sign = v31nlaunch.script.skip(s, p)
+    if sign < s.len() && is_one(s.byte(sign), ",=") {
+        let start = v31nlaunch.script.skip(s, sign + 1)
+        let end = value(s, start)
+        if end > start { return .Some(Given { start, end, quote, comma: s.byte(sign) == ',' }) }
+    }
+    let start = p
+    loop {
+        if start < s.len() && is_one(s.byte(start), " \t") { start += 1; continue }
+        let line = if start + 1 < s.len() && s.byte(start + 1) == '\r' { start + 2 } else { start + 1 }
+        if line < s.len() && is_one(s.byte(start), "^`") && s.byte(line) == '\n' { start = line + 1; continue }
+        break
+    }
+    for at in [start, if quote.is_empty() { p } else { sign }] {
+        if at == p || at == sign && at != start && !(at < s.len() && is_one(s.byte(at), "'\"")) { continue }
+        let end = value(s, at)
+        if end > at { return .Some(Given { start: at, end, quote }) }
+    }
+    let end = if p < s.len() && s.byte(p) == '=' && (p + 1 == s.len() || v31nlaunch.script.is_space(s.byte(p + 1))) { p + 1 } else { p }
+    .Some(Given { start: end, end, quote })
+}
+
+/// Where a value ends. The same place when there is none: another option, or what was passed to the script.
+fn value(s: str, at: u64) -> u64 {
+    if at >= s.len() || s.matches_at(at, "%*") { return at }
+    let c = s.byte(at)
+    if (c == '$' || c == '@') && s.matches_at(at + 1, "args") && ends_word(s, at + 5) { return at }
+    let end = at + 1
+    if c == '"' || c == '\'' {
+        if end < s.len() && s.byte(end) == '-' { return at }
+        while end < s.len() && s.byte(end) != c && !is_one(s.byte(end), "\r\n") { end += 1 }
+        return if end < s.len() && s.byte(end) == c { end + 1 } else { at }
+    }
+    if v31nlaunch.script.is_space(c) || is_one(c, r"-,=;&|<>()^`#") { return at }
+    while end < s.len() && !v31nlaunch.script.is_space(s.byte(end)) && !is_one(s.byte(end), "'\";&|<>()^`") { end += 1 }
+    while end > at + 1 && s.byte(end - 1) == ',' { end -= 1 }
+    end
+}
+
+/// The address behind an option when it is written out, and not in a variable.
+fn written_out(s: str, from: u64) -> Option<(u64, u64)> {
+    let p = after_quote(s, from)
+    let sign = v31nlaunch.script.skip(s, p, "^`")
+    let start = if sign < s.len() && is_one(s.byte(sign), ",=") { v31nlaunch.script.skip(s, sign + 1, "^`") } else { sign }
+    if start == p { return .None }
+    start = after_quote(s, start)
+    let end = address(s, start)
+    if end == start { return .None }
+    // More of them can follow, after commas.
+    loop {
+        if end + 1 >= s.len() || s.byte(end) != ',' { break }
+        let next = end + 1
+        while next < s.len() && (v31nlaunch.script.in_word(s.byte(next)) || is_one(s.byte(next), ".:")) { next += 1 }
+        if next == end + 1 { break }
+        end = next
+    }
+    .Some((start, end))
+}
+
+/// Where an address such as localhost, 127.0.0.1, [::1] or ::1 ends. The same place when there is none.
+fn address(s: str, at: u64) -> u64 {
+    if s.matches_at(at, "localhost") && ends_word(s, at + 9) { return at + 9 }
+    let end = digits(s, at)
+    for part in 0u64..3u64 {
+        if end == at || end >= s.len() || s.byte(end) != '.' || digits(s, end + 1) == end + 1 { break }
+        end = digits(s, end + 1)
+        if part == 2 && ends_word(s, end) { return end }
+    }
+    if at < s.len() && s.byte(at) == '[' {
+        end = at + 1
+        while end < s.len() && (is_hex(s.byte(end)) || is_one(s.byte(end), ":.")) { end += 1 }
+        return if end > at + 1 && end < s.len() && s.byte(end) == ']' { end + 1 } else { at }
+    }
+    end = hex(s, at)
+    let groups: u64 = 0
+    while groups < 7 && end < s.len() && s.byte(end) == ':' { end = hex(s, end + 1); groups += 1 }
+    if groups < 2 { return at }
+    for _part in 0..3 { if end < s.len() && s.byte(end) == '.' && digits(s, end + 1) > end + 1 { end = digits(s, end + 1) } else { break } }
+    end
+}
+
+/// The end of at most 3 digits, and of at most 4 digits of a hexadecimal number.
+fn digits(s: str, at: u64) -> u64 { let end = at; while end < s.len() && end < at + 3 && is_digit(s.byte(end)) { end += 1 }; end }
+fn hex(s: str, at: u64) -> u64 { let end = at; while end < s.len() && end < at + 4 && is_hex(s.byte(end)) { end += 1 }; end }
+
+fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+/// s is in small letters.
+fn is_hex(b: u8) -> bool { is_digit(b) || b >= 'a' && b <= 'f' }
+
+fn is_one(b: u8, of: str) -> bool { v31nlaunch.script.has_byte(of, b) }
+
+pub fn begins_word(s: str, at: u64) -> bool { at == 0 || !v31nlaunch.script.in_word(s.byte(at - 1)) }
+pub fn ends_word(s: str, end: u64) -> bool { end >= s.len() || !v31nlaunch.script.in_word(s.byte(end)) }
+
+/// The places where a whole word is.
+fn words(s: str, word: str) -> Vec<u64> {
+    let all: Vec<u64> = []
+    for at in v31nlaunch.script.places(s, word) { if begins_word(s, at) && ends_word(s, at + word.len()) { all.push(at) } }
+    all
+}
+
+// ---- What an address means ----
+
+/// Without any of these bytes at its start and end.
+pub fn trim(s: str, of: str) -> str {
+    let (start, end) = (0u64, s.len())
+    while start < end && is_one(s.byte(start), of) { start += 1 }
+    while end > start && is_one(s.byte(end - 1), of) { end -= 1 }
+    s[start..end].clone()
+}
+
+fn parts(address: str) -> Vec<str> {
+    let all: Vec<str> = []
+    for part in trim(address, "'\"").split(",") { all.push(trim(std.text.trim(part), "[]")) }
+    all
+}
+
+/// Whether an address, or one in a list of them, can be reached from other computers. Names and variables count as not.
+pub fn is_shared(address: str) -> bool { parts(address).view_of().any({ a => only_here(a) is .Some(false) }) }
+
+/// Whether an address certainly belongs to this computer only.
+pub fn is_local(address: str) -> bool { parts(address).view_of().all({ a => v31nlaunch.script.small(a) == "localhost" || only_here(a) is .Some(true) }) }
+
+/// Whether an address is this computer itself. .None when it is no address.
+fn only_here(a: str) -> Option<bool> {
+    if a.contains(":") {
+        let scope = a.find("%") ?? a.len()
+        if any_of(a[scope..a.len()].clone(), "]/") { return .None }
+        let b = (std.sys.Ipv6Addr.parse(a[0..scope].clone()) catch { std.Malformed { .. } => return .None }).octets()
+        for i in 0..10 { if b[i] != 0 { return .Some(false) } }
+        let itself = b[10] == 0 && b[11] == 0 && b[12] == 0 && b[13] == 0 && b[14] == 0 && b[15] == 1
+        let as_v4 = b[10] == 255 && b[11] == 255 && b[12] == 127 && b[13] == 0 && b[14] == 0 && b[15] == 1
+        // Behind % is the number of a network adapter. Windows takes any other text there as none.
+        let adapter = scope < a.len() && (std.text.parse_u64(a[scope + 1..a.len()].clone()) ?? 0) > 0
+        return .Some(!adapter && (itself || as_v4))
+    }
+    // Programs also take short forms: 127.1 is 127.0.0.1, 0 is 0.0.0.0, and 0x7f.1 and 0177.1 are local too.
+    let numbers = a.split(".")
+    if numbers.len() > 4 { return .None }
+    let first: u64 = 0
+    for i in 0..numbers.len() {
+        let n = number(numbers[i]) ?? std.u64.MAX
+        let most: u64 = if i + 1 < numbers.len() { 255 } else { (1u64 << 8 * (5 - numbers.len())) - 1 }
+        if n > most { return .None }
+        if i == 0 { first = if numbers.len() == 1 { n >> 24 } else { n } }
+    }
+    .Some(first == 127)
+}
+
+fn any_of(s: str, bytes: str) -> bool { for i in 0..s.len() { if is_one(s.byte(i), bytes) { return true } }; false }
+
+/// A number as programs read it in an address: 0x1f is hexadecimal and 017 is octal.
+fn number(text: str) -> Option<u64> {
+    let s = v31nlaunch.script.small(text)
+    let (base, at) = if s.starts_with("0x") { (16u64, 2u64) } else if s.len() > 1 && s.starts_with("0") { (8u64, 1u64) } else { (10u64, 0u64) }
+    if at >= s.len() { return .None }
+    let n: u64 = 0
+    for i in at..s.len() {
+        let b = s.byte(i)
+        let digit = if is_digit(b) { (b - '0').to_u64() } else if is_hex(b) { (b - 'a').to_u64() + 10 } else { 16 }
+        if digit >= base { return .None }
+        n = n * base + digit
+        if n > 0xFFFFFFFF { return .None }
+    }
+    .Some(n)
+}
+
+/// What a script says, and the script as Local only and On LAN. Without new texts it has no address.
+priv fn case(text: str, powershell: bool, shared: bool, off: str, on: str) {
+    assert shares(v31nlaunch.script.code(text, powershell), Programs {}) == .Some(shared)
+    assert set_host(text, powershell, false) == .Some(off.clone()) && set_host(text, powershell, true) == .Some(on.clone())
+}
+
+test "only addresses that a script really uses count, and Local only changes every shared one" {
+    case("x --host 127.0.0.1 --host ::", false, true, "x --host 127.0.0.1 --host 127.0.0.1", "x --host 127.0.0.1 --host ::")
+    case("x --host 0.0.0.0 --host 127.0.0.1", false, false, "x --host 127.0.0.1 --host 127.0.0.1", "x --host 0.0.0.0 --host 0.0.0.0") // the last one counts
+    case("x --host 192.168.1.5", false, true, "x --host 127.0.0.1", "x --host 192.168.1.5")
+    case("x ^\r\n --host ^\r\n 0.0.0.0", false, true, "x ^\r\n --host ^\r\n 127.0.0.1", "x ^\r\n --host ^\r\n 0.0.0.0")
+    case("& x @('--host',\r\n '0.0.0.0',\r\n '--port', '80')", true, true, "& x @('--host',\r\n '127.0.0.1',\r\n '--port', '80')", "& x @('--host',\r\n '0.0.0.0',\r\n '--port', '80')")
+    case("x \"--host=0.0.0.0\"", true, true, "x \"--host=127.0.0.1\"", "x \"--host=0.0.0.0\"")
+    // A second server that is meant to stay private does.
+    case("back --host 127.0.0.1\r\nfront --host 0.0.0.0", false, true, "back --host 127.0.0.1\r\nfront --host 127.0.0.1", "back --host 127.0.0.1\r\nfront --host 0.0.0.0")
+    for text in ["x # --host 127.0.0.1", "Write-Host \"use --host 127.0.0.1\"", "x --host $$address"] { assert set_host(text, true, false).is_none() && !names_address(v31nlaunch.script.code(text, true)) }
+    for text in ["rem --host 127.0.0.1", "x --host %HOST%", "x --hostname 127.0.0.1", "x --listen --port 80"] { assert set_host(text, false, true).is_none() }
+}
+
+test "Local only holds for ComfyUI, however its script says --listen" {
+    let cases: Vec<(str, bool, str)> = [
+        (" --cpu --listen", true, " --cpu --listen=127.0.0.1"), (" --cpu --listen 0.0.0.0,::", true, " --cpu --listen 127.0.0.1")
+        (" --cpu --listen=192.168.1.5", true, " --cpu --listen=127.0.0.1"), (" --listen 127.0.0.1 --listen", true, " --listen 127.0.0.1 --listen=127.0.0.1")
+        (" --cpu --listen 127.0.0.1", false, " --cpu --listen 127.0.0.1"), (" --listen \"x --listen 0.0.0.0\"", true, " --listen \"127.0.0.1\"")
+    ]
+    for (listen, shared, off) in cases {
+        let text = "python ComfyUI\\main.py$listen --auto-launch\r\npause\r\n"
+        assert shares(text, programs(text)) == .Some(shared) && set_host(text, false, false) == .Some("python ComfyUI\\main.py$off --auto-launch\r\npause\r\n")
+    }
+    let plain = "python ComfyUI\\main.py --cpu\r\n"
+    assert set_host(plain, false, false) == .Some(plain.clone()) && set_host(plain, false, true) == .Some("python ComfyUI\\main.py --listen 0.0.0.0 --cpu\r\n")
+}
+
+test "vLLM gets its address behind the settings file" {
+    let list = "& vllm @('serve', '--config', 'x')\r\nvllm serve --config \"my file.yaml\" --port 1"
+    assert vllm_file(list) == "my file.yaml" && vllm_file("vllm serve model") == "" && vllm_file("x --config a\nserve") == ""
+    assert set_host("vllm serve --config a.yaml", false, true) == .Some("vllm serve --config a.yaml --host 0.0.0.0")
+}
+
+test "an address means the same as in Windows" {
+    for a in ["127.0.0.1", "localhost", "[::1]", "::ffff:127.0.0.1", "127.1", "0x7f.1", "0177.0.0.1", "2130706433", "127.0.0.1,::1"] { assert is_local(a) && !is_shared(a) }
+    for a in ["0.0.0.0", "0", "::", "10.1", "127.0.0.1,0.0.0.0", "\"::\""] { assert is_shared(a) && !is_local(a) }
+    for a in ["", "my-pc", "%HOST%", "1.2.3.4.5", "08", "256.1.1.1"] { assert !is_shared(a) && !is_local(a) }
+}
