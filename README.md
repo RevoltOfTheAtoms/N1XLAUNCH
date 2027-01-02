@@ -6,21 +6,37 @@
 
 </div>
 
-V31NLAUNCH is [N1XLaunch](https://github.com/RevoltOfTheAtoms/N1XLAUNCH/tree/main) after a transfusion: the C# goes out,
+V31NLAUNCH finds the AI tools on your Windows PC and gives each one a card. It is
+[N1XLaunch](https://github.com/RevoltOfTheAtoms/N1XLAUNCH/tree/main) after a transfusion: the C# goes out,
 [Blood](https://github.com/anomalyco/blood) goes in, and it should look and work the same afterwards. Say it as "vein launch".
 
 ![V31NLAUNCH with one sample card, ComfyUI, which is online and shared on the network.](docs/images/launcher.png)
 
 > [!NOTE]
-> The transfusion has only just started. This is one window with sample data: it does not find, start or stop any tools yet.
-> [V31NLAUNCH Dev](https://github.com/RevoltOfTheAtoms/N1XLAUNCH/tree/blood-dev) is further along.
+> This is an early version, and there is nothing to download yet. For daily use, get the
+> [C# version](https://github.com/RevoltOfTheAtoms/N1XLAUNCH/releases/latest).
 
-The banner is drawn in code. The V fills up as the rewrite gets further: move the two waves in
-[banner.svg](docs/images/banner.svg) up.
+## How far the transfusion is
+
+| Works | Not yet |
+|---|---|
+| Finds AI apps, command-line agents, and tools in folders such as ComfyUI | The LAN switch and changing a port |
+| Shows what is running, and which port is in use | Menus, pins and adding your own tools |
+| Starts, opens, shows and stops them | Saved settings and themes |
+| Asks before it runs a downloaded file | The Copilot key |
+| Shows your IP address and free memory | Your own search folders |
+
+Some buttons for the right column are already on the screen, but do nothing yet.
+
+Stop asks an app to close first. If a window stays open, perhaps to ask about unsaved work, the app is left alone.
+A server is ended together with everything it started, or by its own stop script when it has one.
+
+Until the LAN switch works, a tool starts with the network setting in its own script or settings. The card says "Open to your LAN"
+when other computers can reach it.
 
 ## Build
 
-Needs 64-bit Windows, Blood 0.0.30, LLVM and the Visual Studio C++ tools.
+You need 64-bit Windows, Blood 0.0.30, LLVM and the Visual Studio C++ tools.
 
 ```powershell
 cd blood
@@ -31,7 +47,25 @@ blood lint
 blood build v31nlaunch.main -o v31nlaunch.exe
 ```
 
-`v31nlaunch.exe --shot FILE` saves a picture of the window as raw BGRA pixels, 1920 x 1200.
+Two options help when you change something:
+
+- `v31nlaunch.exe --scan` lists the tools it finds, with their ports.
+- `v31nlaunch.exe --shot FILE` saves a picture of the window with sample data, as raw BGRA pixels of 1920 x 1200.
+
+## Find your way in the code
+
+| File in `blood/` | What it does |
+|---|---|
+| `main.blood` | Draws the window and reacts to clicks |
+| `tools.blood` | Describes a tool, and finds apps and commands |
+| `folders.blood` | Finds tools in folders |
+| `script.blood` | Reads launch scripts: name, port and what they start |
+| `checker.blood` | Tells which running programs belong to a tool |
+| `runner.blood` | Starts, shows and stops a tool |
+| `windows.blood` | Talks to Windows |
+
+The banner is drawn in code too. The V fills up as the rewrite gets further: move the two waves in
+[banner.svg](docs/images/banner.svg) up.
 
 ## Catch up with the C# version
 

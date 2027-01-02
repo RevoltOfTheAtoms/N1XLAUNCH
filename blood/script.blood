@@ -1,0 +1,345 @@
+/// Reads launch scripts and READMEs, which anyone can have written. Nothing here opens a file or runs anything.
+/// The rules come from src/LaunchScript.cs and Discovery.cs in the C# version. Blood has no patterns like the ones in C#,
+/// so each rule is a small search of its own.
+namespace v31nlaunch.script
+
+pub fn small(s: str) -> str { std.text.ascii_lower_str(s) }
+
+/// A letter, digit or _
+fn in_word(b: u8) -> bool { b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' }
+fn in_name(b: u8) -> bool { in_word(b) || b == '.' || b == '-' }
+fn is_space(b: u8) -> bool { b == ' ' || b >= 9 && b <= 13 }
+
+fn skip(s: str, from: u64, also: str = "") -> u64 {
+    let at = from
+    while at < s.len() && (is_space(s.byte(at)) || !also.is_empty() && has_byte(also, s.byte(at))) { at += 1 }
+    at
+}
+
+fn has_byte(s: str, b: u8) -> bool {
+    for i in 0..s.len() { if s.byte(i) == b { return true } }
+    false
+}
+
+/// The places where a text has another one in it.
+pub fn places(s: str, what: str) -> Vec<u64> {
+    let all: Vec<u64> = []
+    loop (from: u64 = 0) {
+        let at = s.find_from(what, from) ?? s.len()
+        if at >= s.len() { break }
+        all.push(at)
+        continue(at + 1)
+    }
+    all
+}
+
+/// Whether a text has a word in it, and not only as a part of a longer one.
+pub fn has_word(s: str, word: str) -> bool {
+    for at in places(s, word) {
+        let end = at + word.len()
+        if (at == 0 || !in_word(s.byte(at - 1))) && (end == s.len() || !in_word(s.byte(end))) { return true }
+    }
+    false
+}
+
+/// Whether a file name has nothing in front that makes it part of a longer name.
+pub fn has_file(s: str, name: str) -> bool {
+    for at in places(s, name) { if at == 0 || !in_name(s.byte(at - 1)) { return true } }
+    false
+}
+
+pub fn is_powershell(file: str) -> bool { small(file).ends_with(".ps1") }
+
+/// Whether a file is called like something that starts a tool, such as start.bat or run-server.ps1.
+pub fn starts_tool(file: str) -> bool {
+    let name = small(file)
+    if !name.ends_with(".bat") && !name.ends_with(".cmd") && !is_powershell(name) { return false }
+    for word in ["start", "launch", "run", "webui"] {
+        if name.starts_with(word) { let b = name.byte(word.len()); return b == '.' && name.len() == word.len() + 4 || b == '-' || b == '_' || b == ' ' }
+    }
+    false
+}
+
+/// Whether a script or README is about AI.
+pub fn is_about_ai(text: str) -> bool {
+    let s = small(text)
+    for part in ["llama-server", "llama.server", "llamaserver", "llama-cpp", "llama.cpp", "llamacpp", "comfyui", "language model"
+        "stablediffusion", "stable diffusion", "stable-diffusion", "stable_diffusion", "text-generation", "gradio", "transformers"
+        "openai-compatible", "openai compatible"] { if s.contains(part) { return true } }
+    for word in ["vllm", "ollama", "llm", "llms", "cuda", "paperclip"] { if has_word(s, word) { return true } }
+    false
+}
+
+/// A script with its comments and messages blanked out, because an option that is only mentioned there does nothing.
+pub fn code(text: str, powershell: bool) -> str {
+    let out = std.bytes.of_str(text)
+    if powershell { blank_comments(text, mut out) }
+    loop (from: u64 = 0) {
+        if from >= text.len() { break }
+        let to = text.find_from("\n", from) ?? text.len()
+        let line = small(std.text.from_utf8_lossy(out.slice(from, to)))
+        let start = skip(line, 0)
+        if powershell {
+            for word in ["write-host", "write-output", "write-warning", "write-information", "write-verbose", "echo"] {
+                if begins(line, start, word) && !any_of(line, "|>;&") { blank(mut out, from, to) }
+            }
+        } else {
+            let plain = if start < line.len() && line.byte(start) == '@' { start + 1 } else { start }
+            let message = (begins(line, plain, "echo") || begins(line, plain, "title")) && !any_of(line, "|>&")
+            if message || begins(line, plain, "rem") || line.matches_at(start, "::") || line.matches_at(start, "#") { blank(mut out, from, to) }
+            else {
+                for at in places(line, "&") {
+                    let next = skip(line, at + 1)
+                    if begins(line, next, "rem") || line.matches_at(next, "::") { blank(mut out, from + at, to); break }
+                }
+            }
+        }
+        continue(to + 1)
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Whether a whole word is at this place.
+fn begins(s: str, at: u64, word: str) -> bool {
+    let end = at + word.len()
+    s.matches_at(at, word) && (end >= s.len() || !in_word(s.byte(end)))
+}
+
+fn any_of(s: str, bytes: str) -> bool {
+    for i in 0..s.len() { if has_byte(bytes, s.byte(i)) { return true } }
+    false
+}
+
+fn blank(mut out: Vec<u8>, from: u64, to: u64) {
+    for i in from..std.num.min(to, out.len()) { if out[i] != '\r' && out[i] != '\n' { out[i] = ' ' } }
+}
+
+/// A text in PowerShell can have code in it, "$(Get-Item "a # b")", with texts of its own. outer keeps the count of open
+/// brackets for each level.
+fn blank_comments(s: str, mut out: Vec<u8>) {
+    let outer: Vec<u64> = []
+    let brackets: u64 = 0
+    let in_text = false
+    loop (i: u64 = 0) {
+        if i >= s.len() { break }
+        let c = s.byte(i)
+        let before = if i > 0 { s.byte(i - 1) } else { '\n' }
+        let next = if i + 1 < s.len() { s.byte(i + 1) } else { ' ' }
+        let last = i
+        if c == '`' { last = i + 1 }
+        else if in_text {
+            if c == '"' { in_text = false }
+            else if c == '$' && next == '$' { last = i + 1 } // $$ is a variable, so a bracket after it is text
+            else if c == '$' && next == '(' {
+                // Code starts here. The text goes on after the bracket that ends it.
+                outer.push(brackets)
+                brackets = 0
+                in_text = false
+                last = i + 1
+            }
+        }
+        else if (c == '\'' || c == '"') && before == '@' { last = (s.find_from(if c == '"' { "\n\"@" } else { "\n'@" }, i) ?? s.len()) + 2 }
+        else if c == '\'' { last = s.find_from("'", i + 1) ?? s.len() }
+        else if c == '"' { in_text = true }
+        else if c == '(' { brackets += 1 }
+        else if c == ')' && brackets > 0 { brackets -= 1 }
+        else if c == ')' && !outer.is_empty() { brackets = outer.pop() ?? 0; in_text = true }
+        else if c == '#' && before == '<' {
+            let end = (s.find_from("#>", i) ?? s.len()) + 2
+            blank(mut out, i - 1, end)
+            last = end - 1
+        }
+        else if c == '#' && (is_space(before) || has_byte(r";(){}|&,", before)) {
+            last = s.find_from("\n", i) ?? s.len()
+            blank(mut out, i, last)
+        }
+        continue(last + 1)
+    }
+}
+
+/// A whole number of 2 to 5 digits at this place. 0 when there is none.
+fn number(s: str, at: u64) -> u64 {
+    let end = at
+    while end < s.len() && s.byte(end) >= '0' && s.byte(end) <= '9' { end += 1 }
+    if end - at < 2 || end - at > 5 { 0 } else { std.text.parse_u64(s[at..end].clone()) ?? 0 }
+}
+
+/// A port from 1 to 65535. 0 when it is no port.
+pub fn port(n: u64) -> u64 { if n < 65536 { n } else { 0 } }
+
+/// The port in a script or README, from the line that says it most clearly. 0 without one.
+pub fn find_port(text: str) -> u64 {
+    let s = small(text)
+    for at in places(s, "$$port") {
+        let equals = skip(s, at + 5)
+        if !s.matches_at(equals, "=") { continue }
+        let n = number(s, skip(s, equals + 1))
+        if n > 0 { if port(n) > 0 { return n }; break }
+    }
+    for at in places(s, "--port") {
+        let value = at + 6
+        while value < s.len() && has_byte("'\" ,=", s.byte(value)) { value += 1 }
+        let n = if value > at + 6 { number(s, value) } else { 0 }
+        if n > 0 { if port(n) > 0 { return n }; break }
+    }
+    for at in places(s, "://") {
+        if !s[0..at].ends_with("http") && !s[0..at].ends_with("https") { continue }
+        for host in ["127.0.0.1:", "localhost:", "0.0.0.0:"] {
+            if s.matches_at(at + 3, host) { let n = port(number(s, at + 3 + host.len())); if n > 0 { return n } }
+        }
+    }
+    0
+}
+
+/// Whether a script says with --host or --listen which network address to use.
+pub fn names_address(code: str) -> bool {
+    let s = small(code)
+    for option in ["--host", "--listen"] {
+        for at in places(s, option) {
+            let start = at + option.len()
+            let value = skip(s, start, "'\",=^`")
+            if value == start || value >= s.len() { continue }
+            if begins(s, value, "localhost") || s.byte(value) == '[' { return true }
+            // An address such as 127.0.0.1 or ::1, and not a name.
+            let end = value
+            while end < s.len() && (s.byte(end) >= '0' && s.byte(end) <= '9' || s.byte(end) >= 'a' && s.byte(end) <= 'f' || s.byte(end) == '.' || s.byte(end) == ':') { end += 1 }
+            if places(s[value..end].clone(), ".").len() == 3 || places(s[value..end].clone(), ":").len() > 1 { return true }
+        }
+    }
+    false
+}
+
+/// Whether a script starts vLLM with a settings file.
+pub fn serves_vllm(code: str) -> bool {
+    for line in std.text.lines(small(code)) {
+        let start = line.len()
+        for at in places(line, "serve") { if start == line.len() && (at == 0 || !in_word(line.byte(at - 1))) && begins(line, at, "serve") { start = at } }
+        for at in places(line, "--config") {
+            let end = at + 8
+            if at > start && end < line.len() && (is_space(line.byte(end)) || line.byte(end) == '=') { return true }
+        }
+    }
+    false
+}
+
+/// The programs that a script names, without the ones that any script can use. One of them can hold the port without any
+/// sign of the script.
+pub fn programs(code: str) -> Vec<str> {
+    let s = small(code)
+    let found: Vec<str> = []
+    let last: u64 = 0 // never looks back further, and never keeps many, so that no script can make this slow
+    for at in places(s, ".exe") {
+        if found.len() == 50 { break }
+        let start = at
+        while start > last && in_name(s.byte(start - 1)) { start -= 1 }
+        last = at + 4
+        let name = s[start..at + 4].clone()
+        let common: Vec<str> = ["python.exe", "pythonw.exe", "node.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "wsl.exe"]
+        if start < at && !common.view_of().any({ c => c == name }) && !found.contains(name) { found.push(move name) }
+    }
+    found
+}
+
+/// The first heading of a README as a name, without markup. Empty without one.
+pub fn title(readme: str) -> str {
+    for line in std.text.lines(readme) {
+        if !line.starts_with("# ") && !line.starts_with("#\t") { continue }
+        let s = line[1..line.len()].clone()
+        s = without(s, "![", "](", ")")
+        s = without(s, "<", "", ">")
+        s = s.replace("**", "").replace("`", "")
+        // [text](link) becomes text
+        loop {
+            let middle = s.find("](") ?? s.len()
+            if middle == s.len() { break }
+            let (open, close) = (s[0..middle].clone().rfind("[") ?? middle, s.find_from(")", middle) ?? s.len())
+            if open == middle || close == s.len() { break }
+            s = "${s[0..open]}${s[open + 1..middle]}${s[close + 1..s.len()]}"
+        }
+        // A heading can also end with #
+        s = std.text.trim(s)
+        let end = s.len()
+        while end > 0 && s.byte(end - 1) == '#' { end -= 1 }
+        if end < s.len() && end > 0 && is_space(s.byte(end - 1)) { s = s[0..end].clone() }
+        return visible(s)
+    }
+    ""
+}
+
+/// Removes every part from one mark to the next, when another mark is between them.
+fn without(s: str, from: str, between: str, to: str) -> str {
+    let left = s.clone()
+    loop (at: u64 = 0) {
+        let start = left.find_from(from, at) ?? left.len()
+        let middle = left.find_from(between, start) ?? left.len()
+        let end = left.find_from(to, middle) ?? left.len()
+        if start == left.len() || end == left.len() { return left }
+        left = "${left[0..start]}${left[end + to.len()..left.len()]}"
+        continue(start)
+    }
+    left
+}
+
+/// A name without characters that are invisible or change the direction of the text, and not endless.
+pub fn visible(name: str) -> str {
+    let out = ""
+    let count: u64 = 0
+    let gap = false
+    loop (at: u64 = 0) {
+        if at >= name.len() { break }
+        let c = std.text.scalar_at(name, at)
+        let end = at + std.text.scalar_len(name.byte(at))
+        let space = c == 32 || c >= 9 && c <= 13 || c == 0xA0 || c >= 0x2000 && c <= 0x200A || c == 0x3000
+        let hidden = c < 32 || c >= 0x7F && c < 0xA0 || c == 0xAD || c == 0x61C || c >= 0x200B && c <= 0x200F || c >= 0x2028 && c <= 0x202E
+            || c >= 0x2060 && c <= 0x206F || c == 0xFEFF || c >= 0xE0000 && c <= 0xE007F || c >= 0xE000 && c <= 0xF8FF
+        if space { gap = count > 0 }
+        else if !hidden {
+            if count >= 59 && end < name.len() { out.push("\u{2026}"); break }
+            if gap { out.push(" "); count += 1 }
+            gap = false
+            out.push(name[at..end])
+            count += 1
+        }
+        continue(end)
+    }
+    out
+}
+
+test "a launch script is recognised by its name and words" {
+    assert starts_tool("start.bat") && starts_tool("Run-Server.PS1") && starts_tool("webui_user.cmd") && starts_tool("launch me.bat")
+    assert !starts_tool("restart.bat") && !starts_tool("starter.bat") && !starts_tool("start.txt") && !starts_tool("run.bat.cmd")
+    assert is_about_ai("python serve.py --model my-LLM") && is_about_ai("Stable Diffusion") && is_about_ai("llama-server.exe -m x")
+    assert !is_about_ai("npm start") && !is_about_ai("barracuda")
+}
+
+test "a port in a comment or message does not count" {
+    assert find_port(code("@echo off\r\nrem --port 1111\r\necho http://localhost:2222\r\npython main.py --port 8189\r\n", false)) == 8189
+    assert find_port(code("cd x & rem --port 1111", false)) == 0
+    assert find_port(code("echo --port 7000 > settings.txt", false)) == 7000
+    assert find_port(code("# $$Port = 1111\n<# --port 2222 #>\nWrite-Host \"--port 3333\"\n$$Port = 8123\n", true)) == 8123
+    assert find_port(code("$$a = \"$$(Get-Item \"a # b\") # no comment\"; x --port 4567", true)) == 4567
+    assert find_port("open https://localhost:443/ or http://127.0.0.1:65536") == 443
+    assert find_port("--port=\"5000\"") == 5000 && find_port("--port 123456") == 0 && find_port("--porter 5000") == 0 && find_port("http://localhost:99999") == 0
+}
+
+test "an address counts only when it is written out" {
+    assert names_address("x --host 127.0.0.1") && names_address("x --listen=0.0.0.0") && names_address("--host localhost") && names_address("'--host', '::1'")
+    assert !names_address("x --host %HOST%") && !names_address("--hostname 127.0.0.1") && !names_address("--listen --port 80")
+    assert serves_vllm("vllm serve --config my.yaml") && !serves_vllm("vllm serve model") && !serves_vllm("x --config a\nserve")
+}
+
+test "programs that any script uses say nothing" {
+    assert std.text.join(programs("call \"bin\\llama-server.exe\" & python.exe x & Llama-Server.exe"), " ") == "llama-server.exe"
+}
+
+test "a large script made to be slow is read at once" {
+    let text = "${std.text.repeat("a.exe", 50000)}\n${std.text.repeat("--config ", 28000)}"
+    assert programs(text).len() == 1 && !serves_vllm(text)
+}
+
+test "a heading becomes a plain name" {
+    assert title("text\n# <img src=x> **My** [Tool](http://x) ![a](b) ##\n# Other") == "My Tool"
+    assert title("no heading") == "" && title("#hash\n## Two") == "" && title("# C#") == "C#"
+    assert visible("a\u{202E}b\u{200B}  c ") == "ab c"
+    assert visible(std.text.repeat("x", 80)).ends_with("\u{2026}") && visible(std.text.repeat("x", 60)).len() == 60
+}

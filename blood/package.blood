@@ -6,4 +6,21 @@ Package {
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.tokens", source: .Blood }
     ]
+    // The Windows functions that windows.blood calls.
+    ffi: .Some { value: Ffi {
+        symbols: [
+            "@indirect", "CoInitializeEx", "CoTaskMemFree", "SHGetKnownFolderItem", "SHCreateItemFromParsingName", "GetObjectW"
+            "GetBitmapBits", "DeleteObject", "CreateToolhelp32Snapshot", "Process32FirstW", "Process32NextW", "OpenProcess", "QueryFullProcessImageNameW", "CloseHandle"
+            "GlobalMemoryStatusEx", "CoTaskMemAlloc", "GetAdaptersAddresses", "LoadLibraryExW", "FreeLibrary", "GetProcAddress"
+            "GetCurrentProcessId", "GetProcessTimes", "TerminateProcess", "ShellExecuteW", "AssocQueryStringW", "GetWindowsDirectoryW"
+            "EnumWindows", "v31nlaunch_add_window", "GetWindow", "GetWindowThreadProcessId", "GetAncestor", "IsWindowVisible", "IsWindowEnabled"
+            "GetWindowTextLengthW", "GetWindowLongW", "GetClassNameW", "IsIconic", "ShowWindowAsync", "SetForegroundWindow"
+            "PostMessageW", "GetPrivateProfileIntW", "RegOpenKeyExW", "RegEnumKeyExW", "RegGetValueW", "RegCloseKey", "IsHungAppWindow"
+            "NtQueryInformationProcess", "CreateProcessW", "WaitForSingleObject", "GetExitCodeProcess", "GetLastError", "GetExtendedTcpTable"
+            "FindFirstFileW", "FindNextFileW", "FindClose", "SHGetKnownFolderPath", "GetNamedSecurityInfoW", "ConvertSidToStringSidW"
+            "LocalFree", "OpenProcessToken", "GetTokenInformation", "OpenClipboard", "EmptyClipboard", "SetClipboardData", "CloseClipboard"
+            "GlobalAlloc", "GlobalLock", "GlobalUnlock", "GlobalFree", "RtlMoveMemory"
+        ]
+        windows: Link { libs: ["ole32", "shell32", "kernel32", "gdi32", "iphlpapi", "user32", "shlwapi", "advapi32", "ntdll"] }
+    } }
 }

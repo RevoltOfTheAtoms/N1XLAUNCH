@@ -27,15 +27,15 @@
   <rect x="936" y="308" width="88" height="56" rx="8" fill="#1A1D20"/>
   <rect x="1036" y="308" width="88" height="56" rx="8" fill="#FFFFFF" stroke="#DDE1E4"/><rect x="1046" y="318" width="16" height="16" rx="4" fill="#E3E7EA"/><rect x="1070" y="323" width="30" height="6" rx="3" fill="#D3D9DD"/>
   <rect x="1136" y="308" width="88" height="56" rx="8" fill="#FFFFFF" stroke="#DDE1E4"/><rect x="1146" y="318" width="16" height="16" rx="4" fill="#E3E7EA"/><rect x="1170" y="323" width="42" height="6" rx="3" fill="#D3D9DD"/>
-  <g clip-path="url(#n)"><path fill="#A3122A" d="M700,267 q25,9 50,0 q25,-9 50,0 q25,9 50,0 q25,-9 50,0 q25,9 50,0 q25,-9 50,0 q25,9 50,0 q25,-9 50,0 q25,9 50,0 q25,-9 50,0 q25,9 50,0 q25,-9 50,0 V400 H700z"/><path fill="#DC1F3A" d="M700,272 q25,-9 50,0 q25,9 50,0 q25,-9 50,0 q25,9 50,0 q25,-9 50,0 q25,9 50,0 q25,-9 50,0 q25,9 50,0 q25,-9 50,0 q25,9 50,0 q25,-9 50,0 q25,9 50,0 V400 H700z"/></g>
+  <g clip-path="url(#n)"><path fill="#A3122A" d="M700,171 q25,9 50,0 q25,-9 50,0 q25,9 50,0 q25,-9 50,0 q25,9 50,0 q25,-9 50,0 q25,9 50,0 q25,-9 50,0 q25,9 50,0 q25,-9 50,0 q25,9 50,0 q25,-9 50,0 V400 H700z"/><path fill="#DC1F3A" d="M700,176 q25,-9 50,0 q25,9 50,0 q25,-9 50,0 q25,9 50,0 q25,-9 50,0 q25,9 50,0 q25,-9 50,0 q25,9 50,0 q25,-9 50,0 q25,9 50,0 q25,-9 50,0 q25,9 50,0 V400 H700z"/></g>
   <rect x="746" y="46" width="16" height="16" rx="4" fill="#3A4046"/><rect x="770" y="51" width="38" height="6" rx="3" fill="#7C858D"/>
   <rect x="1146" y="46" width="16" height="16" rx="4" fill="#3A4046"/><rect x="1170" y="51" width="40" height="6" rx="3" fill="#7C858D"/>
   <rect x="746" y="114" width="16" height="16" rx="4" fill="#3A4046"/><rect x="770" y="119" width="42" height="6" rx="3" fill="#7C858D"/>
   <rect x="1146" y="114" width="16" height="16" rx="4" fill="#3A4046"/><rect x="1170" y="119" width="30" height="6" rx="3" fill="#7C858D"/>
-  <rect x="846" y="182" width="16" height="16" rx="4" fill="#3A4046"/><rect x="870" y="187" width="38" height="6" rx="3" fill="#7C858D"/>
-  <rect x="1046" y="182" width="16" height="16" rx="4" fill="#3A4046"/><rect x="1070" y="187" width="42" height="6" rx="3" fill="#7C858D"/>
-  <rect x="846" y="250" width="16" height="16" rx="4" fill="#3A4046"/><rect x="870" y="255" width="42" height="6" rx="3" fill="#7C858D"/>
-  <rect x="1046" y="250" width="16" height="16" rx="4" fill="#3A4046"/><rect x="1070" y="255" width="40" height="6" rx="3" fill="#7C858D"/>
+  <rect x="846" y="182" width="16" height="16" rx="4" fill="#F08A99"/><rect x="870" y="187" width="38" height="6" rx="3" fill="#FFFFFF"/>
+  <rect x="1046" y="182" width="16" height="16" rx="4" fill="#F08A99"/><rect x="1070" y="187" width="42" height="6" rx="3" fill="#FFFFFF"/>
+  <rect x="846" y="250" width="16" height="16" rx="4" fill="#F08A99"/><rect x="870" y="255" width="42" height="6" rx="3" fill="#FFFFFF"/>
+  <rect x="1046" y="250" width="16" height="16" rx="4" fill="#F08A99"/><rect x="1070" y="255" width="40" height="6" rx="3" fill="#FFFFFF"/>
   <rect x="946" y="318" width="16" height="16" rx="4" fill="#F08A99"/><rect x="970" y="323" width="38" height="6" rx="3" fill="#FFFFFF"/>
   <path fill="#DC1F3A" d="M851.5,295 q7,0 7,9 V311.25 C858.5,313.875 857.625,314.75 857.625,315.625 A4.375,4.375 0 0 0 866.375,315.625 C866.375,314.75 865.5,313.875 865.5,311.25 V304 q0,-9 7,-9z M960.5,363 q7,0 7,9 V382.75 C967.5,386.125 966.375,387.25 966.375,388.375 A5.625,5.625 0 0 0 977.625,388.375 C977.625,387.25 976.5,386.125 976.5,382.75 V372 q0,-9 7,-9z M982.0,363 q7,0 7,9 V371.5 C989.0,373.75 988.25,374.5 988.25,375.25 A3.75,3.75 0 0 0 995.75,375.25 C995.75,374.5 995.0,373.75 995.0,371.5 V372 q0,-9 7,-9z"/>
   <!-- Text in Bahnschrift, as shapes, because not every PC has that font. -->

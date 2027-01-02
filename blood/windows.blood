@@ -1,0 +1,634 @@
+/// What the launcher asks Windows itself. Only open, start_hidden, end, bring_to_front, ask_to_close and copy change something.
+namespace v31nlaunch.windows
+
+/// An app in the Start menu, with the program behind it when Windows knows that.
+pub struct StartApp { pub name: str, pub id: str, pub target: str }
+
+const START_MENU: [u8; 16] = [0x8D, 0x50, 0x87, 0x1E, 0xC2, 0x89, 0xF0, 0x42, 0x8A, 0x7E, 0x64, 0x5A, 0x0F, 0x50, 0xCA, 0x58]
+const ITEM: [u8; 16] = [0x1E, 0x6D, 0x82, 0x43, 0x18, 0xE7, 0xEE, 0x42, 0xBC, 0x55, 0xA1, 0xE2, 0x61, 0xC3, 0x7B, 0xFE]
+const ITEM_2: [u8; 16] = [0xD3, 0xB0, 0x9F, 0x7E, 0x9F, 0x91, 0x07, 0x43, 0xAB, 0x2E, 0x9B, 0x18, 0x60, 0x31, 0x0C, 0x93]
+const ITEM_LIST: [u8; 16] = [0x33, 0x90, 0x62, 0x70, 0x63, 0xE3, 0x28, 0x4A, 0xA5, 0x67, 0x0D, 0xB7, 0x80, 0x06, 0xE6, 0xD7]
+const CONTENTS: [u8; 16] = [0x19, 0x05, 0xF6, 0x94, 0x50, 0x28, 0x24, 0x49, 0xAA, 0x5A, 0xD1, 0x5E, 0x84, 0x86, 0x80, 0x39]
+const ICON: [u8; 16] = [0x79, 0x8B, 0xC1, 0xBC, 0x16, 0xBA, 0x2F, 0x44, 0x80, 0xC4, 0x8A, 0x59, 0xC3, 0x0C, 0x46, 0x3B]
+/// System.Link.TargetParsingPath
+const TARGET: [u8; 20] = [0xFC, 0xB3, 0xB4, 0xB9, 0x51, 0x2B, 0x42, 0x4A, 0xB5, 0xD8, 0x32, 0x41, 0x46, 0xAF, 0xCF, 0x25, 2, 0, 0, 0]
+
+const NO_HANDLE: u64 = std.u64.MAX
+
+pub extern service Api {
+    fn start_com(reserved: u64, how: u32) -> i32 = "CoInitializeEx"
+    fn free_text(text: u64) = "CoTaskMemFree"
+    fn known_folder(@ptr id: [u8], flags: u32, token: u64, @ptr iid: [u8], mut item: u64) -> i32 = "SHGetKnownFolderItem"
+    fn item_at(@ptr path: [u16], context: u64, @ptr iid: [u8], mut item: u64) -> i32 = "SHCreateItemFromParsingName"
+    fn about_bitmap(bitmap: u64, size: i32, @ptr mut facts: [u32]) -> i32 = "GetObjectW"
+    fn pixels(bitmap: u64, size: i32, @ptr mut into: [u8]) -> i32 = "GetBitmapBits"
+    fn free_bitmap(bitmap: u64) -> i32 = "DeleteObject"
+    fn list_processes(what: u32, pid: u32) -> u64 = "CreateToolhelp32Snapshot"
+    fn first_process(list: u64, @ptr mut entry: [u32]) -> i32 = "Process32FirstW"
+    fn next_process(list: u64, @ptr mut entry: [u32]) -> i32 = "Process32NextW"
+    fn own_pid() -> u32 = "GetCurrentProcessId"
+    fn process_times(process: u64, mut started: u64, mut ended: u64, mut kernel: u64, mut user: u64) -> i32 = "GetProcessTimes"
+    fn end_process(process: u64, code: u32) -> i32 = "TerminateProcess"
+    fn open_process(access: u32, inherit: i32, pid: u32) -> u64 = "OpenProcess"
+    fn process_path(process: u64, flags: u32, @ptr mut path: [u16], mut size: u32) -> i32 = "QueryFullProcessImageNameW"
+    fn close(handle: u64) -> i32 = "CloseHandle"
+    fn open_file(owner: u64, @ptr verb: [u16], @ptr file: [u16], @ptr options: [u16], @ptr folder: [u16], show: i32) -> u64 = "ShellExecuteW"
+    fn program_for(flags: u32, what: i32, @ptr kind: [u16], @ptr verb: [u16], @ptr mut text: [u16], mut size: u32) -> i32 = "AssocQueryStringW"
+    fn windows_folder(@ptr mut text: [u16], size: u32) -> u32 = "GetWindowsDirectoryW"
+    fn setting(@ptr part: [u16], @ptr name: [u16], missing: i32, @ptr file: [u16]) -> u32 = "GetPrivateProfileIntW"
+    fn open_key(parent: u64, @ptr name: [u16], options: u32, access: u32, mut key: u64) -> i32 = "RegOpenKeyExW"
+    fn next_key(key: u64, at: u32, @ptr mut name: [u16], mut length: u32, a: u64, b: u64, c: u64, d: u64) -> i32 = "RegEnumKeyExW"
+    fn key_value(key: u64, @ptr part: [u16], @ptr name: [u16], kinds: u32, kind: u64, @ptr mut text: [u16], mut size: u32) -> i32 = "RegGetValueW"
+    fn close_key(key: u64) -> i32 = "RegCloseKey"
+    fn each_window(tell: std.ffi.CFn<fn(u64, u64) -> i32>, list: u64) -> i32 = "EnumWindows"
+    @c_symbol("v31nlaunch_add_window")
+    fn add_window_address() -> std.ffi.CFn<fn(u64, u64) -> i32>
+    fn other_window(window: u64, which: u32) -> u64 = "GetWindow"
+    fn window_process(window: u64, mut pid: u32) -> u32 = "GetWindowThreadProcessId"
+    fn parent_window(window: u64, which: u32) -> u64 = "GetAncestor"
+    fn is_visible(window: u64) -> i32 = "IsWindowVisible"
+    fn is_enabled(window: u64) -> i32 = "IsWindowEnabled"
+    fn title_length(window: u64) -> i32 = "GetWindowTextLengthW"
+    fn window_style(window: u64, which: i32) -> i32 = "GetWindowLongW"
+    fn window_class(window: u64, @ptr mut text: [u16], size: i32) -> i32 = "GetClassNameW"
+    fn is_minimised(window: u64) -> i32 = "IsIconic"
+    fn show_window(window: u64, how: i32) -> i32 = "ShowWindowAsync"
+    fn to_front(window: u64) -> i32 = "SetForegroundWindow"
+    fn post(window: u64, message: u32, a: u64, b: u64) -> i32 = "PostMessageW"
+    fn is_hung(window: u64) -> i32 = "IsHungAppWindow"
+    fn ask_process(process: u64, what: i32, @ptr mut facts: [u64], size: u32, mut used: u32) -> i32 = "NtQueryInformationProcess"
+    fn create_process(@ptr program: [u16], @ptr mut command: [u16], a: u64, b: u64, inherit: i32, flags: u32, variables: u64, @ptr folder: [u16], @ptr how: [u64], @ptr mut made: [u64]) -> i32 = "CreateProcessW"
+    fn wait(handle: u64, milliseconds: u32) -> u32 = "WaitForSingleObject"
+    fn exit_code(process: u64, mut code: u32) -> i32 = "GetExitCodeProcess"
+    fn last_error() -> u32 = "GetLastError"
+    fn listening(@ptr mut table: [u32], mut size: u32, sorted: i32, family: u32, kind: i32, reserved: u32) -> u32 = "GetExtendedTcpTable"
+    fn first_file(@ptr path: [u16], @ptr mut found: [u16]) -> u64 = "FindFirstFileW"
+    fn next_file(search: u64, @ptr mut found: [u16]) -> i32 = "FindNextFileW"
+    fn end_search(search: u64) -> i32 = "FindClose"
+    fn known_path(@ptr id: [u8], flags: u32, token: u64, mut path: u64) -> i32 = "SHGetKnownFolderPath"
+    fn security(@ptr path: [u16], kind: u32, what: u32, mut owner: u64, a: u64, b: u64, c: u64, mut memory: u64) -> u32 = "GetNamedSecurityInfoW"
+    fn account_text(account: u64, mut text: u64) -> i32 = "ConvertSidToStringSidW"
+    fn free_local(memory: u64) -> u64 = "LocalFree"
+    fn open_token(process: u64, access: u32, mut token: u64) -> i32 = "OpenProcessToken"
+    fn ask_token(token: u64, what: i32, @ptr mut facts: [u64], size: u32, mut used: u32) -> i32 = "GetTokenInformation"
+    fn open_clipboard(window: u64) -> i32 = "OpenClipboard"
+    fn empty_clipboard() -> i32 = "EmptyClipboard"
+    fn give_clipboard(kind: u32, memory: u64) -> u64 = "SetClipboardData"
+    fn close_clipboard() -> i32 = "CloseClipboard"
+    fn take_global(flags: u32, size: u64) -> u64 = "GlobalAlloc"
+    fn lock_global(memory: u64) -> u64 = "GlobalLock"
+    fn unlock_global(memory: u64) -> i32 = "GlobalUnlock"
+    fn free_global(memory: u64) -> u64 = "GlobalFree"
+    fn write_text(to: u64, @ptr text: [u16], size: u64) = "RtlMoveMemory"
+    fn about_memory(@ptr mut facts: [u64]) -> i32 = "GlobalMemoryStatusEx"
+    fn take_memory(size: u64) -> u64 = "CoTaskMemAlloc"
+    fn adapters(family: u32, flags: u32, reserved: u64, list: u64, mut size: u32) -> u32 = "GetAdaptersAddresses"
+    fn load(@ptr file: [u16], reserved: u64, flags: u32) -> u64 = "LoadLibraryExW"
+    fn unload(library: u64) -> i32 = "FreeLibrary"
+    fn find(library: u64, @ptr name: [u8]) -> u64 = "GetProcAddress"
+}
+
+/// Methods of Windows objects, each found by its place in the object's table, and functions of the NVIDIA driver.
+pub extern service Method {
+    @indirect fn release(at: u64, this: u64) -> u32
+    @indirect fn as_kind(at: u64, this: u64, @ptr iid: [u8], mut item: u64) -> i32
+    @indirect fn open(at: u64, this: u64, context: u64, @ptr what: [u8], @ptr iid: [u8], mut items: u64) -> i32
+    @indirect fn next(at: u64, this: u64, count: u32, mut item: u64, mut got: u32) -> i32
+    @indirect fn name(at: u64, this: u64, form: u32, mut text: u64) -> i32
+    @indirect fn image(at: u64, this: u64, size: u64, flags: u32, mut bitmap: u64) -> i32
+    @indirect fn property(at: u64, this: u64, @ptr key: [u8], mut text: u64) -> i32
+    @indirect fn start_nvidia(at: u64) -> i32
+    @indirect fn stop_nvidia(at: u64) -> i32
+    @indirect fn first_gpu(at: u64, index: u32, mut gpu: u64) -> i32
+    @indirect fn gpu_memory(at: u64, gpu: u64, @ptr mut facts: [u64]) -> i32
+}
+pub layer Live = { Api, Method }
+
+/// The address of a method in an object's table.
+fn method(this: u64, place: u64) -> u64 needs { std.Unsafe } {
+    std.ffi.Ptr.from_raw<u64>(std.ffi.Ptr.from_raw<u64>(this).read()).read_at(place)
+}
+
+fn release(this: u64) needs { std.Unsafe, Method } { let _ = Method.release(method(this, 2), this) }
+
+/// Takes over a text that Windows allocated. Empty when there is none or it is not valid.
+fn take(text: u64) -> str needs { std.Unsafe, Api } {
+    defer Api.free_text(text)
+    read(text)
+}
+
+fn read(text: u64) -> str needs { std.Unsafe } {
+    if text == 0 { return "" }
+    let at = std.ffi.Ptr.from_raw<u16>(text)
+    let units: Vec<u16> = []
+    loop (i: u64 = 0) {
+        let unit = at.read_at(i)
+        if unit == 0 { break }
+        units.push(unit)
+        continue(i + 1)
+    }
+    std.sys.utf16_to_utf8(units) ?? ""
+}
+
+fn name(item: u64, form: u32) -> str needs { std.Unsafe, Api, Method } {
+    let text: u64 = 0
+    if Method.name(method(item, 5), item, form, mut text) < 0 { return "" }
+    take(text)
+}
+
+fn target(item: u64) -> str needs { std.Unsafe, Api, Method } {
+    let more: u64 = 0
+    if Method.as_kind(method(item, 0), item, ITEM_2, mut more) < 0 { return "" }
+    defer release(more)
+    let text: u64 = 0
+    if Method.property(method(more, 17), more, TARGET, mut text) < 0 { return "" }
+    take(text)
+}
+
+/// Everything in the Start menu. Empty when Windows does not answer.
+pub fn start_menu() -> Vec<StartApp> needs { std.Unsafe, Api, Method } {
+    let apps: Vec<StartApp> = []
+    let _ = Api.start_com(0, 2)
+    let folder: u64 = 0
+    if Api.known_folder(START_MENU, 0x4000, 0, ITEM, mut folder) < 0 { return apps }
+    defer release(folder)
+    let items: u64 = 0
+    if Method.open(method(folder, 3), folder, 0, CONTENTS, ITEM_LIST, mut items) < 0 { return apps }
+    defer release(items)
+    loop {
+        let item: u64 = 0
+        let got: u32 = 0
+        if Method.next(method(items, 3), items, 1, mut item, mut got) != 0 || got == 0 { break }
+        defer release(item)
+        // The name that people see, and the one that opens it.
+        apps.push(StartApp { name: name(item, 0), id: name(item, 0x80018001), target: target(item) })
+    }
+    apps
+}
+
+pub const ICON_SIZE: u64 = 96
+
+/// The icon of a program or Start menu entry as RGBA pixels, ICON_SIZE wide and high. Empty when there is none.
+pub fn icon(path: str) -> Vec<u8> needs { std.Unsafe, Api, Method } {
+    if path.is_empty() { return [] } // Windows would give the icon of the desktop
+    let item: u64 = 0
+    if Api.item_at(wide(path), 0, ICON, mut item) < 0 { return [] }
+    defer release(item)
+    let bitmap: u64 = 0
+    // Width and height share one number. The 4 asks for an icon, not a preview.
+    if Method.image(method(item, 3), item, ICON_SIZE << 32 | ICON_SIZE, 4, mut bitmap) < 0 { return [] }
+    defer { let _ = Api.free_bitmap(bitmap) }
+    let facts: Vec<u32> = Vec.filled(8, 0) // type, width, height, bytes in a line, planes and bits per pixel, address
+    let size = ICON_SIZE * ICON_SIZE * 4
+    if Api.about_bitmap(bitmap, 32, mut facts) == 0 || facts[1].to_u64() != ICON_SIZE || facts[2].to_u64() != ICON_SIZE || facts[4] >> 16 != 32 { return [] }
+    let p: Vec<u8> = Vec.filled(size, 0)
+    if Api.pixels(bitmap, size.to_i32(), mut p).to_u64() != size { return [] }
+    for i in 0..ICON_SIZE * ICON_SIZE {
+        let at = i * 4
+        let (blue, green, red, alpha) = (p[at], p[at + 1], p[at + 2], p[at + 3])
+        p[at] = full(red, alpha)
+        p[at + 1] = full(green, alpha)
+        p[at + 2] = full(blue, alpha)
+    }
+    p
+}
+
+/// Windows stores a see-through colour darkened by its alpha. This undoes that.
+fn full(color: u8, alpha: u8) -> u8 {
+    if alpha == 0 { return 0 }
+    std.num.min(color.to_u32() * 255 / alpha.to_u32(), 255).to_u8()
+}
+
+/// command is the whole command line, and born the time it was started.
+pub struct Process { pub pid: u32, pub parent: u32, pub path: str, pub command: str = "", pub born: u64 = 0 }
+
+/// The running processes, without the launcher itself. What Windows does not tell this user stays empty.
+pub fn running() -> Vec<Process> needs { Api } {
+    let all: Vec<Process> = []
+    let list = Api.list_processes(2, 0)
+    if list == NO_HANDLE { return all }
+    defer { let _ = Api.close(list) }
+    let own = Api.own_pid()
+    let entry: Vec<u32> = Vec.filled(142, 0) // PROCESSENTRY32W: its size first, the process at 2 and its parent at 8
+    entry[0] = 568
+    let text: Vec<u16> = Vec.filled(2048, 0)
+    let facts: Vec<u64> = Vec.filled(8750, 0)
+    let more = Api.first_process(list, mut entry)
+    while more != 0 {
+        if entry[2] != own {
+            let p = Process { pid: entry[2], parent: entry[8], path: "" }
+            let process = Api.open_process(0x1000, 0, p.pid)
+            if process != 0 {
+                p.path = program(process, mut text)
+                p.command = command(process, mut facts)
+                p.born = born(process)
+                let _ = Api.close(process)
+            }
+            all.push(move p)
+        }
+        more = Api.next_process(list, mut entry)
+    }
+    all
+}
+
+/// The command line that a process was started with. Windows puts its length first and the text after 16 bytes.
+fn command(process: u64, mut facts: Vec<u64>) -> str needs { Api } {
+    let used: u32 = 0
+    if Api.ask_process(process, 60, mut facts, 70000, mut used) != 0 { return "" }
+    let units: Vec<u16> = []
+    for i in 8..8 + (facts[0] & 0xFFFF) / 2 { units.push((facts[i / 4] >> i % 4 * 16 & 0xFFFF).to_u16()) }
+    std.sys.utf16_to_utf8(units) ?? ""
+}
+
+fn program(process: u64, mut text: Vec<u16>) -> str needs { Api } {
+    let size: u32 = 2048
+    if Api.process_path(process, 0, mut text, mut size) == 0 { return "" }
+    std.sys.utf16_slice_to_utf8(text.slice(0, size.to_u64())) ?? ""
+}
+
+/// When a process started. 0 when Windows does not tell.
+fn born(process: u64) -> u64 needs { Api } {
+    let (started, ended, kernel, user): (u64, u64, u64, u64) = (0, 0, 0, 0)
+    if Api.process_times(process, mut started, mut ended, mut kernel, mut user) == 0 { 0 } else { started }
+}
+
+/// Ends a process and everything it started, except the user's browser: an app that opens a page starts the browser when
+/// none is open yet, and all its tabs would close with the app. False when Windows refused.
+pub fn end(pid: u32, browser: str) -> bool needs { Api } {
+    let process = Api.open_process(0x1001, 0, pid)
+    let allowed = process != 0
+    if !allowed { process = Api.open_process(0x1000, 0, pid) }
+    if process == 0 { return true } // already gone
+    // While this is open, Windows does not give the same number to another process.
+    defer { let _ = Api.close(process) }
+    let started = born(process)
+    // First, so that it cannot start anything again.
+    let ended = allowed && Api.end_process(process, std.u32.MAX) != 0
+    for p in running() {
+        if p.parent != pid || p.pid == pid || is_browser(p, browser) { continue }
+        let child = Api.open_process(0x1000, 0, p.pid)
+        if child == 0 { continue }
+        // Windows reuses numbers, so a "child" older than its parent is not one.
+        let own = born(child) >= started
+        let _ = Api.close(child)
+        if own && !end(p.pid, browser) { ended = false }
+    }
+    ended
+}
+
+/// Whether a process is the user's browser. One that a tool controls by itself is part of the tool.
+pub fn is_browser(p: Process, browser: str) -> bool {
+    let command = std.text.ascii_lower_str(p.command)
+    std.text.eq_ignore_ascii_case(p.path, browser) && !command.contains("-headless") && !command.contains("--remote-debugging")
+}
+
+/// The program that opens web pages for this user. Empty when Windows does not name one.
+pub fn browser() -> str needs { Api } {
+    let text: Vec<u16> = Vec.filled(2048, 0)
+    let size: u32 = 2048
+    if Api.program_for(0, 2, wide("http"), wide("open"), mut text, mut size) != 0 { return "" }
+    std.sys.utf16_slice_to_utf8(text.view_of()) ?? ""
+}
+
+/// Usually C:\\Windows. Asked from Windows, because anything can change an environment variable.
+pub fn windows_folder() -> str needs { Api } {
+    let text: Vec<u16> = Vec.filled(260, 0)
+    if Api.windows_folder(mut text, 260) == 0 { return "" }
+    std.sys.utf16_slice_to_utf8(text.view_of()) ?? ""
+}
+
+fn wide(s: str) -> Vec<u16> { std.sys.utf8_to_utf16_nul(s) }
+
+/// Opens a file as a double click would. Returns what went wrong, or an empty text.
+pub fn open(file: str, options: str, folder: str) -> str needs { Api } {
+    let result = Api.open_file(0, wide("open"), wide(file), wide(options), wide(folder), 1)
+    if result > 32 { return "" }
+    match result {
+        2 | 3 => "Windows cannot find $file."
+        5 => "Windows does not allow opening $file."
+        _ => "Windows could not open $file (error $result)."
+    }
+}
+
+/// Whether Windows marked a file as downloaded. The mark is a hidden settings file, and zones 3 and 4 are the internet.
+/// std.sys.Fs cannot read it: it refuses the second colon.
+pub fn is_downloaded(file: str) -> bool needs { Api } {
+    let zone = Api.setting(wide("ZoneTransfer"), wide("ZoneId"), 0, wide("$file:Zone.Identifier"))
+    zone == 3 || zone == 4
+}
+
+/// The accounts that have signed in to this PC, each with its user folder.
+pub fn accounts() -> Vec<(str, str)> needs { Api } {
+    let list = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList"
+    let all: Vec<(str, str)> = []
+    let key: u64 = 0
+    // 0x80000002 is HKEY_LOCAL_MACHINE, and 0x20019 only allows reading.
+    if Api.open_key(0xFFFFFFFF80000002, wide(list), 0, 0x20019, mut key) != 0 { return all }
+    defer { let _ = Api.close_key(key) }
+    let name: Vec<u16> = Vec.filled(256, 0)
+    let folder: Vec<u16> = Vec.filled(1024, 0)
+    loop (i: u32 = 0) {
+        let length: u32 = 256
+        if Api.next_key(key, i, mut name, mut length, 0, 0, 0, 0) != 0 { break }
+        let account = std.sys.utf16_slice_to_utf8(name.view_of()) ?? ""
+        let size: u32 = 2048
+        // 6: a text, with variables such as %SystemDrive% filled in.
+        if Api.key_value(key, wide(account), wide("ProfileImagePath"), 6, 0, mut folder, mut size) == 0 {
+            all.push((account, std.sys.utf16_slice_to_utf8(folder.view_of()) ?? ""))
+        }
+        continue(i + 1)
+    }
+    all
+}
+
+/// A program that the launcher started itself. process must go to forget when it is not needed any more.
+@derive(Copy) pub struct Started { pub process: u64, pub pid: u32 }
+
+/// Runs a command line without a window. Returns what went wrong, or an empty text.
+pub fn start_hidden(program: str, command: str, folder: str, mut made: Option<Started>) -> str needs { Api } {
+    let how: Vec<u64> = Vec.filled(13, 0) // STARTUPINFOW, with its size first
+    how[0] = 104
+    let info: Vec<u64> = [0, 0, 0] // the process, its first thread, and the numbers of both
+    let text = wide(command)
+    if Api.create_process(wide(program), mut text, 0, 0, 0, 0x8000000, 0, wide(folder), how, mut info) == 0 {
+        return "Windows could not start it (error ${Api.last_error()})."
+    }
+    let _ = Api.close(info[1])
+    made = .Some(Started { process: info[0], pid: (info[2] & 0xFFFFFFFF).to_u32() })
+    ""
+}
+
+/// The code that a program ended with. .None while it runs.
+pub fn ended(s: Started) -> Option<u32> needs { Api } {
+    if Api.wait(s.process, 0) != 0 { return .None }
+    let code: u32 = 0
+    let _ = Api.exit_code(s.process, mut code)
+    .Some(code)
+}
+
+pub fn forget(s: Started) needs { Api } { let _ = Api.close(s.process) }
+
+/// A program that waits for connections on a port. shared: other computers can reach it, as far as it decides that.
+@derive(Copy) pub struct Listener { pub port: u64, pub pid: u32, pub shared: bool }
+
+pub fn listeners() -> Vec<Listener> needs { Api } {
+    let all: Vec<Listener> = []
+    for family in [2u32, 23u32] {
+        let size: u32 = 65536
+        for _try in 0..4 {
+            let table: Vec<u32> = Vec.filled(size.to_u64() / 4 + 1, 0)
+            if Api.listening(mut table, mut size, 0, family, 3, 0) != 0 { size += 4096; continue } // size now says how much room is needed
+            // A count, and then a row for each. IPv4 has the address at 1, the port at 2 and the process at 5; IPv6 at 0, 5 and 13.
+            let old = family == 2
+            let row: u64 = if old { 6 } else { 14 }
+            for i in 0..table[0].to_u64() {
+                let at = 1 + i * row
+                let port = table[at + if old { 2 } else { 5 }]
+                let own = if old { table[at + 1] & 255 == 127 } else {
+                    // ::1, or 127.x.x.x written as IPv6
+                    table[at] == 0 && table[at + 1] == 0 && (table[at + 2] == 0 && table[at + 3] == 0x1000000 || table[at + 2] == 0xFFFF0000 && table[at + 3] & 255 == 127)
+                }
+                all.push(Listener { port: ((port & 255) << 8 | port >> 8 & 255).to_u64(), pid: table[at + if old { 5 } else { 13 }], shared: !own })
+            }
+            break
+        }
+    }
+    all
+}
+
+/// A file or folder. link: it stands for another one, which can be on another computer.
+pub struct Entry { pub name: str, pub folder: bool, pub link: bool, pub system: bool }
+
+/// The file or folder with this path. Looks only at the name, so a link is not followed.
+pub fn entry_at(path: str) -> Option<Entry> needs { Api } {
+    let found: Vec<u16> = Vec.filled(296, 0)
+    let search = Api.first_file(wide(path), mut found)
+    if search == NO_HANDLE { return .None }
+    let _ = Api.end_search(search)
+    .Some(entry_of(found))
+}
+
+/// What is in a folder, by name. Empty when it cannot be read.
+pub fn entries(folder: str) -> Vec<Entry> needs { Api } {
+    let all: Vec<Entry> = []
+    let found: Vec<u16> = Vec.filled(296, 0)
+    let search = Api.first_file(wide("$folder\\*"), mut found)
+    if search == NO_HANDLE { return all }
+    defer { let _ = Api.end_search(search) }
+    loop {
+        let e = entry_of(found)
+        if e.name != "." && e.name != ".." { all.push(move e) }
+        if Api.next_file(search, mut found) == 0 { break }
+    }
+    all
+}
+
+/// WIN32_FIND_DATAW has the attributes at 0, the kind of link at 18 and the name at 22.
+fn entry_of(found: Vec<u16>) -> Entry {
+    let end: u64 = 22
+    while end < 282 && found[end] != 0 { end += 1 }
+    let attributes = found[0]
+    // OneDrive files use the same mark as links, but do not have the bit that says that they stand for another file.
+    Entry { name: std.sys.utf16_slice_to_utf8(found.slice(22, end)) ?? "", folder: attributes & 0x10 != 0, link: attributes & 0x400 != 0 && found[19] & 0x2000 != 0, system: attributes & 4 != 0 }
+}
+
+const DOCUMENTS: [u8; 16] = [0xD0, 0x9A, 0xD3, 0xFD, 0x8F, 0x23, 0xAF, 0x46, 0xAD, 0xB4, 0x6C, 0x85, 0x48, 0x03, 0x69, 0xC7]
+
+/// The user's Documents folder, wherever it was moved to. Empty when it is missing.
+pub fn documents() -> str needs { std.Unsafe, Api } {
+    let path: u64 = 0
+    let _ = Api.known_path(DOCUMENTS, 0, 0, mut path)
+    take(path)
+}
+
+/// The account that owns a file or folder. Empty when Windows does not tell.
+pub fn owner(path: str) -> str needs { std.Unsafe, Api } {
+    let (account, memory): (u64, u64) = (0, 0)
+    if Api.security(wide(path), 1, 1, mut account, 0, 0, 0, mut memory) != 0 { return "" }
+    defer { let _ = Api.free_local(memory) }
+    account_name(account)
+}
+
+/// The account of the user who runs the launcher.
+pub fn me() -> str needs { std.Unsafe, Api } {
+    let token: u64 = 0
+    if Api.open_token(NO_HANDLE, 8, mut token) == 0 { return "" } // NO_HANDLE also means this process itself
+    defer { let _ = Api.close(token) }
+    let facts: Vec<u64> = Vec.filled(32, 0)
+    let used: u32 = 0
+    if Api.ask_token(token, 1, mut facts, 256, mut used) == 0 { return "" }
+    account_name(facts[0])
+}
+
+/// Such as S-1-5-18, which is Windows itself.
+fn account_name(account: u64) -> str needs { std.Unsafe, Api } {
+    let text: u64 = 0
+    if account == 0 || Api.account_text(account, mut text) == 0 { return "" }
+    defer { let _ = Api.free_local(text) }
+    read(text)
+}
+
+/// Puts a text on the clipboard. False when another program is using that.
+pub fn copy(text: str) -> bool needs { Api } {
+    let units = wide(text)
+    if Api.open_clipboard(0) == 0 { return false }
+    defer { let _ = Api.close_clipboard() }
+    let _ = Api.empty_clipboard()
+    let memory = Api.take_global(2, units.len() * 2)
+    if memory == 0 { return false }
+    let at = Api.lock_global(memory)
+    if at == 0 { let _ = Api.free_global(memory); return false }
+    Api.write_text(at, units, units.len() * 2)
+    let _ = Api.unlock_global(memory)
+    if Api.give_clipboard(13, memory) != 0 { return true } // from here on it belongs to Windows
+    let _ = Api.free_global(memory)
+    false
+}
+
+/// console: a black window with text, such as the one of a script.
+@derive(Copy) pub struct Window { pub id: u64, pub pid: u32, pub console: bool = false }
+
+/// Every window on the desktop, also the ones that cannot be seen. The one used last comes first.
+/// EnumWindows lists them all at once. Going from one to the next would stop early when a window closes meanwhile, and an app
+/// whose window is missed would be ended without asking it to close.
+fn windows() -> Vec<Window> needs { Api } {
+    let ids = std.hot.box_new<Vec<u64>>([])
+    let _ = Api.each_window(Api.add_window_address(), ids)
+    let all: Vec<Window> = []
+    for id in std.hot.box_into_inner<Vec<u64>>(ids) {
+        let pid: u32 = 0
+        let _ = Api.window_process(id, mut pid)
+        all.push(Window { id, pid })
+    }
+    all
+}
+
+/// Windows calls this for each window.
+@c_fn("v31nlaunch_add_window")
+pub fn add_window(id: u64, list: u64) -> i32 {
+    let ids = std.hot.box_take<Vec<u64>>(list)
+    ids.push(id)
+    std.hot.box_put<Vec<u64>>(list, move ids)
+    1
+}
+
+/// The windows that the user can see or has minimised.
+pub fn open_windows() -> Vec<Window> needs { Api } {
+    let open: Vec<Window> = []
+    for w in windows() {
+        let shown = Api.parent_window(w.id, 3)
+        // Overlays are tool windows, and a Store app that Windows has paused keeps a CoreWindow. Neither can be seen.
+        let overlay = Api.window_style(shown, -20) & 0x80 != 0
+        if Api.is_visible(shown) != 0 && Api.title_length(shown) > 0 && !overlay && class(shown) != "Windows.UI.Core.CoreWindow" {
+            open.push(Window { id: shown, pid: w.pid, console: class(shown) == "ConsoleWindowClass" })
+        }
+    }
+    open
+}
+
+fn class(window: u64) -> str needs { Api } {
+    let text: Vec<u16> = Vec.filled(257, 0)
+    let _ = Api.window_class(window, mut text, 256)
+    std.sys.utf16_slice_to_utf8(text.view_of()) ?? ""
+}
+
+pub fn bring_to_front(window: u64) needs { Api } {
+    if Api.is_minimised(window) != 0 { let _ = Api.show_window(window, 9) }
+    let _ = Api.to_front(window)
+}
+
+/// The main window of each of these processes that has one.
+pub fn main_windows(pids: Vec<u32>) -> Vec<Window> needs { Api } {
+    let main: Vec<Window> = []
+    for w in windows() {
+        if pids.contains(w.pid) && !main.view_of().any({ m => m.pid == w.pid }) && Api.other_window(w.id, 4) == 0 && Api.is_visible(w.id) != 0 { main.push(w) }
+    }
+    main
+}
+
+/// Asks a window to close, as its own close button would. It can refuse, or ask about unsaved work.
+pub fn ask_to_close(window: u64) needs { Api } {
+    if Api.is_enabled(window) != 0 { let _ = Api.post(window, 0x10, 0, 0) }
+}
+
+/// False when it hangs, so that it cannot ask anything.
+pub fn responds(window: u64) -> bool needs { Api } { Api.is_hung(window) == 0 }
+
+/// Bytes in use or free, out of all there are.
+@derive(Copy) pub struct Amount { pub part: u64, pub all: u64 }
+
+/// RAM plus page file that programs can still claim. Model loads fail when this runs out.
+pub fn free_memory() -> Option<Amount> needs { Api } {
+    let facts: Vec<u64> = Vec.filled(8, 0) // size and load, RAM, free RAM, RAM plus page file, free of that, and three more
+    facts[0] = 64
+    if Api.about_memory(mut facts) == 0 || facts[3] == 0 { return .None }
+    .Some(Amount { part: facts[4], all: facts[3] })
+}
+
+/// The first NVIDIA graphics card, ready to be asked about its memory.
+@derive(Copy) pub struct Gpu { library: u64, ask: u64, card: u64, old: bool }
+
+/// Uses the library behind nvidia-smi, which comes with the driver. Starting nvidia-smi itself would hold up the window.
+pub fn gpu() -> Option<Gpu> needs { std.Unsafe, Api, Method } {
+    // 0x800: only from the System32 folder.
+    let library = Api.load(wide("nvml.dll"), 0, 0x800)
+    if library == 0 { return .None }
+    let (start, first, new) = (entry(library, "nvmlInit_v2"), entry(library, "nvmlDeviceGetHandleByIndex_v2"), entry(library, "nvmlDeviceGetMemoryInfo_v2"))
+    // Older drivers only have the first version of this function.
+    let g = Gpu { library, ask: if new != 0 { new } else { entry(library, "nvmlDeviceGetMemoryInfo") }, card: 0, old: new == 0 }
+    if start == 0 || Method.start_nvidia(start) != 0 { let _ = Api.unload(library); return .None }
+    let card: u64 = 0
+    if first == 0 || g.ask == 0 || Method.first_gpu(first, 0, mut card) != 0 { let_go(g); return .None }
+    g.card = card
+    .Some(g)
+}
+
+/// Needed before asking again after a failure: the library does not notice by itself that the driver was replaced.
+pub fn let_go(g: Gpu) needs { std.Unsafe, Api, Method } {
+    let stop = entry(g.library, "nvmlShutdown")
+    if stop != 0 { let _ = Method.stop_nvidia(stop) }
+    let _ = Api.unload(g.library)
+}
+
+fn entry(library: u64, name: str) -> u64 needs { Api } {
+    let text = std.bytes.of_str(name)
+    text.push(0)
+    Api.find(library, text)
+}
+
+pub fn used_memory(g: Gpu) -> Option<Amount> needs { std.Unsafe, Method } {
+    let facts: Vec<u64> = Vec.filled(5, 0) // version and size, total, reserved, free, used. The old one: total, free, used.
+    if !g.old { facts[0] = 0x2000028 }
+    if Method.gpu_memory(g.ask, g.card, mut facts) != 0 { return .None }
+    let (used, all) = if g.old { (facts[2], facts[0]) } else { (facts[4], facts[1]) }
+    if all == 0 { .None } else { .Some(Amount { part: used, all }) }
+}
+
+/// This PC's address on the home network: the cable or Wi-Fi adapter that has a gateway. Empty without one.
+pub fn lan_address() -> str needs { std.Unsafe, Api } {
+    let size: u32 = 32768
+    for _try in 0..3 {
+        let list = Api.take_memory(size.to_u64())
+        if list == 0 { return "" }
+        defer Api.free_text(list)
+        // IPv4, with gateways and without the lists that are not used here.
+        let problem = Api.adapters(2, 0x8E, 0, list, mut size)
+        if problem == 111 { continue } // more room is needed, and size now says how much
+        if problem != 0 { return "" }
+        // The numbers below are places in IP_ADAPTER_ADDRESSES, the same on x64 and ARM64.
+        loop (at: u64 = list) {
+            if at == 0 { return "" }
+            let (kind, state) = (number(at + 100), number(at + 104))
+            let (own, gateway) = (link(at + 24), link(at + 208))
+            if (kind == 6 || kind == 71) && state == 1 && own != 0 && gateway != 0 {
+                let ip = number(link(own + 16) + 4)
+                return "${ip & 255}.${ip >> 8 & 255}.${ip >> 16 & 255}.${ip >> 24}"
+            }
+            continue(link(at + 8))
+        }
+    }
+    ""
+}
+
+fn link(at: u64) -> u64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u64>(at).read() }
+fn number(at: u64) -> u32 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u32>(at).read() }

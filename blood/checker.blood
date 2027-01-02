@@ -1,0 +1,246 @@
+/// Finds out which programs belong to a tool, from what is really running. It changes nothing.
+/// The rules come from src/Runner.cs in the C# version.
+namespace v31nlaunch.checker
+
+/// taken: the program that uses the port of this tool instead.
+@derive(std.Default) pub struct Status { pub online: bool = false, pub shared: bool = false, pub pids: Vec<u32> = [], pub taken: str = "", sure: bool = true }
+
+/// What was running at one moment.
+pub struct Now { pub processes: Vec<v31nlaunch.windows.Process>, pub listeners: Vec<v31nlaunch.windows.Listener> }
+
+pub fn now() -> Now needs { v31nlaunch.windows.Api } { Now { processes: v31nlaunch.windows.running(), listeners: v31nlaunch.windows.listeners() } }
+
+/// Corrects the status of tools that use the same program on the same port, such as llama-server for different models.
+/// Each goes with the tool at the same place in the list.
+pub fn settle(mut all: Vec<Status>, names: Vec<str>) {
+    for i in 0..all.len() {
+        if all[i].sure { continue }
+        for j in 0..all.len() {
+            if all[j].sure && all[j].pids.view_of().any({ p => all[i].pids.contains(p) }) { all[i] = Status { taken: names[j].clone() }; break }
+        }
+    }
+}
+
+pub fn check(t: v31nlaunch.tools.Tool, now: Now) -> Status {
+    let s = Status {}
+    if t.kind == .Terminal { return s } // sessions are the user's own, and have no status
+    if t.kind == .App || t.port == 0 {
+        for p in now.processes { if if t.kind == .App { v31nlaunch.tools.runs(t.program, p.path) } else { runs(t, p) } { s.pids.push(p.pid) } }
+        s.online = !s.pids.is_empty()
+        return s
+    }
+    let (sure, named, other) = (false, false, "")
+    for l in now.listeners {
+        if l.port != t.port { continue }
+        let claim = owns(t, l.pid, now.processes)
+        if claim == .Not {
+            if other.is_empty() { other = name_of(l.pid, now.processes) }
+            continue
+        }
+        if claim == .Sure { sure = true } else { named = true }
+        if l.shared { s.shared = true }
+        if !s.pids.contains(l.pid) { s.pids.push(l.pid) }
+    }
+    s.online = sure || named
+    s.sure = sure || !named
+    if !s.online { s.taken = other }
+    s
+}
+
+@derive(Copy, Eq) enum Claim { Not, Name, Sure }
+
+/// Whether the program that holds the port is the tool. The nearest sign counts, from that program upwards.
+fn owns(t: v31nlaunch.tools.Tool, pid: u32, all: Vec<v31nlaunch.windows.Process>) -> Claim {
+    let named = t.programs.contains(v31nlaunch.script.small(name_of(pid, all)))
+    for at in chain(pid, all) {
+        if is_owner(t, all[at]) { return .Sure }
+        if !started_for(all[at]).is_empty() { return .Not } // a launcher started it for another tool
+    }
+    if named { .Name } else { .Not }
+}
+
+fn name_of(pid: u32, all: Vec<v31nlaunch.windows.Process>) -> str {
+    for p in all { if p.pid == pid && !p.path.is_empty() { return v31nlaunch.tools.last(p.path) } }
+    "Another program"
+}
+
+fn file(p: v31nlaunch.windows.Process) -> str { v31nlaunch.script.small(v31nlaunch.tools.last(p.path)) }
+
+fn is_shell(p: v31nlaunch.windows.Process) -> bool { one_of(file(p), ["cmd.exe", "powershell.exe", "pwsh.exe"]) }
+
+pub fn one_of(s: str, all: Vec<str>) -> bool { all.contains(s) }
+
+/// What runner.open puts in the command line of a tool, to recognise it later.
+pub const MARK: str = "V31NLAUNCH_TOOL="
+
+/// The id of the tool that a launcher started this cmd for. The C# version can have started it too. Empty for any other program.
+fn started_for(p: v31nlaunch.windows.Process) -> str {
+    if file(p) != "cmd.exe" { return "" }
+    for mark in [v31nlaunch.script.small(MARK), "n1xlaunch_tool="] {
+        let s = v31nlaunch.script.small(p.command)
+        let at = s.find(mark) ?? s.len()
+        if at == s.len() { continue }
+        return v31nlaunch.tools.last(s[at + mark.len()..s.find_from("\"", at) ?? s.len()].clone())
+    }
+    ""
+}
+
+fn is_owner(t: v31nlaunch.tools.Tool, p: v31nlaunch.windows.Process) -> bool {
+    if one_of(file(p), ["n1xlaunch.exe", "v31nlaunch.exe"]) { return false }
+    started_for(p) == t.id || matches(t.owner, v31nlaunch.script.small("${p.path}\n${p.command}"))
+}
+
+/// text is in small letters.
+fn matches(o: v31nlaunch.tools.Owner, text: str) -> bool {
+    match o {
+        .Unknown => false
+        .Words { words } => words.view_of().any({ w => text.contains(w) })
+        .Script { name } => v31nlaunch.script.has_file(text, name)
+        .Folder { path } => in_folder(text, path)
+    }
+}
+
+/// Whether a text has a path in a folder, or the folder itself as the last word or before an option. Not for "C:\Tool - Copy"
+/// when the folder is C:\Tool.
+fn in_folder(text: str, folder: str) -> bool {
+    let (s, f) = (text.replace("/", "\\"), v31nlaunch.script.small(folder).replace("/", "\\"))
+    for at in v31nlaunch.script.places(s, f) {
+        let end = at + f.len()
+        let next = end
+        while next < s.len() && (s.byte(next) == ' ' || s.byte(next) == '\n' || s.byte(next) == '\t' || s.byte(next) == '\r') { next += 1 }
+        if next == s.len() { return true }
+        let b = s.byte(next)
+        if b == '\\' || b == '"' { return true }
+        if next == end { if b == '\'' { return true }; continue }
+        let word = next
+        while word < s.len() && s.byte(word) == '-' && word < next + 2 { word += 1 }
+        if word > next && word < s.len() && (s.byte(word) >= 'a' && s.byte(word) <= 'z' || s.byte(word) >= '0' && s.byte(word) <= '9') { return true }
+    }
+    false
+}
+
+/// Whether a process is the tool itself: its program, a shell that runs its script, or a program in its folder that the script
+/// names. A program that only mentions the tool, such as an editor with its folder open, is not it.
+fn runs(t: v31nlaunch.tools.Tool, p: v31nlaunch.windows.Process) -> bool {
+    if t.path.is_empty() || p.path.is_empty() { return false }
+    if started_for(p) == t.id || v31nlaunch.tools.same(p.path, t.path) { return true }
+    if is_shell(p) {
+        let (s, path) = (v31nlaunch.script.small(p.command), v31nlaunch.script.small(t.path))
+        for at in v31nlaunch.script.places(s, path) {
+            let (start, end) = (at, at + path.len())
+            while start > 0 && (s.byte(start - 1) == '"' || s.byte(start - 1) == ' ') { start -= 1 }
+            if (end == s.len() || s.byte(end) == '"' || s.byte(end) == ' ') && runs_script(s[0..start].clone()) { return true }
+        }
+    }
+    !t.folder.is_empty() && t.programs.contains(file(p)) && v31nlaunch.runner.inside(p.path, t.folder)
+}
+
+fn runs_script(start: str) -> bool { start.ends_with(" /c") || start.ends_with(" -f") || start.ends_with(" -file") }
+
+/// Whether a process above the server is part of the tool, so that Stop closes it too. An editor or terminal with the tool's
+/// folder open also names the tool, but must stay. So must Explorer: everything opened from it would close too.
+pub fn is_wrapper(t: v31nlaunch.tools.Tool, p: v31nlaunch.windows.Process, windows: str) -> bool {
+    if !is_owner(t, p) { return false }
+    if is_shell(p) {
+        let s = v31nlaunch.script.small(p.command)
+        for option in [" /c ", " /c\"", " -f ", " -f\"", " -file ", " -file\""] { if s.contains(option) { return true } }
+        return started_for(p) == t.id
+    }
+    if one_of(file(p), ["python.exe", "pythonw.exe", "py.exe", "uv.exe"]) { return true }
+    !v31nlaunch.runner.inside(p.path, windows) && matches(t.owner, v31nlaunch.script.small(p.path))
+}
+
+/// The places in the list of a process and the ones above it. Windows reuses numbers, so a "parent" younger than its child is
+/// not one.
+fn chain(pid: u32, all: Vec<v31nlaunch.windows.Process>) -> Vec<u64> {
+    let found: Vec<u64> = []
+    let (next, born) = (pid, std.u64.MAX)
+    for _step in 0..8 {
+        let at = all.len()
+        for i in 0..all.len() { if all[i].pid == next { at = i } }
+        if at == all.len() || !found.is_empty() && (all[at].born == 0 || all[at].born > born) { break }
+        found.push(at)
+        next = all[at].parent
+        born = all[at].born
+    }
+    found
+}
+
+/// Whether one of the processes above this one is in a list, or this one itself.
+pub fn is_below(pid: u32, tops: Vec<u32>, all: Vec<v31nlaunch.windows.Process>) -> bool {
+    for at in chain(pid, all) { if tops.contains(all[at].pid) { return true } }
+    false
+}
+
+/// The processes to end, so that the whole tool closes with them.
+pub fn roots(t: v31nlaunch.tools.Tool, now: Now, windows: str) -> Vec<u32> {
+    let tops: Vec<u32> = []
+    for pid in check(t, now).pids {
+        // All that a launcher started for this tool is part of it. Otherwise go up to the outermost process that is, so that
+        // wrappers and pause prompts close too. vLLM Monitor itself is left open; only its server is stopped.
+        let above = chain(pid, now.processes)
+        let top: u64 = 0
+        for i in 0..above.len() { if top == 0 && started_for(now.processes[above[i]]) == t.id { top = i } }
+        if top == 0 && !t.manager {
+            for i in 1..above.len() { if !is_wrapper(t, now.processes[above[i]], windows) { break }; top = i }
+        }
+        let root = if above.is_empty() { pid } else { now.processes[above[top]].pid }
+        if !tops.contains(root) { tops.push(root) }
+    }
+    if t.helpers.is_empty() { return tops }
+    for p in now.processes {
+        let text = v31nlaunch.script.small("${p.path}\n${p.command}")
+        if !p.path.is_empty() && t.helpers.view_of().any({ h => text.contains(h) }) && !tops.contains(p.pid) { tops.push(p.pid) }
+    }
+    tops
+}
+
+priv fn server(path: str, folder: str) -> v31nlaunch.tools.Tool {
+    v31nlaunch.tools.Tool { id: "tool", name: "Tool", about: "", kind: .Server, path: path.clone(), folder: folder.clone(), port: 8000, owner: .Folder { path: folder.clone() } }
+}
+
+priv fn process(pid: u32, parent: u32, path: str, command: str) -> v31nlaunch.windows.Process {
+    v31nlaunch.windows.Process { pid, parent, path: path.clone(), command: command.clone(), born: pid.to_u64() }
+}
+
+test "a folder in a command line is not one with a longer name" {
+    for yes in ["x c:\\tool\\a.py", "x \"c:/tool\"", "code c:\\tool", "x c:\\tool --port 1", "x c:\\tool /d"] { assert in_folder(yes, "C:\\Tool") }
+    for no in ["x c:\\tool - copy\\a.py", "x c:\\tools\\a.py", "x c:\\tool2"] { assert !in_folder(no, "C:\\Tool") }
+}
+
+test "a server is found by its port and the programs above it" {
+    let t = server("C:\\Tool\\start.bat", "C:\\Tool")
+    let now = Now { listeners: [v31nlaunch.windows.Listener { port: 8000, pid: 30, shared: true }], processes: [
+        process(5, 1, "C:\\Windows\\explorer.exe", "explorer")
+        process(10, 5, "C:\\Windows\\System32\\cmd.exe", "cmd /c \"C:\\Tool\\start.bat\"")
+        process(30, 10, "C:\\Python\\python.exe", "python main.py")
+    ] }
+    let s = check(t, now)
+    assert s.online && s.shared && s.pids == [30u32]
+    assert roots(t, now, "C:\\Windows") == [10u32]
+    let other = check(server("C:\\Other\\start.bat", "C:\\Other"), now)
+    assert !other.online && other.taken == "python.exe"
+    now.processes[1].command = "cmd /d /s /c \"set \"V31NLAUNCH_TOOL=else\"&\"C:\\x.bat\" C:\\Tool\\a\""
+    assert check(t, now).online
+    now.processes[1].command = "cmd /d /s /c \"set \"V31NLAUNCH_TOOL=else\"&\"C:\\x.bat\"\""
+    assert !check(t, now).online
+    now.processes[1].command = "cmd /d /s /c \"set \"V31NLAUNCH_TOOL=tool\"&\"C:\\x.bat\"\""
+    assert check(t, now).online && roots(t, now, "C:\\Windows") == [10u32]
+    now.processes[1].born = 99 // younger than its child, so not its parent
+    assert !check(t, now).online
+}
+
+test "a tool without a port is its script, not an editor that has it open" {
+    let t = server("C:\\Tool\\run.bat", "C:\\Tool")
+    t.port = 0
+    let editor = process(9, 1, "C:\\Code\\code.exe", "code C:\\Tool\\run.bat")
+    assert !runs(t, editor)
+    assert runs(t, process(9, 1, "C:\\Windows\\System32\\cmd.exe", "cmd /c \"\"C:\\Tool\\run.bat\" \""))
+    assert !runs(t, process(9, 1, "C:\\Windows\\System32\\cmd.exe", "cmd /k type C:\\Tool\\run.bat"))
+}
+
+test "a program that two tools name belongs to the one that started it" {
+    let all: Vec<Status> = [Status { online: true, pids: [7], sure: false }, Status { online: true, pids: [7] }]
+    settle(mut all, ["One", "Two"])
+    assert !all[0].online && all[0].taken == "Two" && all[1].online
+}

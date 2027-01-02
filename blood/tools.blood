@@ -1,0 +1,271 @@
+/// Which AI tools are installed. It starts and changes nothing.
+/// The lists and rules come from src/Discovery.cs in the C# version. folders.blood finds the tools that
+/// are in folders.
+namespace v31nlaunch.tools
+
+@derive(Copy, Eq) pub enum Kind { Server, App, Terminal }
+
+/// How to recognise a running app.
+pub enum Program {
+    Unknown
+    File { path: str }
+    /// An app from the Microsoft Store, or packaged like one. Its folder has a version in it, so only the ends are known.
+    Package { name: str, publisher: str }
+}
+
+/// What the path or command line of a program must have in it, to be the server of a tool.
+pub enum Owner {
+    Unknown
+    /// One of these texts, in small letters.
+    Words { words: Vec<str> }
+    /// A path in this folder.
+    Folder { path: str }
+    /// The name of this script.
+    Script { name: str }
+}
+
+pub struct Tool {
+    pub id: str
+    pub name: str
+    pub about: str
+    pub kind: Kind
+    /// What opens it: a program, or shell:AppsFolder\ID for a Start menu entry.
+    pub path: str
+    pub program: Program = .Unknown
+    /// Why it cannot be shared from here. Empty for a tool with a LAN switch.
+    pub note: str = ""
+    /// Where a server can be reached. 0 when that is not known.
+    pub port: u64 = 0
+    pub options: str = ""
+    /// The folder it starts in.
+    pub folder: str = ""
+    /// The folder or script that a search found. Empty for apps and commands.
+    pub found: str = ""
+    pub owner: Owner = .Unknown
+    /// Texts of other programs that belong to it, in small letters. Stop ends them too.
+    pub helpers: Vec<str> = []
+    /// Programs that its script names. One of them can hold the port without any sign of the script.
+    pub programs: Vec<str> = []
+    pub stop_script: str = ""
+    pub icon: str = ""
+    /// Opening it shows its own window, where the server is started by hand.
+    pub manager: bool = false
+    /// Has an API, but no page worth opening in a browser.
+    pub api: bool = false
+    /// A server that is an app, so it is opened like one.
+    pub windowed: bool = false
+}
+
+struct App { names: Vec<str>, about: str }
+
+/// Desktop AI apps by their Start menu names, in the order of their cards. A * at the end stands for any ending.
+fn apps() -> Vec<App> {
+    [
+        App { names: ["Pinokio"], about: "Installs and runs AI apps" }
+        App { names: ["Hermes Agent"], about: "AI agent" }
+        App { names: ["OpenClaw"], about: "Personal AI assistant" }
+        App { names: ["LM Studio"], about: "Local model runner" }
+        App { names: ["Jan"], about: "Local model chat" }
+        App { names: ["GPT4All"], about: "Local model chat" }
+        App { names: ["AnythingLLM"], about: "Chat with documents" }
+        App { names: ["Msty*"], about: "Local model chat" }
+        App { names: ["Cherry Studio"], about: "Model chat" }
+        App { names: ["Open WebUI"], about: "Model chat" }
+        App { names: ["Stability Matrix"], about: "Image generation manager" }
+        App { names: ["Invoke", "Invoke Community Edition", "InvokeAI"], about: "Image generation" }
+        App { names: ["Claude"], about: "Claude desktop app" }
+        App { names: ["ChatGPT"], about: "ChatGPT desktop app" }
+        App { names: ["Codex"], about: "Coding agent" }
+        App { names: ["Copilot", "Microsoft Copilot"], about: "Microsoft assistant" }
+        App { names: ["Cursor"], about: "AI code editor" }
+        App { names: ["Windsurf"], about: "AI code editor" }
+        App { names: ["OpenCode"], about: "Coding agent" }
+    ]
+}
+
+/// Command-line agents: the command, and the name on the card.
+fn commands() -> Vec<(str, str)> {
+    [("claude", "Claude Code"), ("codex", "Codex CLI"), ("gemini", "Gemini CLI"), ("opencode", "OpenCode"), ("aider", "Aider")]
+}
+
+/// Adds the installed apps and commands to the tools from folders. Each gets one card.
+/// path is the list of folders that Windows searches for commands.
+pub fn find(move servers: Vec<Tool>, menu: Vec<v31nlaunch.windows.StartApp>, path: str, home: str, exists: |str| -> bool) -> Vec<Tool> {
+    let found = move servers
+    for known in apps() {
+        for app in menu {
+            if !known.names.view_of().any({ n => fits(app.name, n) }) { continue }
+            let tool = Tool {
+                id: id(app.name), name: app.name.clone(), about: known.about.clone(), kind: .App
+                path: "shell:AppsFolder\\${app.id}", program: program(app), note: "Managed inside the app"
+                icon: "shell:AppsFolder\\${app.id}"
+            }
+            // A folder that is called like an app does not replace it. tell_apart gives it another id.
+            if !found.view_of().any({ t => t.id == tool.id && t.found.is_empty() || same(t.path, tool.path) }) { found.push(move tool) }
+        }
+    }
+    for (command, name) in commands() {
+        if on_path(command, path, home, exists) is .Some(file) {
+            found.push(Tool { id: "$command-cli", name: name.clone(), about: "Coding agent", kind: .Terminal, path: file.clone(), icon: file, note: "Runs in a terminal" })
+        }
+    }
+    tell_apart(mut found)
+    found
+}
+
+/// Gives each tool from a folder its own id and name. Anyone can publish a folder that looks like a well-known tool or app, so
+/// it must not take the card of that one.
+fn tell_apart(mut tools: Vec<Tool>) {
+    let taken: Vec<str> = []
+    for t in tools { if t.found.is_empty() { taken.push(t.id.clone()) } }
+    for i in 0..tools.len() {
+        if tools[i].found.is_empty() { continue }
+        if taken.contains(tools[i].id) {
+            let hash = std.crypto.sha256(std.bytes.of_str(std.text.lower(tools[i].found)).view_of())
+            let start: Vec<u8> = [hash[0], hash[1], hash[2], hash[3]]
+            tools[i].id = "${tools[i].id}-${std.text.to_hex(start)}"
+        }
+        while taken.contains(tools[i].id) { tools[i].id.push("-2") }
+        taken.push(tools[i].id.clone())
+    }
+    let names: Vec<str> = []
+    for t in tools { names.push(t.name.clone()) }
+    for i in 0..tools.len() {
+        if tools[i].found.is_empty() { continue }
+        let (own, others, clash) = (last(tools[i].found), 0u64, false)
+        for j in 0..tools.len() {
+            if j == i || !same(names[j], names[i]) { continue }
+            others += 1
+            if !tools[j].found.is_empty() && same(last(tools[j].found), own) { clash = true }
+        }
+        if others > 0 { tools[i].name = "${names[i]} (${if clash { tools[i].found.clone() } else { own }})" }
+    }
+    // The name is enough to recognise the only ComfyUI, however it was started. Several need their folder too.
+    let comfy: Vec<u64> = []
+    for i in 0..tools.len() { if tools[i].owner is .Words { words } { if words.contains("comfyui") { comfy.push(i) } } }
+    if comfy.len() > 1 { for i in comfy { tools[i].owner = .Folder { path: tools[i].folder.clone() } } }
+}
+
+/// The last part of a path.
+pub fn last(path: str) -> str {
+    let parts = path.split("\\")
+    parts[parts.len() - 1].clone()
+}
+
+/// Whether a program is this app.
+pub fn runs(p: Program, path: str) -> bool {
+    match p {
+        .Unknown => false
+        .File { path: file } => same(file, path)
+        .Package { name, publisher } => {
+            let parts = std.text.lower(path).split("\\")
+            let at = 0
+            for i in 0..parts.len() { if parts[i] == "windowsapps" { at = i + 1; break } }
+            if at == 0 || at + 1 >= parts.len() { return false }
+            let (start, end) = (std.text.lower("${name}_"), std.text.lower("_$publisher"))
+            let folder = parts[at].clone()
+            folder.len() >= start.len() + end.len() && folder.starts_with(start) && folder.ends_with(end)
+        }
+    }
+}
+
+/// The id of a packaged app is Name_publisher!App. The publisher always has 13 letters and digits.
+fn program(app: v31nlaunch.windows.StartApp) -> Program {
+    let bang = app.id.find("!") catch { NotFound {} => 0 }
+    if bang > 14 && app.id.byte(bang - 14) == '_' {
+        let publisher = app.id[bang - 13..bang]
+        if std.bytes.of_str(publisher).view_of().all({ b => is_plain(b) }) { return .Package { name: app.id[0..bang - 14].clone(), publisher: publisher.clone() } }
+    }
+    if app.target.is_empty() { .Unknown } else { .File { path: app.target.clone() } }
+}
+
+fn on_path(command: str, path: str, home: str, exists: |str| -> bool) -> Option<str> {
+    let folders = path.split(";")
+    folders.push("$home\\.local\\bin")
+    for quoted in folders {
+        let folder = quoted.replace("\"", "")
+        // Only full paths. Anything else depends on the folder that the launcher was started in.
+        if !folder.starts_with("\\\\") && !(folder.len() > 2 && folder.byte(1) == ':' && (folder.byte(2) == '\\' || folder.byte(2) == '/')) { continue }
+        for ending in [".exe", ".cmd"] {
+            let file = "$folder${if folder.ends_with("\\") { "" } else { "\\" }}$command$ending"
+            if exists(file) { return .Some(file) }
+        }
+    }
+    .None
+}
+
+pub fn same(a: str, b: str) -> bool { std.text.lower(a) == std.text.lower(b) }
+
+fn fits(name: str, known: str) -> bool {
+    if known.ends_with("*") { return std.text.lower(name).starts_with(std.text.lower(known[0..known.len() - 1])) }
+    same(name, known)
+}
+
+fn is_plain(b: u8) -> bool { b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' }
+
+/// "LM Studio" becomes lm-studio.
+pub fn id(name: str) -> str {
+    let out = ""
+    let gap = false
+    let small = std.text.lower(name)
+    for i in 0..small.len() {
+        if is_plain(small.byte(i)) { out.push(small[i..i + 1]); gap = false } else if !gap { out.push("-"); gap = true }
+    }
+    out
+}
+
+/// The letters on a card without an icon: "LM Studio" has LS.
+pub fn initials(name: str) -> str {
+    let out = ""
+    let start = true
+    let taken: u64 = 0
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if b == ' ' || b == '-' || b == '(' { start = true; continue }
+        if start && taken < 2 && is_plain(b) { out.push(std.text.upper(name[i..i + 1])); taken += 1 }
+        start = false
+    }
+    out
+}
+
+test "an app is found by its exact name and a command by its file" {
+    let menu: Vec<v31nlaunch.windows.StartApp> = [
+        v31nlaunch.windows.StartApp { name: "claude", id: "Claude_pzs8sxrjxfjjc!Claude", target: "" }
+        v31nlaunch.windows.StartApp { name: "Claude Notes", id: "other", target: "" }
+        v31nlaunch.windows.StartApp { name: "LM Studio", id: "lm", target: "C:\\LM\\LM Studio.exe" }
+        v31nlaunch.windows.StartApp { name: "MstyStudio", id: "msty", target: "" }
+    ]
+    let found = find([], menu, "relative;\"C:\\Tools\";C:\\Other\\", "C:\\Users\\me", { f => f == "C:\\Other\\codex.cmd" || f == "relative\\claude.exe" || f == "C:\\Users\\me\\.local\\bin\\aider.exe" })
+    let ids: Vec<str> = []
+    for t in found { ids.push(t.id.clone()) }
+    assert on_path("codex", "C:/Tools", "", { f => f == "C:/Tools\\codex.exe" }) is .Some(_)
+    assert std.text.join(ids, " ") == "lm-studio mstystudio claude codex-cli aider-cli"
+}
+
+test "only the program itself counts as running" {
+    let packaged = program(v31nlaunch.windows.StartApp { name: "Claude", id: "Claude_pzs8sxrjxfjjc!Claude", target: "" })
+    assert runs(packaged, "C:\\Program Files\\WindowsApps\\Claude_1.2.0_x64__pzs8sxrjxfjjc\\app\\claude.exe")
+    for other in ["C:\\Users\\me\\.local\\bin\\claude.exe", "C:\\WindowsApps\\ClaudeX_1_x64__pzs8sxrjxfjjc\\a.exe", "C:\\WindowsApps\\Claude_1_x64__aaaaaaaaaaaaa\\a.exe"] { assert !runs(packaged, other) }
+    assert runs(.File { path: "C:\\LM\\LM Studio.exe" }, "c:\\lm\\lm studio.exe") && !runs(.File { path: "C:\\LM\\LM Studio.exe" }, "C:\\LM\\LM Studio.exe.bak")
+}
+
+priv fn sample(id: str, name: str, found: str, move owner: Owner) -> Tool {
+    Tool { id: id.clone(), name: name.clone(), about: "", kind: .Server, path: "", folder: found.clone(), found: found.clone(), owner: move owner }
+}
+
+test "a folder does not take the card of an app or of another folder" {
+    let all: Vec<Tool> = [
+        sample("claude", "Claude", "C:\\x\\claude", .Unknown), sample("claude", "Claude", "", .Unknown)
+        sample("comfyui", "ComfyUI", "C:\\One", .Words { words: ["comfyui"] }), sample("comfyui", "ComfyUI", "C:\\Two", .Words { words: ["comfyui"] })
+    ]
+    tell_apart(mut all)
+    assert all[0].id.starts_with("claude-") && all[0].id.len() == 15 && all[0].name == "Claude (claude)" && all[1].id == "claude" && all[1].name == "Claude"
+    assert all[2].id == "comfyui" && all[3].id.starts_with("comfyui-") && all[2].name == "ComfyUI (One)" && all[3].name == "ComfyUI (Two)"
+    assert all[2].owner is .Folder { .. }
+}
+
+test "initials take the first letter of two words" {
+    assert initials("LM Studio") == "LS"
+    assert initials("Claude Code CLI") == "CC"
+    assert initials("(x) y") == "XY"
+}
