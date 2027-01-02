@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/banner.svg" alt="N1XLaunch Dev: your AI tools on Windows, all on one screen">
+<img src="docs/images/banner.svg" width="100%" alt="N1XLaunch Dev: your AI tools on Windows, all on one screen">
 
 [Download](https://github.com/RevoltOfTheAtoms/N1XLAUNCH/releases/latest) &nbsp;•&nbsp; [Guide](docs/using.md) &nbsp;•&nbsp; [Themes](docs/themes.md) &nbsp;•&nbsp; [Development](docs/development.md)
 
@@ -29,8 +29,8 @@ them, and share many of them on your network. It was made for RTX Spark (N1X) la
 </tr>
 </table>
 
-It knows ComfyUI, Ollama, SillyTavern, vLLM for RTX Spark, Unsloth Studio, LM Studio, Open WebUI, Jan, Claude Code, Gemini
-CLI and more. [See what it finds](docs/using.md#what-it-finds).
+It knows ComfyUI (portable), Ollama, SillyTavern, vLLM for RTX Spark, Unsloth Studio, LM Studio, Open WebUI, Jan, Claude
+Code, Gemini CLI and more. [See what it finds](docs/using.md#what-it-finds).
 
 ## Install
 
