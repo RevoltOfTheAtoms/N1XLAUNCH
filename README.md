@@ -24,11 +24,11 @@ The Blood version of the original N1XLaunch is plain V31NLAUNCH, on the
 
 | Works | Not yet |
 |---|---|
-| Finds AI apps, command-line agents, and tools in folders such as ComfyUI | Your own search folders and themes |
+| Finds AI apps, command-line agents, and tools in folders such as ComfyUI | Your own search folders |
 | Starts, opens, shows and stops them, and asks before it runs a downloaded file | Downloading an update: the button only looks for one |
 | Shares a tool on your LAN, and remembers that | The version and running time in Info |
 | Adds, edits, pins and hides tools, and changes their port |  |
-| Both built-in themes, What's new, and "Open when I sign in" |  |
+| Both built-in themes and your own, What's new, and "Open when I sign in" |  |
 | Fills the screen, and slides into the system tray, also with the Copilot key |  |
 
 Stop asks an app to close first. If a window stays open, perhaps to ask about unsaved work, the app is left alone.
@@ -64,6 +64,12 @@ first:
 ```powershell
 $env:V31NLAUNCH_DATA = "$env:TEMP\v31n-try"
 ```
+
+## Your own themes
+
+**Theme > Open themes folder** is where they go. A theme file from N1XLaunch Dev works here too, and the
+[guide](https://github.com/RevoltOfTheAtoms/N1XLAUNCH/blob/dev/docs/themes.md) lists every setting. Two things differ, because
+Blood cannot draw them yet: thin fonts look normal, and `FocusLine` only colours text fields.
 
 ## Installer
 
@@ -111,7 +117,8 @@ To remove the helper and its certificate, run `blood run v31nlaunch.copilot.main
 | `address.blood` | Finds and changes the network address in a launch script |
 | `sharing.blood` | Reads and changes the LAN setting of a tool |
 | `settings.blood` | Saves what you chose |
-| `look.blood` | The colours and shapes of the themes |
+| `look.blood` | The colours and shapes that the window is drawn with |
+| `themes.blood` | The built-in themes, and reading your own |
 | `tray.blood` | The system tray icon, sliding, and starting only once |
 | `icon.blood` | Draws the icon |
 | `key.blood` | What the Copilot key starts |

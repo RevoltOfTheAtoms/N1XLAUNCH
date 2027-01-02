@@ -1,0 +1,261 @@
+/// The built-in themes, and the user's own: a JSON file for each in the Themes folder next to the settings. Such a file only lists
+/// what it changes in a built-in theme. People share them, so a file can only hold values, and none may lead elsewhere.
+/// The rules and values come from src/Themes.cs and src/Themes in the C# version.
+namespace v31nlaunch.themes
+
+/// A theme that is ready to use. Each has two font slots of its own: for titles and for buttons.
+pub struct Theme {
+    pub name: str
+    pub look: v31nlaunch.look.Look = v31nlaunch.look.Look {}
+    pub mistakes: Vec<str> = []
+    /// The fonts for titles, the first that is installed counts, and how bold titles and buttons are.
+    pub fonts: str = ""
+    pub head_weight: u8 = 0u8
+    pub button_weight: u8 = 0u8
+}
+
+@derive(Copy, Eq) enum Kind { Colour, Corners, Edge, Space, Weight, Font }
+
+/// Each setting: its name, its kind, and its value in N1X and in KickRoCSS.
+const SETTINGS: [(str, Kind, str, str); 39] = [
+    ("Bg", .Colour, "#111315", "#191919"), ("Panel", .Colour, "#1A1D20", "#1C1C1C"), ("Line", .Colour, "#2E3338", "#3A3A3A")
+    ("Text", .Colour, "#F1F3F4", "#E8E8E8"), ("Dim", .Colour, "#A3ABB2", "#8F8F8F"), ("On", .Colour, "#5CCB7F", "#3FB950")
+    ("Wait", .Colour, "#E8B64C", "#D29922"), ("Bad", .Colour, "#F0776C", "#F85149"), ("Lan", .Colour, "#6FB4F2", "#D4000B")
+    ("LanKnob", .Colour, "#111315", "White"), ("Gauge", .Colour, "#F1F3F4", "#D4000B"), ("FocusLine", .Colour, "#F1F3F4", "#D4000B")
+    ("CardLine", .Colour, "#2E3338", "#47D4000B"), ("CardHoverLine", .Colour, "#2E3338", "#A6D4000B"), ("CardTitle", .Colour, "#F1F3F4", "#E8E8E8")
+    ("CardRadius", .Corners, "8", "10"), ("ButtonBg", .Colour, "#22262A", "#3D1719"), ("ButtonHoverBg", .Colour, "#22262A", "#531417")
+    ("ButtonLine", .Colour, "#2E3338", "#73D4000B"), ("ButtonHoverLine", .Colour, "#A3ABB2", "#73D4000B"), ("ButtonWeight", .Weight, "Normal", "SemiBold")
+    ("ButtonRadius", .Corners, "5", "8"), ("PrimaryBg", .Colour, "#F1F3F4", "#D4000B"), ("PrimaryText", .Colour, "#111315", "White")
+    ("QuietHoverText", .Colour, "#A3ABB2", "#E8E8E8"), ("QuietHoverLine", .Colour, "#A3ABB2", "#D4000B"), ("QuietEdge", .Edge, "1", "0,0,0,2")
+    ("QuietRadius", .Corners, "5", "0"), ("FieldBg", .Colour, "#111315", "#0A0A0A"), ("FieldLine", .Colour, "#2E3338", "#59D4000B")
+    ("BarBg", .Colour, "Transparent", "#1C1C1C"), ("BarLine", .Colour, "Transparent", "#59D4000B"), ("HeaderEdge", .Edge, "0", "0,0,0,1")
+    ("FooterEdge", .Edge, "0", "0,1,0,0"), ("HeaderPadding", .Space, "28,20,28,16", "28,16,28,14"), ("BodyMargin", .Space, "28,0,8,0", "28,18,8,8")
+    ("FooterPadding", .Space, "16,8,20,14", "16,8,20,8"), ("Head", .Font, "Bahnschrift", "Segoe UI"), ("HeadWeight", .Weight, "Normal", "Bold")
+]
+
+pub const BUILT_IN: [str; 2] = ["N1X", "KickRoCSS"]
+const FOLDER: str = "Themes"
+const MOST: u64 = 262144
+
+fn find_built_in(name: str) -> Option<u64> { for i in 0..2u64 { if v31nlaunch.script.small(name) == v31nlaunch.script.small(BUILT_IN[i]) { return .Some(i) } }; .None }
+
+pub fn built_in() -> Vec<Theme> { [make(BUILT_IN[0], values(0), [], 0), make(BUILT_IN[1], values(1), [], 1)] }
+
+fn values(base: u64) -> Vec<str> {
+    let all: Vec<str> = []
+    for s in SETTINGS { all.push((if base == 0 { s.2 } else { s.3 }).clone()) }
+    all
+}
+
+/// All themes, the built-in ones first. A file cannot take the name of a built-in theme. data is the folder with the settings.
+pub fn all(data: str) -> Vec<Theme> needs { v31nlaunch.windows.Api, std.sys.Fs } {
+    let (list, names): (Vec<Theme>, Vec<str>) = (built_in(), [])
+    if v31nlaunch.folders.is_plain(data, FOLDER) {
+        for e in v31nlaunch.windows.entries("$data\\$FOLDER") {
+            if e.folder || !v31nlaunch.script.small(e.name).ends_with(".json") { continue }
+            let name = e.name[0..e.name.len() - 5].clone()
+            if !name.is_empty() && find_built_in(name) is .None { names.push(name) }
+        }
+    }
+    names.sort_by_key({ n => std.text.lower(n) })
+    for name in names {
+        let text = v31nlaunch.folders.read(data, "$FOLDER\\$name.json")
+        let at = list.len()
+        list.push(if text.is_empty() { wrong(name, "The file is empty, larger than ${MOST / 1024} KB, on another computer or has ~ in its name.", at) } else { read(name, text, at) })
+    }
+    list
+}
+
+/// The folder for the user's own themes, or an empty text when it is a link to another computer.
+pub fn folder(data: str) -> str needs { v31nlaunch.windows.Api } { if v31nlaunch.folders.is_plain(data, FOLDER) { "$data\\$FOLDER" } else { "" } }
+
+fn wrong(name: str, mistake: str, at: u64) -> Theme { make(name, values(0), [mistake.clone()], at) }
+
+/// Anything wrong in a file keeps the value of its base.
+fn read(name: str, text: str, at: u64) -> Theme {
+    let value = std.json.decode<std.json.Value>(plain(text)) catch { std.json.Bad { at: place, .. } => {
+        let line: u64 = 1
+        for i in 0..std.num.min<u64>(place, text.len()) { if text.byte(i) == '\n' { line += 1 } }
+        return wrong(name, "Line $line cannot be read. Look for a missing comma or quote.", at)
+    } }
+    let .Object { keys, values: given } = value else { return wrong(name, "The file has to start with { and end with }.", at) }
+    let (mistakes, base): (Vec<str>, u64) = ([], 0)
+    let wanted: Option<str> = .None
+    for i in 0..keys.len() { if keys[i] == "Base" { wanted = .Some(word(given[i])) } }
+    if wanted is .Some(w) { if find_built_in(w) is .Some(b) { base = b } else { mistakes.push("Base has to be ${BUILT_IN[0]} or ${BUILT_IN[1]}.") } }
+    let mine = values(base)
+    for i in 0..keys.len() {
+        if keys[i] == "Base" { continue }
+        let place = SETTINGS.len()
+        for n in 0..SETTINGS.len() { if SETTINGS[n].0 == keys[i] { place = n } }
+        if place == SETTINGS.len() { mistakes.push("There is no setting called ${keys[i]}."); continue }
+        let text = word(given[i])
+        if fits(text, SETTINGS[place].1) { mine[place] = text } else { mistakes.push("${keys[i]} cannot be ${std.json.encode(given[i])}.") }
+    }
+    make(name, mine, mistakes, at)
+}
+
+/// JSON without comments and without a comma after the last value, which people write. Everything else keeps its place.
+fn plain(text: str) -> str {
+    let (out, i): (Vec<u8>, u64) = (std.bytes.of_str(text), 0)
+    let comma: Option<u64> = .None
+    while i < out.len() {
+        let b = out[i]
+        if b == '"' {
+            i += 1
+            while i < out.len() && out[i] != '"' { i += if out[i] == '\\' { 2 } else { 1 } }
+            i += 1
+            comma = .None
+            continue
+        }
+        if b == '/' && i + 1 < out.len() && (out[i + 1] == '/' || out[i + 1] == '*') {
+            let block = out[i + 1] == '*'
+            out[i] = 32u8
+            out[i + 1] = 32u8
+            i += 2
+            while i < out.len() && (if block { !(out[i] == '*' && i + 1 < out.len() && out[i + 1] == '/') } else { out[i] != '\n' }) { if out[i] != '\n' { out[i] = 32u8 }; i += 1 }
+            if block && i + 1 < out.len() { out[i] = 32u8; out[i + 1] = 32u8; i += 2 }
+            continue
+        }
+        if b == ',' { comma = .Some(i) } else if !v31nlaunch.script.is_space(b) {
+            if b == '}' || b == ']' { if comma is .Some(c) { out[c] = 32u8 } }
+            comma = .None
+        }
+        i += 1
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+fn word(v: std.json.Value) -> str { match v { .Str { value } => std.text.trim(value).clone(), .Number { value } => value.text.clone(), _ => "" } }
+
+/// Large sizes push the buttons off the window, also the one that goes to another theme.
+fn fits(text: str, kind: Kind) -> bool {
+    match kind {
+        .Colour => colour(text) is .Some(_)
+        .Corners | .Space => sizes(text, 40.0) is .Some(_)
+        .Edge => sizes(text, 10.0) is .Some(_)
+        .Weight => weight(text) is .Some(_)
+        // A font can also be a file, even on another computer. The name of a font has none of these.
+        .Font => !text.is_empty() && !(text.contains("/") || text.contains("\\") || text.contains(":") || text.contains("#")) && !text.split(",").view_of().any({ f => is_font_file(f) })
+    }
+}
+
+fn is_font_file(name: str) -> bool {
+    let s = v31nlaunch.script.small(std.text.trim(name).clone())
+    s.ends_with(".ttf") || s.ends_with(".ttc") || s.ends_with(".otf")
+}
+
+/// One size for all four sides or corners, or four.
+fn sizes(text: str, most: f64) -> Option<[f32; 4]> {
+    let all: Vec<f32> = []
+    for part in text.split(",") {
+        let n = std.num.parse_f64(std.text.trim(part).clone()) ?? -1.0
+        if !(n >= 0.0 && n <= most) { return .None } // also refuses "NaN"
+        all.push(n.to_f32())
+    }
+    if all.len() == 1 { .Some([all[0], all[0], all[0], all[0]]) } else if all.len() == 4 { .Some([all[0], all[1], all[2], all[3]]) } else { .None }
+}
+
+/// How bold, as the numbers of ui.Window.font. shortcut: Blood has no thin fonts on Windows, so those are normal.
+fn weight(text: str) -> Option<u8> {
+    let n = match v31nlaunch.script.small(text) {
+        "thin" => 100u64, "extralight" | "ultralight" => 200, "light" => 300, "normal" | "regular" => 400, "medium" => 500, "demibold" | "semibold" => 600
+        "bold" => 700, "extrabold" | "ultrabold" => 800, "black" | "heavy" => 900, "extrablack" | "ultrablack" => 950
+        other => std.text.parse_u64(other) ?? 0
+    }
+    if n == 0 || n > 999 { .None } else { .Some(if n < 450 { 0u8 } else if n < 550 { 1u8 } else if n < 650 { 2u8 } else { 3u8 }) }
+}
+
+/// A colour as alpha, red, green and blue.
+fn colour(text: str) -> Option<u32> {
+    if !text.starts_with("#") {
+        let name = "${v31nlaunch.script.small(text)}="
+        for entry in COLOURS.split(" ") { if entry.starts_with(name) { return hex(entry[name.len()..entry.len()].clone()) } }
+        return if v31nlaunch.script.small(text) == "transparent" { .Some(0x00FFFFFFu32) } else { .None }
+    }
+    hex(text[1..text.len()].clone())
+}
+
+fn hex(digits: str) -> Option<u32> {
+    let n: u32 = 0
+    for i in 0..digits.len() {
+        let b = digits.byte(i)
+        let d = if b >= '0' && b <= '9' { b - '0' } else if b >= 'a' && b <= 'f' { b - 'a' + 10 } else if b >= 'A' && b <= 'F' { b - 'A' + 10 } else { return .None }
+        if i >= 8 { return .None }
+        // Three or four digits each stand for two.
+        n = if digits.len() < 5 { n << 8 | d.to_u32() * 17 } else { n << 4 | d.to_u32() }
+    }
+    match digits.len() { 3 | 6 => .Some(n | 0xFF000000u32), 4 | 8 => .Some(n), _ => .None }
+}
+
+/// A see-through colour mixed with what is behind it, because Blood mixes them differently.
+fn over(c: u32, behind: u32) -> u32 {
+    let (a, out) = (c >> 24, 0u32)
+    for i in 0..3u32 {
+        let shift = 16 - 8 * i
+        out = out << 8 | ((c >> shift & 0xFF) * a + (behind >> shift & 0xFF) * (255 - a) + 127) / 255
+    }
+    out
+}
+
+/// at: the place of the theme in the list, which decides its font slots.
+fn make(name: str, v: Vec<str>, mistakes: Vec<str>, at: u64) -> Theme {
+    let bg = mixed(v, "Bg", 0u32)
+    let (panel, bar) = (mixed(v, "Panel", bg), mixed(v, "BarBg", bg))
+    let (line, lan, primary) = (mixed(v, "Line", panel), mixed(v, "Lan", panel), mixed(v, "PrimaryBg", panel))
+    let (slot, body, head, foot) = (slots(at), four(v, "BodyMargin"), four(v, "HeaderPadding"), four(v, "FooterPadding"))
+    Theme {
+        name: name.clone(), mistakes: mistakes.clone(), fonts: value_of(v, "Head"), head_weight: weight(value_of(v, "HeadWeight")) ?? 0u8, button_weight: weight(value_of(v, "ButtonWeight")) ?? 0u8
+        look: v31nlaunch.look.Look {
+            bg, panel, line, lan, primary, bar, text: mixed(v, "Text", panel), dim: mixed(v, "Dim", panel), on: mixed(v, "On", panel), wait: mixed(v, "Wait", panel), bad: mixed(v, "Bad", panel)
+            lan_knob: mixed(v, "LanKnob", lan), gauge: mixed(v, "Gauge", line), focus: mixed(v, "FocusLine", panel), card_line: mixed(v, "CardLine", bg), card_hover_line: mixed(v, "CardHoverLine", bg)
+            card_title: mixed(v, "CardTitle", panel), card_radius: corners(four(v, "CardRadius")), button: mixed(v, "ButtonBg", panel), button_hover: mixed(v, "ButtonHoverBg", panel)
+            button_line: mixed(v, "ButtonLine", panel), button_hover_line: mixed(v, "ButtonHoverLine", panel), button_radius: corners(four(v, "ButtonRadius")), primary_text: mixed(v, "PrimaryText", primary)
+            quiet_hover_text: mixed(v, "QuietHoverText", bar), quiet_hover_line: mixed(v, "QuietHoverLine", bar), quiet_edge: four(v, "QuietEdge"), quiet_radius: corners(four(v, "QuietRadius"))
+            field: mixed(v, "FieldBg", panel), field_line: mixed(v, "FieldLine", panel), bar_line: mixed(v, "BarLine", bg), header_edge: four(v, "HeaderEdge"), footer_edge: four(v, "FooterEdge")
+            header: inside(head), body: inside(body), footer: inside(foot), head: slot, button_face: slot + 1
+        }
+    }
+}
+
+fn value_of(v: Vec<str>, key: str) -> str { for n in 0..SETTINGS.len() { if SETTINGS[n].0 == key { return v[n].clone() } }; "" }
+fn mixed(v: Vec<str>, key: str, behind: u32) -> u32 { over(colour(value_of(v, key)) ?? 0u32, behind) }
+fn four(v: Vec<str>, key: str) -> [f32; 4] { sizes(value_of(v, key), 40.0) ?? [0.0, 0.0, 0.0, 0.0] }
+fn corners(s: [f32; 4]) -> ui.CornerRadii { ui.CornerRadii.new(s[0], s[1], s[2], s[3]) }
+fn inside(s: [f32; 4]) -> ui.Insets { ui.Insets { left: s[0], top: s[1], right: s[2], bottom: s[3] } }
+
+/// The first of the two font slots. There are 256, so very many themes share the last ones.
+fn slots(at: u64) -> u8 { (22 + 2 * std.num.min<u64>(at, 116)).to_u8() }
+
+/// Gives the themes from a place in the list on their fonts.
+pub fn load_fonts(themes: Vec<Theme>, from: u64, host: u64) needs { ui.WindowHost } {
+    for i in from..themes.len() {
+        let (t, slot) = (themes[i].clone(), slots(i).to_u64())
+        for name in "${t.fonts},Segoe UI".split(",") {
+            let font = std.bytes.of_str(std.text.trim(name).clone())
+            if !font.is_empty() && ui.WindowHost.font(host, slot, font.view_of(), t.head_weight.to_u64()) == 1 { break }
+        }
+        let _ = ui.WindowHost.font(host, slot + 1, std.bytes.of_str("Segoe UI").view_of(), t.button_weight.to_u64())
+    }
+}
+
+const COLOURS: str = "aliceblue=F0F8FF antiquewhite=FAEBD7 aqua=00FFFF aquamarine=7FFFD4 azure=F0FFFF beige=F5F5DC bisque=FFE4C4 black=000000 blanchedalmond=FFEBCD blue=0000FF blueviolet=8A2BE2 brown=A52A2A burlywood=DEB887 cadetblue=5F9EA0 chartreuse=7FFF00 chocolate=D2691E coral=FF7F50 cornflowerblue=6495ED cornsilk=FFF8DC crimson=DC143C cyan=00FFFF darkblue=00008B darkcyan=008B8B darkgoldenrod=B8860B darkgray=A9A9A9 darkgreen=006400 darkkhaki=BDB76B darkmagenta=8B008B darkolivegreen=556B2F darkorange=FF8C00 darkorchid=9932CC darkred=8B0000 darksalmon=E9967A darkseagreen=8FBC8F darkslateblue=483D8B darkslategray=2F4F4F darkturquoise=00CED1 darkviolet=9400D3 deeppink=FF1493 deepskyblue=00BFFF dimgray=696969 dodgerblue=1E90FF firebrick=B22222 floralwhite=FFFAF0 forestgreen=228B22 fuchsia=FF00FF gainsboro=DCDCDC ghostwhite=F8F8FF gold=FFD700 goldenrod=DAA520 gray=808080 green=008000 greenyellow=ADFF2F honeydew=F0FFF0 hotpink=FF69B4 indianred=CD5C5C indigo=4B0082 ivory=FFFFF0 khaki=F0E68C lavender=E6E6FA lavenderblush=FFF0F5 lawngreen=7CFC00 lemonchiffon=FFFACD lightblue=ADD8E6 lightcoral=F08080 lightcyan=E0FFFF lightgoldenrodyellow=FAFAD2 lightgray=D3D3D3 lightgreen=90EE90 lightpink=FFB6C1 lightsalmon=FFA07A lightseagreen=20B2AA lightskyblue=87CEFA lightslategray=778899 lightsteelblue=B0C4DE lightyellow=FFFFE0 lime=00FF00 limegreen=32CD32 linen=FAF0E6 magenta=FF00FF maroon=800000 mediumaquamarine=66CDAA mediumblue=0000CD mediumorchid=BA55D3 mediumpurple=9370DB mediumseagreen=3CB371 mediumslateblue=7B68EE mediumspringgreen=00FA9A mediumturquoise=48D1CC mediumvioletred=C71585 midnightblue=191970 mintcream=F5FFFA mistyrose=FFE4E1 moccasin=FFE4B5 navajowhite=FFDEAD navy=000080 oldlace=FDF5E6 olive=808000 olivedrab=6B8E23 orange=FFA500 orangered=FF4500 orchid=DA70D6 palegoldenrod=EEE8AA palegreen=98FB98 paleturquoise=AFEEEE palevioletred=DB7093 papayawhip=FFEFD5 peachpuff=FFDAB9 peru=CD853F pink=FFC0CB plum=DDA0DD powderblue=B0E0E6 purple=800080 red=FF0000 rosybrown=BC8F8F royalblue=4169E1 saddlebrown=8B4513 salmon=FA8072 sandybrown=F4A460 seagreen=2E8B57 seashell=FFF5EE sienna=A0522D silver=C0C0C0 skyblue=87CEEB slateblue=6A5ACD slategray=708090 snow=FFFAFA springgreen=00FF7F steelblue=4682B4 tan=D2B48C teal=008080 thistle=D8BFD8 tomato=FF6347 turquoise=40E0D0 violet=EE82EE wheat=F5DEB3 white=FFFFFF whitesmoke=F5F5F5 yellow=FFFF00 yellowgreen=9ACD32"
+
+test "see-through colours are mixed with what is behind them" {
+    let kick = built_in()[1].look
+    assert kick.card_line == 0x4D1215u32 && kick.bar_line == 0x5A1014u32 && kick.lan_knob == 0xFFFFFFu32 && built_in()[0].look.bar == 0x111315u32
+}
+
+test "a theme file changes only what it lists" {
+    let t = read("Mine", "{\n  // comments and a last comma are fine\n  \"Base\": \"kickrocss\", \"Bg\": \"#0B1020\", \"Text\": \"white\", \"CardRadius\": 14, \"QuietEdge\": \"0, 0, 0, 3\",\n  \"HeadWeight\": \"Light\", \"ButtonWeight\": 700, \"Head\": \"Georgia, Segoe UI\",\n}", 2)
+    assert t.mistakes.is_empty() && t.look.bg == 0x0B1020u32 && t.look.text == 0xFFFFFFu32 && t.look.card_radius.tl == 14.0 && t.look.quiet_edge[3] == 3.0
+    assert t.fonts == "Georgia, Segoe UI" && t.button_weight == 3u8 && t.look.panel == built_in()[1].look.panel
+}
+
+test "mistakes in a theme file are named, and the rest of it still works" {
+    let t = read("Mine", "{\"Base\":\"Other\",\"Bg\":\"#12345\",\"Panel\":\"ContextColor \\\\\\\\server\\\\a.icc 1,0\",\"Head\":\"\\\\\\\\server\\\\fonts\\\\#A\",\"HeadWeight\":\"Huge\",\"CardRadius\":-1,\"ButtonRadius\":41,\"QuietRadius\":\"1,2\",\"BodyMargin\":\"NaN\",\"QuietEdge\":11,\"Line\":null,\"Colour\":\"red\",\"Text\":\"#ABCDEF\"}", 2)
+    assert t.mistakes.len() == 12 && t.mistakes[1] == "Bg cannot be \"#12345\"." && t.mistakes[11] == "There is no setting called Colour." && t.look.text == 0xABCDEFu32
+    assert t.look.bg == built_in()[0].look.bg && !fits("a.ttf", .Font)
+    let broken = read("Mine", "{\n\"Bg\": \"#000000\"\n\"Text\": \"red\"}", 2)
+    assert broken.mistakes.len() == 1 && broken.mistakes[0].starts_with("Line 3 ") && read("Mine", "[]", 2).mistakes[0].starts_with("The file has to start")
+}

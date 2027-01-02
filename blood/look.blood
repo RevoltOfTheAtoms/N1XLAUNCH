@@ -1,75 +1,26 @@
-/// The colours and shapes of the built-in themes. The values come from src/Themes in the C# version.
+/// The colours and shapes that the window is drawn with. themes.blood makes them.
 namespace v31nlaunch.look
 
-pub const NAMES: [str; 2] = ["N1X", "KickRoCSS"]
-
-// Blood's own faces use Segoe UI Variable, and the launcher does not.
+// Blood's own faces use Segoe UI Variable, and the launcher does not. The slots after these are for the themes.
 pub const BODY: u8 = 16u8
-pub const BAHNSCHRIFT: u8 = 17u8
 pub const ICONS: u8 = 18u8
 pub const SEMIBOLD: u8 = 19u8
-pub const BOLD: u8 = 20u8
 
-/// Colours are 0xRRGGBB. The see-through ones of KickRoCSS are mixed with what is behind them, because Blood mixes them
-/// differently. Their values without that are next to them.
+/// Colours are 0xRRGGBB. Edges are the left, top, right and bottom line of something.
 @derive(Copy) pub struct Look {
-    pub bg: u32 = 0x111315u32
-    pub panel: u32 = 0x1A1D20u32
-    pub line: u32 = 0x2E3338u32
-    pub text: u32 = 0xF1F3F4u32
-    pub dim: u32 = 0xA3ABB2u32
-    pub on: u32 = 0x5CCB7Fu32
-    pub wait: u32 = 0xE8B64Cu32
-    pub bad: u32 = 0xF0776Cu32
-    pub lan: u32 = 0x6FB4F2u32
-    pub lan_knob: u32 = 0x111315u32
-    pub gauge: u32 = 0xF1F3F4u32
-    pub card_line: u32 = 0x2E3338u32
-    pub card_hover_line: u32 = 0x2E3338u32
-    pub card_radius: f32 = 8.0
-    pub button: u32 = 0x22262Au32
-    pub button_hover: u32 = 0x22262Au32
-    pub button_line: u32 = 0x2E3338u32
-    pub button_hover_line: u32 = 0xA3ABB2u32
-    pub button_face: u8 = BODY
-    pub button_radius: f32 = 5.0
-    pub primary: u32 = 0xF1F3F4u32
-    pub primary_text: u32 = 0x111315u32
-    pub quiet_hover_text: u32 = 0xA3ABB2u32
-    pub quiet_hover_line: u32 = 0xA3ABB2u32
-    /// Quiet buttons get a line below them instead of a box.
-    pub underline: bool = false
-    pub field: u32 = 0x111315u32
-    pub field_line: u32 = 0x2E3338u32
-    /// The bars at the top and bottom have their own background, and a line along the cards.
-    pub bars: bool = false
-    pub bar: u32 = 0x111315u32
-    pub bar_line: u32 = 0x111315u32
-    pub header_top: f32 = 20.0
-    pub header_bottom: f32 = 16.0
-    pub body_top: f32 = 0.0
-    pub body_bottom: f32 = 0.0
-    pub footer_bottom: f32 = 14.0
-    pub head: u8 = BAHNSCHRIFT
-}
-
-/// The look of a theme. Any other name gives the first one.
-pub fn load(name: str) -> Look {
-    if name != NAMES[1] { return Look {} }
-    Look {
-        bg: 0x191919u32, panel: 0x1C1C1Cu32, line: 0x3A3A3Au32, text: 0xE8E8E8u32, dim: 0x8F8F8Fu32
-        on: 0x3FB950u32, wait: 0xD29922u32, bad: 0xF85149u32, lan: 0xD4000Bu32, lan_knob: 0xFFFFFFu32, gauge: 0xD4000Bu32
-        card_line: 0x4D1215u32 // #47D4000B
-        card_hover_line: 0x930910u32 // #A6D4000B
-        card_radius: 10.0
-        button: 0x3D1719u32, button_hover: 0x531417u32
-        button_line: 0x6F0F14u32 // #73D4000B
-        button_hover_line: 0x6F0F14u32, button_face: SEMIBOLD, button_radius: 8.0
-        primary: 0xD4000Bu32, primary_text: 0xFFFFFFu32, quiet_hover_text: 0xE8E8E8u32, quiet_hover_line: 0xD4000Bu32, underline: true
-        field: 0x0A0A0Au32
-        field_line: 0x5C1216u32 // #59D4000B
-        bars: true, bar: 0x1C1C1Cu32
-        bar_line: 0x5A1014u32 // #59D4000B
-        header_top: 16.0, header_bottom: 14.0, body_top: 18.0, body_bottom: 8.0, footer_bottom: 8.0, head: BOLD
-    }
+    pub bg: u32 = 0u32, pub panel: u32 = 0u32, pub line: u32 = 0u32, pub text: u32 = 0u32, pub dim: u32 = 0u32
+    pub on: u32 = 0u32, pub wait: u32 = 0u32, pub bad: u32 = 0u32, pub lan: u32 = 0u32, pub lan_knob: u32 = 0u32, pub gauge: u32 = 0u32
+    /// The line of the text field that the keyboard is in.
+    pub focus: u32 = 0u32
+    pub card_line: u32 = 0u32, pub card_hover_line: u32 = 0u32, pub card_title: u32 = 0u32, pub card_radius: ui.CornerRadii = ui.CornerRadii {}
+    pub button: u32 = 0u32, pub button_hover: u32 = 0u32, pub button_line: u32 = 0u32, pub button_hover_line: u32 = 0u32
+    pub button_face: u8 = BODY, pub button_radius: ui.CornerRadii = ui.CornerRadii {}, pub primary: u32 = 0u32, pub primary_text: u32 = 0u32
+    /// Buttons without a background.
+    pub quiet_hover_text: u32 = 0u32, pub quiet_hover_line: u32 = 0u32, pub quiet_edge: [f32; 4] = [0.0, 0.0, 0.0, 0.0], pub quiet_radius: ui.CornerRadii = ui.CornerRadii {}
+    pub field: u32 = 0u32, pub field_line: u32 = 0u32
+    /// The bars at the top and bottom, and the space around what is in the bars and around the cards.
+    pub bar: u32 = 0u32, pub bar_line: u32 = 0u32, pub header_edge: [f32; 4] = [0.0, 0.0, 0.0, 0.0], pub footer_edge: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    pub header: ui.Insets = ui.Insets {}, pub body: ui.Insets = ui.Insets {}, pub footer: ui.Insets = ui.Insets {}
+    /// The font slot for titles.
+    pub head: u8 = BODY
 }

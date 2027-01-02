@@ -32,6 +32,8 @@ struct Saved {
     tools: std.Map<str, Own> = std.Map.new<str, Own>()
     @std.Json(omit_empty) custom: Vec<Custom> = []
     @std.Json(omit_empty) theme: Option<str> = .None
+    /// A theme that the user made, which goes before the built-in one.
+    @std.Json(omit_empty) own_theme: Option<str> = .None
     /// The last version whose What's new was shown.
     @std.Json(omit_empty) news_seen: Option<str> = .None
     /// Whether Check for updates gets betas. .None until the user chooses: then the installed version decides.
@@ -97,7 +99,7 @@ fn write(mut s: Settings) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.Io
 /// What changed here goes before what is in the file.
 fn merge(before: Saved, mine: Saved, file: Saved) -> Saved {
     let all = Saved {
-        custom: pick(before.custom, mine.custom, file.custom), theme: pick(before.theme, mine.theme, file.theme)
+        custom: pick(before.custom, mine.custom, file.custom), theme: pick(before.theme, mine.theme, file.theme), own_theme: pick(before.own_theme, mine.own_theme, file.own_theme)
         news_seen: pick(before.news_seen, mine.news_seen, file.news_seen), beta: pick(before.beta, mine.beta, file.beta)
     }
     let ids = mine.tools.keys()
@@ -138,8 +140,11 @@ pub fn remove(mut s: Settings, id: str) {
     let _ = s.now.tools.remove(id)
 }
 
-pub fn theme(s: Settings) -> str { (s.now.theme ?? v31nlaunch.look.NAMES[0]).clone() }
-pub fn use_theme(mut s: Settings, name: str) { s.now.theme = .Some(name.clone()) }
+/// The built-in theme that was used last, and the user's own theme, or an empty text.
+pub fn theme(s: Settings) -> str { (s.now.theme ?? "").clone() }
+pub fn own_theme(s: Settings) -> str { (s.now.own_theme ?? "").clone() }
+/// The built-in one stays noted next to the user's own, for when that is deleted.
+pub fn use_theme(mut s: Settings, name: str) { if name == v31nlaunch.themes.BUILT_IN[0] || name == v31nlaunch.themes.BUILT_IN[1] { s.now.theme = .Some(name.clone()); s.now.own_theme = .None } else { s.now.own_theme = .Some(name.clone()) } }
 pub fn news_seen(s: Settings) -> str { (s.now.news_seen ?? "").clone() }
 pub fn saw_news(mut s: Settings, version: str) { s.now.news_seen = .Some(version.clone()) }
 pub fn beta(s: Settings) -> Option<bool> { s.now.beta }

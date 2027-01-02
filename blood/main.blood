@@ -89,10 +89,10 @@ pub enum Then {
 pub struct Menu { pub items: Vec<Item>, pub x: f32, pub y: f32, pub above: f32 = 0.0, pub at: Option<u64> = .None, pub card: str = "" }
 
 /// line: there is a line above it.
-pub struct Item { pub text: str, pub run: Do, pub enabled: bool = true, pub line: bool = false, pub ticked: bool = false }
+pub struct Item { pub text: str, pub run: Do, pub enabled: bool = true, pub line: bool = false, pub ticked: bool = false, pub note: str = "" }
 
 /// What an item of a menu does. Most are about Menu.card.
-pub enum Do { Copy { text: str }, Page, Folder, Pin, Port, Edit, Remove, Hide, Show { tool: str }, Theme { name: str } }
+pub enum Do { Copy { text: str }, Page, Folder, Pin, Port, Edit, Remove, Hide, Show { tool: str }, Theme { name: str }, Themes }
 
 /// A text field in a question.
 pub struct Field { pub label: str, pub value: str, pub mistake: str = "", pub browse: bool = false }
@@ -117,6 +117,11 @@ pub struct State {
     pub stepping: bool = false
     pub menu: Option<Menu> = .None
     pub copied: bool = false
+    pub themes: Vec<v31nlaunch.themes.Theme> = v31nlaunch.themes.built_in()
+    /// The place of the theme in use in that list.
+    pub theme: u64 = 0
+    /// The window, which loads the fonts of a theme.
+    pub host: u64 = 0
     /// Getting the list of releases, and the file it goes to.
     pub update: Option<v31nlaunch.windows.Started> = .None
     /// What's new still has to show, once the window is open.
@@ -172,7 +177,7 @@ fn words(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: u
 
 /// What every kind of button shares. The look is inside the clickable box, because Blood shows a focused box as pressed.
 fn clickable(mut v: ui.View<Msg>, key: str, label: str, name: str, look: ui.Style, face: u8, color: u32, over: u32, move msg: Msg, enabled: bool = true) {
-    let box = v.style(ui.Style { border_w: 1.0, inherit_hover: true, pressed_opacity: .Some(PRESSED), focus_for: v.scope_id().child(key), ..look })
+    let box = v.style(ui.Style { border_w: if look.border_w > 0.0 { look.border_w } else { 1.0 }, inherit_hover: true, pressed_opacity: .Some(PRESSED), focus_for: v.scope_id().child(key), ..look })
     let ink = v.style(ui.Style { font: ui.Font.sized(13.0, face), color: .Some(rgb(color)), hover_color: .Some(rgb(over)), inherit_hover: true })
     v.row(key, ui.Box { w: .Hug }) { mut v =>
         if enabled { v.on_click(msg); v.cursor(.Pointer) }
@@ -183,18 +188,43 @@ fn clickable(mut v: ui.View<Msg>, key: str, label: str, name: str, look: ui.Styl
 
 fn button(l: v31nlaunch.look.Look, mut v: ui.View<Msg>, key: str, label: str, color: u32, move msg: Msg, enabled: bool = true) {
     let look = ui.Style {
-        pad: ui.Insets.xy(13.0, 6.0), radius: l.button_radius, bg: .Some(rgb(l.button)), hover_bg: .Some(rgb(l.button_hover))
+        pad: ui.Insets.xy(13.0, 6.0), radii: .Some(l.button_radius), bg: .Some(rgb(l.button)), hover_bg: .Some(rgb(l.button_hover))
         border: .Some(rgb(l.button_line)), hover_border: .Some(rgb(l.button_hover_line)), opacity: if enabled { 1.0 } else { DISABLED }
     }
     clickable(mut v, key, label, label, look, l.button_face, color, color, move msg, enabled)
 }
 
-/// A button without a box until the mouse is over it.
-/// shortcut: in KickRoCSS C# draws a line below it instead, which Blood has no border for.
+/// A button without a box until the mouse is over it. A theme can give it only some of the four lines. pad has room for a line of 1.
 fn quiet(l: v31nlaunch.look.Look, mut v: ui.View<Msg>, key: str, label: str, pad: ui.Insets, color: u32, move msg: Msg, face: u8 = BODY, name: str = "") {
-    let (edge, line) = (ui.Color.clear(), rgb(l.quiet_hover_line))
-    let look = ui.Style { pad, radius: if l.underline { 0.0 } else { l.button_radius }, border: .Some(edge), hover_border: .Some(line) }
-    clickable(mut v, key, label, if name.is_empty() { label } else { name }, look, face, color, if color == l.dim { l.quiet_hover_text } else { color }, move msg)
+    let (e, line, over) = (l.quiet_edge, rgb(l.quiet_hover_line), if color == l.dim { l.quiet_hover_text } else { color })
+    let room = ui.Insets { left: pad.left - 1.0 + e[0], top: pad.top - 1.0 + e[1], right: pad.right - 1.0 + e[2], bottom: pad.bottom - 1.0 + e[3] }
+    let called = if name.is_empty() { label } else { name }
+    if e[0] == e[1] && e[0] == e[2] && e[0] == e[3] && e[0] > 0.0 {
+        clickable(mut v, key, label, called, ui.Style { pad: room, radii: .Some(l.quiet_radius), border_w: e[0], border: .Some(ui.Color.clear()), hover_border: .Some(line) }, face, color, over, move msg)
+        return
+    }
+    let box = v.style(ui.Style { pressed_opacity: .Some(PRESSED), inherit_hover: true, focus_for: v.scope_id().child(key) })
+    let ink = v.style(ui.Style { font: ui.Font.sized(13.0, face), color: .Some(rgb(color)), hover_color: .Some(rgb(over)), inherit_hover: true })
+    let stroke = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(line), inherit_hover: true })
+    let tall: f32 = if face == ICONS { 13.0 } else { 17.0 }
+    let (w, h) = (v.measure_text(label, ui.Font.sized(13.0, face)) + room.left + room.right, tall + room.top + room.bottom)
+    v.row(key, ui.Box { w: .Hug }) { mut v =>
+        v.on_click(msg)
+        v.cursor(.Pointer)
+        v.stack("look", ui.Box { style: box, w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+            v.row("middle", ui.Box { h: .Fixed(h), pad: room }) { mut v => v.text("label", label, ink) }
+            lines(mut v, e, w, h, stroke)
+        }
+    }
+    v.describe_label(called)
+}
+
+/// The left, top, right and bottom line of a box, in a stack on top of what is in it.
+fn lines(mut v: ui.View<Msg>, e: [f32; 4], w: f32, h: f32, stroke: ui.StyleId) {
+    if e[0] > 0.0 { v.row("line left", ui.Box { h: .Fixed(h) }) { mut v => v.rect("line", ui.Box { style: stroke, w: .Fixed(e[0]), h: .Fixed(h) }) } }
+    if e[1] > 0.0 { v.col("line top", ui.Box { h: .Fixed(h) }) { mut v => v.rect("line", ui.Box { style: stroke, w: .Fixed(w), h: .Fixed(e[1]) }) } }
+    if e[2] > 0.0 { v.row("line right", ui.Box { h: .Fixed(h), justify: .End }) { mut v => v.rect("line", ui.Box { style: stroke, w: .Fixed(e[2]), h: .Fixed(h) }) } }
+    if e[3] > 0.0 { v.col("line bottom", ui.Box { h: .Fixed(h), justify: .End }) { mut v => v.rect("line", ui.Box { style: stroke, w: .Fixed(w), h: .Fixed(e[3]) }) } }
 }
 
 /// A quiet button with a symbol, and a name for screen readers.
@@ -229,6 +259,8 @@ fn gauge(l: v31nlaunch.look.Look, mut v: ui.View<Msg>, key: str, name: str, m: M
     }
 }
 
+fn framed(pad: ui.Insets, e: [f32; 4]) -> ui.Insets { ui.Insets { left: pad.left + e[0], top: pad.top + e[1], right: pad.right + e[2], bottom: pad.bottom + e[3] } }
+
 fn header(l: v31nlaunch.look.Look, s: State, mut v: ui.View<Msg>) {
     let online: u64 = 0
     let shared: u64 = 0
@@ -236,7 +268,7 @@ fn header(l: v31nlaunch.look.Look, s: State, mut v: ui.View<Msg>) {
         if c.phase == .Online { online += 1 }
         if c.phase == .Online && c.status.shared { shared += 1 }
     }
-    v.row("header", ui.Box { h: .Fixed(41.0 + l.header_top + l.header_bottom), pad: ui.Insets { left: 28.0, top: l.header_top, right: 28.0, bottom: l.header_bottom }, align: .Center }) { mut v =>
+    v.row("header", ui.Box { h: .Fixed(41.0 + l.header.top + l.header.bottom + l.header_edge[1] + l.header_edge[3]), pad: framed(l.header, l.header_edge), align: .Center }) { mut v =>
         words(mut v, "clock", s.clock, 34.0, l.head, l.text)
         v.col("day", ui.Box { w: .Hug, pad: ui.Insets { left: 16.0 } }) { mut v =>
             words(mut v, "date", s.date, 13.0, BODY, l.text)
@@ -256,10 +288,10 @@ fn header(l: v31nlaunch.look.Look, s: State, mut v: ui.View<Msg>) {
 
 fn card(l: v31nlaunch.look.Look, c: Card, at: u64, mut v: ui.View<Msg>, width: f32) {
     let t = c.tool
-    let box = v.style(ui.Style { radius: l.card_radius, border_w: 1.0, bg: .Some(rgb(l.panel)), border: .Some(rgb(l.card_line)), hover_border: .Some(rgb(l.card_hover_line)) })
+    let box = v.style(ui.Style { radii: .Some(l.card_radius), border_w: 1.0, bg: .Some(rgb(l.panel)), border: .Some(rgb(l.card_line)), hover_border: .Some(rgb(l.card_hover_line)) })
     let tile = v.style(ui.Style { radius: 7.0, bg: .Some(rgb(l.line)) })
     let dot = v.style(ui.Style { radius: 4.5, bg: .Some(rgb(match c.phase { .Online => l.on, .Starting | .Stopping => l.wait, .Failed => l.bad, .Offline => l.dim })) })
-    let name = v.style(ui.Style { font: ui.Font.sized(16.0, l.head), color: .Some(rgb(l.text)) })
+    let name = v.style(ui.Style { font: ui.Font.sized(16.0, l.head), color: .Some(rgb(l.card_title)) })
     let about = v.style(ui.Style { font: ui.Font.sized(12.0, BODY), color: .Some(rgb(l.dim)) })
     v.stack(t.id, ui.Box { style: box, w: .Fixed(width) }) { mut v =>
         v.on_right_click(.More { card: at, button: v.scope_id().child("corner").child("more"), mouse: true })
@@ -376,7 +408,7 @@ fn ask(l: v31nlaunch.look.Look, s: State, q: Question, mut v: ui.View<Msg>) {
             }
             if q.about is .Channel {
                 let beta = gets_betas(s)
-                let frame = v.style(ui.Style { radius: l.button_radius, border_w: 1.0, bg: .Some(rgb(l.field)), border: .Some(rgb(l.field_line)) })
+                let frame = v.style(ui.Style { radii: .Some(l.button_radius), border_w: 1.0, bg: .Some(rgb(l.field)), border: .Some(rgb(l.field_line)) })
                 v.spacer("above channel", .Fixed(1.0), .Fixed(8.0))
                 v.row("channel", ui.Box { style: frame, pad: ui.Insets.all(4.0) }) { mut v =>
                     choice(l, mut v, "stable", "Stable", !beta, .Beta { on: false })
@@ -388,7 +420,7 @@ fn ask(l: v31nlaunch.look.Look, s: State, q: Question, mut v: ui.View<Msg>) {
             for i in 0..q.fields.len() {
                 let f = q.fields[i]
                 let frame = v.style(ui.Style {
-                    radius: l.button_radius, border_w: 1.0, pad: ui.Insets.xy(9.0, 7.0), font: plain, color: .Some(rgb(l.text)), caret_ink: .Some(rgb(l.text))
+                    radii: .Some(l.button_radius), border_w: 1.0, pressed_border: .Some(rgb(l.focus)), pad: ui.Insets.xy(9.0, 7.0), font: plain, color: .Some(rgb(l.text)), caret_ink: .Some(rgb(l.text))
                     bg: .Some(rgb(l.field)), border: .Some(rgb(if f.mistake.is_empty() { l.field_line } else { l.bad }))
                 })
                 v.col_ix(i, ui.Box { pad: ui.Insets { top: if i == 0 { 18.0 } else { 10.0 } }, gap: 4.0 }) { mut v =>
@@ -400,7 +432,7 @@ fn ask(l: v31nlaunch.look.Look, s: State, q: Question, mut v: ui.View<Msg>) {
                 }
             }
             v.row("buttons", ui.Box { pad: ui.Insets { top: 20.0 }, gap: 8.0, justify: .End }) { mut v =>
-                let first = ui.Style { pad: ui.Insets.xy(13.0, 6.0), radius: l.button_radius, bg: .Some(rgb(l.primary)), border: .Some(rgb(l.button_line)), hover_border: .Some(rgb(l.button_hover_line)) }
+                let first = ui.Style { pad: ui.Insets.xy(13.0, 6.0), radii: .Some(l.button_radius), bg: .Some(rgb(l.primary)), border: .Some(rgb(l.button_line)), hover_border: .Some(rgb(l.button_hover_line)) }
                 for i in 0..q.buttons.len() {
                     if q.buttons[i].is_empty() { continue }
                     if i == 0 {
@@ -416,7 +448,7 @@ fn ask(l: v31nlaunch.look.Look, s: State, q: Question, mut v: ui.View<Msg>) {
 
 /// One of two choices next to each other.
 fn choice(l: v31nlaunch.look.Look, mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg) {
-    let box = v.style(ui.Style { radius: l.button_radius, bg: .Some(if on { rgb(l.line) } else { ui.Color.clear() }), focus_for: v.scope_id().child(key) })
+    let box = v.style(ui.Style { radii: .Some(l.button_radius), bg: .Some(if on { rgb(l.line) } else { ui.Color.clear() }), focus_for: v.scope_id().child(key) })
     let ink = v.style(ui.Style { font: ui.Font.sized(13.0, BODY), color: .Some(rgb(if on { l.text } else { l.dim })), hover_color: .Some(rgb(l.text)), inherit_hover: true })
     v.row(key, ui.Box { style: box, pad: ui.Insets.xy(12.0, 5.0), justify: .Center }) { mut v =>
         v.on_click(msg)
@@ -428,16 +460,18 @@ fn choice(l: v31nlaunch.look.Look, mut v: ui.View<Msg>, key: str, label: str, on
 }
 
 /// The menu that is open. A click outside it closes it.
-fn menu(l: v31nlaunch.look.Look, m: Menu, mut v: ui.View<Msg>) {
+fn menu(l: v31nlaunch.look.Look, themes: Vec<v31nlaunch.themes.Theme>, m: Menu, mut v: ui.View<Msg>) {
     let (width, height): (f32, f32) = (if m.items.view_of().any({ i => i.run is .Theme { .. } }) { 236.0 } else { 0.0 }, 10.0)
     for i in m.items {
-        width = std.num.max<f32>(width, v.measure_text(i.text, ui.Font.sized(13.0, BODY)) + 34.0)
+        let room = if i.run is .Theme { .. } { 346.0 - (if i.note.is_empty() { 0.0 } else { v.measure_text(i.note, ui.Font.sized(13.0, BODY)) + 16.0 }) } else { 4000.0 }
+        let own = if i.run is .Theme { .. } { 420.0 - room } else { 34.0 }
+        width = std.num.max<f32>(width, std.num.min<f32>(v.measure_text(i.text, ui.Font.sized(13.0, BODY)) + 2.0, room) + own)
         height += if i.line { 38.0 } else { 29.0 }
     }
     let left = std.num.max<f32>(0.0, std.num.min<f32>(m.x, v.width() - width))
     let top = if m.y + height > v.height() { std.num.max<f32>(0.0, m.y - m.above - height) } else { m.y }
     let behind = v.style(ui.Style { overlay: true, blocks_input: true })
-    let box = v.style(ui.Style { overlay: true, blocks_input: true, radius: l.card_radius, border_w: 1.0, pad: ui.Insets.all(5.0), bg: .Some(rgb(l.panel)), border: .Some(rgb(l.card_line)) })
+    let box = v.style(ui.Style { overlay: true, blocks_input: true, radii: .Some(l.card_radius), border_w: 1.0, pad: ui.Insets.all(5.0), bg: .Some(rgb(l.panel)), border: .Some(rgb(l.card_line)) })
     let line = v.style(ui.Style { bg: .Some(rgb(l.line)) })
     v.stack("menu", ui.Box { style: behind, w: .Fill, h: .Fill }) { mut v =>
         v.key(.Escape, ui.Mods {}, .Shut)
@@ -451,11 +485,11 @@ fn menu(l: v31nlaunch.look.Look, m: Menu, mut v: ui.View<Msg>) {
                     let item = m.items[i]
                     if item.line { v.row_ix(1000 + i, ui.Box { pad: ui.Insets.xy(8.0, 4.0) }) { mut v => v.rect("line", ui.Box { style: line, h: .Fixed(1.0) }) } }
                     let own = v.scope_id().child("item $i")
-                    let look = v.style(ui.Style { radius: l.button_radius, hover_bg: .Some(rgb(l.line)), bg: .Some(if m.at == .Some(i) { rgb(l.line) } else { ui.Color.clear() }), opacity: if item.enabled { 1.0 } else { DISABLED }, focus_for: own })
+                    let look = v.style(ui.Style { radii: .Some(l.button_radius), hover_bg: .Some(rgb(l.line)), bg: .Some(if m.at == .Some(i) { rgb(l.line) } else { ui.Color.clear() }), opacity: if item.enabled { 1.0 } else { DISABLED }, focus_for: own })
                     v.row("item $i", ui.Box { style: look, h: .Fixed(29.0), pad: ui.Insets.xy(12.0, 0.0), align: .Center }) { mut v =>
                         if item.enabled { v.on_click(.Pick { n: i }) }
                         if item.run is .Theme { name } {
-                            let sample = v31nlaunch.look.load(name)
+                            let sample = themes[theme_called(themes, name) ?? 0].look
                             let frame = v.style(ui.Style { border_w: 1.0, border: .Some(rgb(l.dim)) })
                             v.row("swatch", ui.Box { style: frame, w: .Fixed(38.0), h: .Fixed(18.0), pad: ui.Insets.all(1.0) }) { mut v =>
                                 let colours: [u32; 3] = [sample.bg, sample.line, sample.primary]
@@ -463,10 +497,12 @@ fn menu(l: v31nlaunch.look.Look, m: Menu, mut v: ui.View<Msg>) {
                             }
                             v.spacer("after", .Fixed(10.0), .Fixed(1.0))
                         }
-                        words(mut v, "text", item.text, 13.0, BODY, l.text)
-                        if item.ticked { v.spacer("gap", .Fill, .Fixed(1.0)); words(mut v, "tick", "\u{E73E}", 13.0, ICONS, l.text) }
+                        // The fixed height keeps a long name on one line, with "…" at the end.
+                        v.text_box("text", item.text, .Fill, .Fixed(17.0), v.style(ui.Style { font: ui.Font.sized(13.0, BODY), color: .Some(rgb(l.text)) }))
+                        if !item.note.is_empty() { v.spacer("before note", .Fixed(16.0), .Fixed(1.0)); words(mut v, "note", item.note, 13.0, BODY, l.wait) }
+                        if item.ticked { v.spacer("gap", .Fixed(12.0), .Fixed(1.0)); words(mut v, "tick", "\u{E73E}", 13.0, ICONS, l.text) }
                     }
-                    v.describe_label(item.text)
+                    v.describe_label(if item.note.is_empty() { item.text.clone() } else { "${item.text}, ${item.note}" })
                     v.describe(if item.enabled { ui.SELECTABLE } else { ui.DISABLED }, if item.ticked { "in use" } else { "" })
                 }
             }
@@ -497,7 +533,7 @@ fn first_answer() -> ui.Id { ui.key("window").child("ask").child("box").child("b
 
 fn footer(l: v31nlaunch.look.Look, s: State, mut v: ui.View<Msg>, narrow: bool) {
     let pad = ui.Insets.xy(if narrow { 7.0 } else { 13.0 }, 6.0)
-    v.row("footer", ui.Box { h: .Fixed(37.0 + l.footer_bottom), pad: ui.Insets { left: 16.0, top: 8.0, right: 20.0, bottom: l.footer_bottom }, align: .Center }) { mut v =>
+    v.row("footer", ui.Box { h: .Fixed(29.0 + l.footer.top + l.footer.bottom + l.footer_edge[1] + l.footer_edge[3]), pad: framed(l.footer, l.footer_edge), align: .Center }) { mut v =>
         let own = v.scope_id()
         quiet(l, mut v, "add", "Add a tool", pad, l.dim, .Add { button: own.child("add") })
         quiet(l, mut v, "scan", "Scan again", pad, l.dim, .Scan)
@@ -509,7 +545,7 @@ fn footer(l: v31nlaunch.look.Look, s: State, mut v: ui.View<Msg>, narrow: bool) 
         quiet(l, mut v, "build", "$TITLE v${v31nlaunch.updates.VERSION}${if narrow { "" } else { ", based on $BASED_ON" }}", pad, l.dim, .News { button: own.child("build"), once: false })
         let channel = if gets_betas(s) { "Beta" } else { "Stable" }
         quiet(l, mut v, "channel", if narrow { channel } else { "Channel: $channel" }, pad, l.dim, .Channel { button: own.child("channel") })
-        quiet(l, mut v, "theme", "Theme: ${v31nlaunch.settings.theme(s.settings)}", pad, l.dim, .Theme { button: own.child("theme") })
+        quiet(l, mut v, "theme", "Theme: ${short(s.themes[s.theme].name)}", pad, l.dim, .Theme { button: own.child("theme") })
         v.spacer("before", .Fixed(10.0), .Fixed(1.0))
         switch(l, mut v, "boot", "Open when I sign in", "Open when I sign in", s.boot, .Boot)
         v.spacer("after", .Fixed(10.0), .Fixed(1.0))
@@ -518,13 +554,38 @@ fn footer(l: v31nlaunch.look.Look, s: State, mut v: ui.View<Msg>, narrow: bool) 
     }
 }
 
+/// A long name has no room in the bar.
+fn short(name: str) -> str {
+    let (letters, cut) = (0u64, 0u64)
+    for i in 0..name.len() {
+        if name.byte(i) & 0xC0 == 0x80 { continue } // inside a letter
+        if letters == 19 { cut = i }
+        letters += 1
+    }
+    if letters > 20 { "${name[0..cut]}…" } else { name.clone() }
+}
+
+fn theme_called(themes: Vec<v31nlaunch.themes.Theme>, name: str) -> Option<u64> { for i in 0..themes.len() { if std.text.lower(themes[i].name) == std.text.lower(name) { return .Some(i) } }; .None }
+
+/// Reads the themes again. The one in use can have changed or be gone; then it is the built-in one used last.
+fn read_themes(mut s: State) needs { v31nlaunch.windows.Api, std.sys.Fs, ui.WindowHost } {
+    s.themes = v31nlaunch.themes.all(s.settings.folder)
+    v31nlaunch.themes.load_fonts(s.themes, 2, s.host)
+    s.theme = theme_called(s.themes, v31nlaunch.settings.own_theme(s.settings)) ?? theme_called(s.themes, v31nlaunch.settings.theme(s.settings)) ?? 0
+}
+
+fn theme_mistakes(s: State) -> Option<Question> {
+    let t = s.themes[s.theme]
+    if t.mistakes.is_empty() { .None } else { .Some(Question { title: "The theme ${t.name} has mistakes", text: std.text.join(t.mistakes, "\n") }) }
+}
+
 /// The theme in use. While the theme menu is open, the one that the mouse or keyboard is on.
 fn look_now(s: State, mut v: ui.View<Msg>) -> v31nlaunch.look.Look {
     if s.menu is .Some(m) {
-        for i in 0..m.items.len() { if m.items[i].run is .Theme { name } { if v.hover_within(menu_item(i)) { return v31nlaunch.look.load(name) } } }
-        if m.at is .Some(i) { if m.items[i].run is .Theme { name } { return v31nlaunch.look.load(name) } }
+        for i in 0..m.items.len() { if m.items[i].run is .Theme { name } { if v.hover_within(menu_item(i)) { return s.themes[theme_called(s.themes, name) ?? s.theme].look } } }
+        if m.at is .Some(i) { if m.items[i].run is .Theme { name } { return s.themes[theme_called(s.themes, name) ?? s.theme].look } }
     }
-    v31nlaunch.look.load(v31nlaunch.settings.theme(s.settings))
+    s.themes[s.theme].look
 }
 
 fn grid(l: v31nlaunch.look.Look, s: State, mut v: ui.View<Msg>, pinned: bool, across: u64, width: f32) {
@@ -542,18 +603,20 @@ fn grid(l: v31nlaunch.look.Look, s: State, mut v: ui.View<Msg>, pinned: bool, ac
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let l = look_now(s, mut v)
     let root = v.style(ui.Style { bg: .Some(rgb(l.bg)) })
-    let bar = v.style(ui.Style { bg: if l.bars { .Some(rgb(l.bar)) } else { .None } })
+    let bar = v.style(ui.Style { bg: .Some(rgb(l.bar)) })
     let edge = v.style(ui.Style { bg: .Some(rgb(l.bar_line)) })
-    let room = v.width() - 28.0 - BODY_RIGHT
+    let (whole, more) = (v.width(), std.num.max<f32>(0.0, l.body.right - 8.0))
+    let room = whole - l.body.left - more - BODY_RIGHT
     let columns = std.num.max<f32>(1.0, std.f32.floor(room / 285.0))
     let width = std.f32.round(room / columns - CARD_GAP)
     let narrow = v.width() - 36.0 < 1150.0
     let (shown, pinned) = (s.cards.view_of().any({ c => !c.hidden }), s.cards.view_of().any({ c => c.pinned && !c.hidden }))
     v.stack("window", ui.Box { h: .Fill }) { mut v =>
         v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
-            v.col("head", ui.Box { style: bar }) { mut v => header(l, s, mut v); if l.bars { v.rect("edge", ui.Box { style: edge, h: .Fixed(1.0) }) } }
-            if l.body_top > 0.0 { v.spacer("top", .Fixed(1.0), .Fixed(l.body_top)) }
-            v.scroll("body", ui.Box { h: .Fill, pad: ui.Insets { left: 28.0 }, gap: CARD_GAP }) { mut v =>
+            let (top, low) = (41.0 + l.header.top + l.header.bottom + l.header_edge[1] + l.header_edge[3], 29.0 + l.footer.top + l.footer.bottom + l.footer_edge[1] + l.footer_edge[3])
+            v.stack("head", ui.Box { style: bar, h: .Fixed(top) }) { mut v => header(l, s, mut v); lines(mut v, l.header_edge, whole, top, edge) }
+            if l.body.top > 0.0 { v.spacer("top", .Fixed(1.0), .Fixed(l.body.top)) }
+            v.scroll("body", ui.Box { h: .Fill, pad: ui.Insets { left: l.body.left, right: more }, gap: CARD_GAP }) { mut v =>
                 if !shown {
                     let quiet_text = v.style(ui.Style { font: ui.Font.sized(16.0, BODY), color: .Some(rgb(l.dim)) })
                     v.row("nothing", ui.Box { pad: ui.Insets { top: 120.0, right: 20.0 }, justify: .Center }) { mut v =>
@@ -567,10 +630,10 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                 }
                 grid(l, s, mut v, false, across, width)
             }
-            if l.body_bottom > 0.0 { v.spacer("bottom", .Fixed(1.0), .Fixed(l.body_bottom)) }
-            v.col("foot", ui.Box { style: bar }) { mut v => if l.bars { v.rect("edge", ui.Box { style: edge, h: .Fixed(1.0) }) }; footer(l, s, mut v, narrow) }
+            if l.body.bottom > 0.0 { v.spacer("bottom", .Fixed(1.0), .Fixed(l.body.bottom)) }
+            v.stack("foot", ui.Box { style: bar, h: .Fixed(low) }) { mut v => footer(l, s, mut v, narrow); lines(mut v, l.footer_edge, whole, low, edge) }
         }
-        if s.question is .Some(q) { ask(l, s, q, mut v) } else if s.menu is .Some(m) { menu(l, m, mut v) } else {
+        if s.question is .Some(q) { ask(l, s, q, mut v) } else if s.menu is .Some(m) { menu(l, s.themes, m, mut v) } else {
             v.key(.Escape, ui.Mods {}, .Desktop)
             v.key(.F { n: 5 }, ui.Mods {}, .Scan)
         }
@@ -611,7 +674,7 @@ fn react(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>, work: |mut State, Msg| 
 
 fn turn(mut s: State, at: u64) { if s.menu.take() is .Some(m) { m.at = .Some(at); s.menu = .Some(move m) } }
 
-fn work(mut s: State, msg: Msg) needs { v31nlaunch.tray.Api, std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.windows.Method, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Net } {
+fn work(mut s: State, msg: Msg) needs { ui.WindowHost, v31nlaunch.tray.Api, std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.windows.Method, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Net } {
     match msg {
         .Scan => { scan(mut s); look(mut s) }
         .Boot => {
@@ -653,8 +716,13 @@ fn work(mut s: State, msg: Msg) needs { v31nlaunch.tray.Api, std.Unsafe, v31nlau
             let _ = v31nlaunch.settings.save(mut s.settings) // or it shows once more next time
         }
         .Theme { .. } => {
-            let (items, now): (Vec<Item>, str) = ([], v31nlaunch.settings.theme(s.settings))
-            for name in v31nlaunch.look.NAMES { items.push(Item { text: name.clone(), run: .Theme { name: name.clone() }, ticked: name == now }) }
+            read_themes(mut s)
+            let items: Vec<Item> = []
+            for i in 0..s.themes.len() {
+                let (t, wrong) = (s.themes[i].name.clone(), s.themes[i].mistakes.len())
+                items.push(Item { text: t.clone(), run: .Theme { name: t }, ticked: i == s.theme, line: i == 2, note: if wrong == 0 { "" } else if wrong == 1 { "1 mistake" } else { "$wrong mistakes" } })
+            }
+            items.push(Item { text: "Open themes folder", run: .Themes, line: true })
             above_footer(mut s, move items, 0.62)
         }
         .Hidden { .. } => {
@@ -720,8 +788,21 @@ fn more(mut s: State, i: u64, right: bool) needs { std.Unsafe, v31nlaunch.window
 
 fn is_custom(s: State, id: str) -> bool { v31nlaunch.settings.added(s.settings).view_of().any({ c => c.id == id }) }
 
-fn pick(mut s: State, run: Do, tool: str) needs { std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.windows.Method, std.sys.Env, std.sys.Fs, std.sys.Clock } {
-    if run is .Theme { name } { v31nlaunch.settings.use_theme(mut s.settings, name); save_or_tell(mut s); return }
+fn pick(mut s: State, run: Do, tool: str) needs { ui.WindowHost, std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.windows.Method, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    if run is .Theme { name } {
+        v31nlaunch.settings.use_theme(mut s.settings, name)
+        read_themes(mut s)
+        if theme_mistakes(s) is .Some(q) { s.question = .Some(q.clone()) }
+        save_or_tell(mut s)
+        return
+    }
+    if run is .Themes {
+        let folder = v31nlaunch.themes.folder(s.settings.folder)
+        if folder.is_empty() { tell(mut s, "The themes folder was not opened", "It is a link to another computer."); return }
+        std.sys.Fs.make_dir_all(folder) catch { std.sys.IoError { kind, path } => { tell(mut s, "The themes folder could not be opened", v31nlaunch.settings.problem(kind, path)); return } }
+        open_folder(mut s, folder)
+        return
+    }
     if run is .Show { tool } { if place(s, tool) is .Some(i) { mark(mut s, i, false, s.cards[i].pinned) }; return }
     let .Some(i) = place(s, tool) else { return }
     match run {
@@ -1349,10 +1430,14 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         }
         // Blood uses its own font for one that is missing, such as the icons on Windows 10.
         let _ = sh.font(BODY, "Segoe UI", 0u8)
-        let _ = sh.font(v31nlaunch.look.BAHNSCHRIFT, "Bahnschrift", 0u8)
         let _ = sh.font(v31nlaunch.look.SEMIBOLD, "Segoe UI", 2u8)
-        let _ = sh.font(v31nlaunch.look.BOLD, "Segoe UI", 3u8)
         let _ = sh.font(ICONS, "Segoe Fluent Icons", 0u8)
+        state.host = sh.host_handle()
+        v31nlaunch.themes.load_fonts(state.themes, 0, state.host)
+        if !shot {
+            read_themes(mut state)
+            if theme_mistakes(state) is .Some(q) { state.waiting.push(q.clone()) }
+        }
         let scene = ui.Scene.open<Msg>(128, 960.0, 600.0)
         if !shot {
             for i in 0..state.cards.len() {

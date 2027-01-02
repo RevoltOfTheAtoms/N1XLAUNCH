@@ -332,7 +332,7 @@ fn real(folder: str, path: str, links: u64 = 0) -> Option<str> needs { v31nlaunc
     .Some(at)
 }
 
-fn is_plain(folder: str, path: str) -> bool needs { v31nlaunch.windows.Api } { real(folder, path) is .Some(_) }
+pub fn is_plain(folder: str, path: str) -> bool needs { v31nlaunch.windows.Api } { real(folder, path) is .Some(_) }
 
 fn is_file(folder: str, path: str) -> bool needs { v31nlaunch.windows.Api } {
     let .Some(file) = real(folder, path) else { return false }
