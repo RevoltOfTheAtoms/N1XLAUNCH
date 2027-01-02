@@ -1,5 +1,5 @@
 /// What the launcher asks Windows itself. Only open, start_hidden, end, bring_to_front,
-/// ask_to_close, copy, set_variable and sql change something.
+/// ask_to_close, copy, pick_file, set_variable and sql change something.
 namespace v31nlaunch.windows
 
 /// An app in the Start menu, with the program behind it when Windows knows that.
@@ -13,6 +13,10 @@ const CONTENTS: [u8; 16] = [0x19, 0x05, 0xF6, 0x94, 0x50, 0x28, 0x24, 0x49, 0xAA
 const ICON: [u8; 16] = [0x79, 0x8B, 0xC1, 0xBC, 0x16, 0xBA, 0x2F, 0x44, 0x80, 0xC4, 0x8A, 0x59, 0xC3, 0x0C, 0x46, 0x3B]
 /// System.Link.TargetParsingPath
 const TARGET: [u8; 20] = [0xFC, 0xB3, 0xB4, 0xB9, 0x51, 0x2B, 0x42, 0x4A, 0xB5, 0xD8, 0x32, 0x41, 0x46, 0xAF, 0xCF, 0x25, 2, 0, 0, 0]
+
+/// The task scheduler of Windows, and the kind of object to ask for.
+const SCHEDULER: [u8; 16] = [0x9F, 0x36, 0x87, 0x0F, 0xE5, 0xA4, 0xFC, 0x4C, 0xBD, 0x3E, 0x73, 0xE6, 0x15, 0x45, 0x72, 0xDD]
+const SCHEDULER_KIND: [u8; 16] = [0xC7, 0xA4, 0xAB, 0x2F, 0xA9, 0x4D, 0x13, 0x40, 0x96, 0x97, 0x20, 0xCC, 0x3F, 0xD4, 0x0F, 0x85]
 
 const NO_HANDLE: u64 = std.u64.MAX
 
@@ -82,11 +86,21 @@ pub extern service Api {
     fn lock_global(memory: u64) -> u64 = "GlobalLock"
     fn unlock_global(memory: u64) -> i32 = "GlobalUnlock"
     fn free_global(memory: u64) -> u64 = "GlobalFree"
+    fn choose_file(@ptr mut about: [u64]) -> i32 = "GetOpenFileNameW"
+    fn front_window() -> u64 = "GetForegroundWindow"
+    fn mouse(@ptr mut at: [i32]) -> i32 = "GetCursorPos"
+    fn to_window(window: u64, @ptr mut at: [i32]) -> i32 = "ScreenToClient"
+    fn room(window: u64, @ptr mut edges: [i32]) -> i32 = "GetClientRect"
+    fn window_dpi(window: u64) -> u32 = "GetDpiForWindow"
     fn write_text(to: u64, @ptr text: [u16], size: u64) = "RtlMoveMemory"
     fn set_variable(@ptr name: [u16], @ptr value: [u16]) -> i32 = "SetEnvironmentVariableW"
     fn message_box(window: u64, @ptr text: [u16], @ptr title: [u16], kind: u32) -> i32 = "MessageBoxW"
     fn open_path(@ptr path: [u16], access: u32, share: u32, security: u64, mode: u32, flags: u32, like: u64) -> u64 = "CreateFileW"
     fn ask_device(file: u64, code: u32, input: u64, input_size: u32, @ptr mut output: [u16], size: u32, mut used: u32, later: u64) -> i32 = "DeviceIoControl"
+    fn make_object(@ptr id: [u8], outer: u64, context: u32, @ptr iid: [u8], mut item: u64) -> i32 = "CoCreateInstance"
+    fn new_text(@ptr text: [u16]) -> u64 = "SysAllocString"
+    fn drop_text(text: u64) = "SysFreeString"
+    fn explain(flags: u32, source: u64, code: i32, language: u32, @ptr mut text: [u16], size: u32, more: u64) -> u32 = "FormatMessageW"
     fn about_memory(@ptr mut facts: [u64]) -> i32 = "GlobalMemoryStatusEx"
     fn take_memory(size: u64) -> u64 = "CoTaskMemAlloc"
     fn adapters(family: u32, flags: u32, reserved: u64, list: u64, mut size: u32) -> u32 = "GetAdaptersAddresses"
@@ -114,6 +128,11 @@ pub extern service Method {
     @indirect fn step(at: u64, statement: u64) -> i32
     @indirect fn first_number(at: u64, statement: u64, column: i32) -> i32
     @indirect fn finish(at: u64, what: u64) -> i32
+    @indirect fn connect(at: u64, this: u64, @ptr a: [u64], @ptr b: [u64], @ptr c: [u64], @ptr d: [u64]) -> i32
+    @indirect fn named(at: u64, this: u64, name: u64, mut item: u64) -> i32
+    @indirect fn is_enabled(at: u64, this: u64, mut on: i16) -> i32
+    @indirect fn register(at: u64, this: u64, name: u64, xml: u64, flags: i32, @ptr user: [u64], @ptr password: [u64], logon: i32, @ptr rights: [u64], mut task: u64) -> i32
+    @indirect fn delete_task(at: u64, this: u64, name: u64, flags: i32) -> i32
 }
 pub layer Live = { Api, Method }
 
@@ -548,6 +567,44 @@ pub fn copy(text: str) -> bool needs { Api } {
     false
 }
 
+/// Lets the user choose a file. Empty when nothing was chosen. folder is where it starts.
+pub fn pick_file(title: str, folder: str) -> str needs { std.Unsafe, Api } {
+    // The text that is filled in by Windows, then the ones it only reads.
+    let kinds = "Programs and scripts\0*.exe;*.bat;*.cmd;*.ps1;*.lnk\0All files\0*.*\0"
+    let room: u64 = 65536
+    let memory = Api.take_global(0x40, room + 8192) // cleared, and it stays in one place
+    if memory == 0 { return "" }
+    defer { let _ = Api.free_global(memory) }
+    let (filter, heading, start) = (wide(kinds), wide(title), wide(folder))
+    if filter.len() > 512 || heading.len() > 512 || start.len() > 2048 { return "" }
+    Api.write_text(memory + room, filter, filter.len() * 2)
+    Api.write_text(memory + room + 1024, heading, heading.len() * 2)
+    Api.write_text(memory + room + 2048, start, start.len() * 2)
+    let about: Vec<u64> = Vec.filled(19, 0) // OPENFILENAMEW, with its size first
+    about[0] = 152
+    about[1] = Api.front_window()
+    about[3] = memory + room
+    about[6] = memory
+    about[7] = room / 2
+    about[10] = memory + room + 2048
+    about[11] = memory + room + 1024
+    about[12] = 0x8180C // the file must exist, the folder of the launcher stays, and no box for read-only
+    if Api.choose_file(mut about) == 0 { "" } else { read(memory) }
+}
+
+/// Where the mouse is in the window in front, and how large that is.
+@derive(Copy) pub struct Mouse { pub x: f32, pub y: f32, pub width: f32, pub height: f32 }
+
+pub fn mouse() -> Mouse needs { Api } {
+    let window = Api.front_window()
+    let (at, edges): (Vec<i32>, Vec<i32>) = ([0, 0], [0, 0, 0, 0])
+    let _ = Api.mouse(mut at)
+    let _ = Api.to_window(window, mut at)
+    let _ = Api.room(window, mut edges)
+    let scale = std.num.max<u32>(Api.window_dpi(window), 96).to_f32() / 96.0
+    Mouse { x: at[0].to_f32() / scale, y: at[1].to_f32() / scale, width: edges[2].to_f32() / scale, height: edges[3].to_f32() / scale }
+}
+
 /// console: a black window with text, such as the one of a script.
 @derive(Copy) pub struct Window { pub id: u64, pub pid: u32, pub console: bool = false }
 
@@ -598,10 +655,8 @@ fn class(window: u64) -> str needs { Api } {
 /// Stops F11 from taking the launcher out of full screen. host is what Blood calls its window.
 pub fn no_f11(host: u64) needs { Api } { let _ = Api.title_bar(Api.blood_window(host), 0.0, 4, 0, 0) }
 
-/// Minimises the launcher itself.
-pub fn minimise() needs { Api } {
-    for w in open_windows() { if w.pid == Api.own_pid() { let _ = Api.show_window(w.id, 6) } }
-}
+/// The window behind a window of Blood.
+pub fn window_of(host: u64) -> u64 needs { Api } { Api.blood_window(host) }
 
 pub fn bring_to_front(window: u64) needs { Api } {
     if Api.is_minimised(window) != 0 { let _ = Api.show_window(window, 9) }
@@ -706,3 +761,61 @@ pub fn lan_address() -> str needs { std.Unsafe, Api } {
 
 fn link(at: u64) -> u64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u64>(at).read() }
 fn number(at: u64) -> u32 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u32>(at).read() }
+
+/// The folder with the tasks of Windows. Release it after use. Returns 0 and what went wrong when it cannot be opened.
+fn tasks() -> (u64, i32) needs { std.Unsafe, Api, Method } {
+    let (service, folder): (u64, u64) = (0, 0)
+    let _ = Api.start_com(0, 2)
+    let problem = Api.make_object(SCHEDULER, 0, 1, SCHEDULER_KIND, mut service)
+    if problem < 0 { return (0, problem) }
+    defer release(service)
+    let nothing: Vec<u64> = [0, 0, 0]
+    problem = Method.connect(method(service, 10), service, nothing, nothing, nothing, nothing)
+    if problem < 0 { return (0, problem) }
+    let root = Api.new_text(wide("\\"))
+    defer Api.drop_text(root)
+    problem = Method.named(method(service, 7), service, root, mut folder)
+    (folder, problem)
+}
+
+/// Whether there is a task with this name that is on.
+pub fn has_task(name: str) -> bool needs { std.Unsafe, Api, Method } {
+    let (folder, _) = tasks()
+    if folder == 0 { return false }
+    defer release(folder)
+    let (text, task): (u64, u64) = (Api.new_text(wide(name)), 0)
+    defer Api.drop_text(text)
+    if Method.named(method(folder, 13), folder, text, mut task) < 0 { return false }
+    defer release(task)
+    let on: i16 = 0
+    Method.is_enabled(method(task, 10), task, mut on) >= 0 && on != 0
+}
+
+/// Makes or replaces a task. An empty xml deletes it. only_check: Windows checks the xml and changes nothing.
+pub fn set_task(name: str, xml: str, only_check: bool = false) -> str needs { std.Unsafe, Api, Method } {
+    let (folder, problem) = tasks()
+    if folder == 0 { return explain(problem) }
+    defer release(folder)
+    let (text, content, task): (u64, u64, u64) = (Api.new_text(wide(name)), Api.new_text(wide(xml)), 0)
+    defer { Api.drop_text(text); Api.drop_text(content); if task != 0 { release(task) } }
+    if xml.is_empty() { return explain(Method.delete_task(method(folder, 15), folder, text, 0)) }
+    let nothing: Vec<u64> = [0, 0, 0]
+    explain(Method.register(method(folder, 16), folder, text, content, if only_check { 1 } else { 6 }, nothing, nothing, 3, nothing, mut task))
+}
+
+/// What an error of Windows means. Empty when it is none.
+fn explain(code: i32) -> str needs { Api } {
+    if code >= 0 { return "" }
+    let text: Vec<u16> = Vec.filled(512, 0)
+    let length = Api.explain(0x1200, 0, code, 0, mut text, 512, 0)
+    let found = std.sys.utf16_slice_to_utf8(text.slice(0, length.to_u64())) ?? ""
+    if found.is_empty() { "Windows gave error $code." } else { std.text.trim(found).clone() }
+}
+
+/// The program file of the launcher itself.
+pub fn own_path() -> str needs { Api } {
+    let process = Api.open_process(0x1000, 0, Api.own_pid())
+    defer { let _ = Api.close(process) }
+    let (text, size): (Vec<u16>, u32) = (Vec.filled(32768, 0), 32768)
+    if Api.process_path(process, 0, mut text, mut size) == 0 { "" } else { std.sys.utf16_slice_to_utf8(text.slice(0, size.to_u64())) ?? "" }
+}

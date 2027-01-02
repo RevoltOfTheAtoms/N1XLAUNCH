@@ -1,0 +1,296 @@
+/// The icon in the system tray, and how the launcher comes and goes: App.xaml.cs and MainWindow.Slide.cs in the C# version.
+///
+/// A window that nobody sees owns the icon. Windows calls tray() for each message to it, and that shows, hides or slides the
+/// launcher by itself, also while the launcher is hidden. What it has to remember is kept in properties of that window.
+namespace v31nlaunch.tray
+
+const SLIDE_MS: f64 = 380.0
+
+/// The messages to the tray window: from the icon, and from the launcher or a second one.
+const ICON: u32 = 0x8001
+const OPEN: u32 = 0x8002
+const HIDE: u32 = 0x8003
+const SLIDE: u32 = 0x8004
+
+/// Its timers: add the icon once more, and start a slide after the launcher is drawn.
+const AGAIN: u64 = 1
+const START: u64 = 2
+
+const UP: u64 = 1
+const DOWN: u64 = 2
+
+pub extern service Api {
+    fn make_window(extra: u32, @ptr kind: [u16], @ptr title: [u16], style: u32, x: i32, y: i32, w: i32, h: i32, parent: u64, menu: u64, program: u64, more: u64) -> u64 = "CreateWindowExW"
+    fn take_over(window: u64, what: i32, tell: std.ffi.CFn<fn(u64, u32, u64, u64) -> i64>) -> u64 = "SetWindowLongPtrW"
+    @c_symbol("v31nlaunch_tray")
+    fn tray_address() -> std.ffi.CFn<fn(u64, u32, u64, u64) -> i64>
+    fn on_change(from: u32, to: u32, library: u64, tell: std.ffi.CFn<fn(u64, u32, u64, i32, i32, u32, u32)>, pid: u32, thread: u32, flags: u32) -> u64 = "SetWinEventHook"
+    @c_symbol("v31nlaunch_front")
+    fn front_address() -> std.ffi.CFn<fn(u64, u32, u64, i32, i32, u32, u32)>
+    fn usual(window: u64, message: u32, a: u64, b: u64) -> i64 = "DefWindowProcW"
+    fn set_owner(window: u64, what: i32, owner: u64) -> u64 = "SetWindowLongPtrW"
+    fn find(@ptr kind: [u16], @ptr title: [u16]) -> u64 = "FindWindowW"
+    fn keep(window: u64, @ptr name: [u16], value: u64) -> i32 = "SetPropW"
+    fn kept(window: u64, @ptr name: [u16]) -> u64 = "GetPropW"
+    fn post(window: u64, message: u32, a: u64, b: u64) -> i32 = "PostMessageW"
+    fn send(window: u64, message: u32, a: u64, b: u64) -> i64 = "SendMessageW"
+    fn icon(what: u32, @ptr facts: [u64]) -> i32 = "Shell_NotifyIconW"
+    fn make_icon(@ptr picture: [u8], size: u32, icon: i32, version: u32, w: i32, h: i32, flags: u32) -> u64 = "CreateIconFromResourceEx"
+    fn screen_size(what: i32) -> i32 = "GetSystemMetrics"
+    fn message_called(@ptr name: [u16]) -> u32 = "RegisterWindowMessageW"
+    fn timer(window: u64, id: u64, milliseconds: u32, tell: u64) -> u64 = "SetTimer"
+    fn stop_timer(window: u64, id: u64) -> i32 = "KillTimer"
+    fn menu() -> u64 = "CreatePopupMenu"
+    fn add_to(menu: u64, flags: u32, id: u64, @ptr text: [u16]) -> i32 = "AppendMenuW"
+    fn choose(menu: u64, flags: u32, x: i32, y: i32, zero: i32, window: u64, area: u64) -> i32 = "TrackPopupMenu"
+    fn drop_menu(menu: u64) -> i32 = "DestroyMenu"
+    fn mouse(@ptr mut at: [i32]) -> i32 = "GetCursorPos"
+    fn show(window: u64, how: i32) -> i32 = "ShowWindow"
+    fn visible(window: u64) -> i32 = "IsWindowVisible"
+    fn in_front() -> u64 = "GetForegroundWindow"
+    fn to_front(window: u64) -> i32 = "SetForegroundWindow"
+    fn may_come_to_front(pid: u32) -> i32 = "AllowSetForegroundWindow"
+    fn move_to(window: u64, after: i64, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32 = "SetWindowPos"
+    fn monitor(window: u64, which: u32) -> u64 = "MonitorFromWindow"
+    fn about_monitor(monitor: u64, @ptr mut facts: [i32]) -> i32 = "GetMonitorInfoW"
+    fn setting(what: u32, a: u32, mut on: i32, save: u32) -> i32 = "SystemParametersInfoW"
+    fn cloak(window: u64, what: u32, @ptr on: [i32], size: u32) -> i32 = "DwmSetWindowAttribute"
+    fn next_frame() -> i32 = "DwmFlush"
+    fn frame_times(window: u64, @ptr mut facts: [u32]) -> i32 = "DwmGetCompositionTimingInfo"
+    fn clock(mut now: i64) -> i32 = "QueryPerformanceCounter"
+    fn clock_speed(mut each_second: i64) -> i32 = "QueryPerformanceFrequency"
+    fn ticks() -> u64 = "GetTickCount64"
+    fn sleep(milliseconds: u32) = "Sleep"
+    fn next_message(@ptr mut message: [u64], window: u64, from: u32, to: u32, remove: u32) -> i32 = "PeekMessageW"
+    fn handle(@ptr message: [u64]) -> i64 = "DispatchMessageW"
+    fn lock(security: u64, own: i32, @ptr name: [u16]) -> u64 = "CreateMutexW"
+    fn last_error() -> u32 = "GetLastError"
+}
+
+const ID: str = v31nlaunch.settings.ID
+
+/// A short plain text as Windows expects it. Windows can call tray() and front() while Blood draws, when nothing may take memory
+/// from the heap, so nothing in this file does after the start.
+fn wide(s: str) -> [u16; 40] {
+    let text: [u16; 40] = [0u16; 40]
+    for i in 0..std.num.min<u64>(s.len(), 39) { text[i] = s.byte(i).to_u16() }
+    text
+}
+
+fn named(end: str) -> [u16; 40] {
+    let text = wide(ID)
+    for i in 0..end.len() { text[ID.len() + i] = end.byte(i).to_u16() }
+    text
+}
+
+fn window() -> u64 needs { Api } { Api.find(wide("STATIC"), named(".Tray")) }
+
+/// False when the launcher is open already. That one comes to the front then.
+pub fn first() -> bool needs { Api } {
+    let _ = Api.lock(0, 1, named(".Single"))
+    if Api.last_error() != 183 { return true }
+    let _ = Api.may_come_to_front(0xFFFFFFFF)
+    let _ = Api.post(window(), OPEN, 0, 0)
+    false
+}
+
+/// The task for sign-in can run before the desktop exists; wait for the taskbar, at most 15 seconds.
+pub fn wait_for_desktop() needs { Api } {
+    for _ in 0..150 { if Api.find(wide("Shell_TrayWnd"), wide("")) != 0 { return } else { Api.sleep(100) } }
+}
+
+/// Adds the icon. app is the window of the launcher, which then has no button in the taskbar.
+pub fn add(app: u64, title: str, boot: bool) needs { Api } {
+    let tray = Api.make_window(0, wide("STATIC"), named(".Tray"), 0x80000000, 0, 0, 0, 0, 0, 0, 0, 0)
+    if tray == 0 { return }
+    let _ = Api.keep(tray, wide("app"), app)
+    let _ = Api.keep(tray, wide("icon"), picture(Api.screen_size(49)))
+    let _ = Api.keep(tray, wide("restarted"), Api.message_called(wide("TaskbarCreated")).to_u64())
+    let _ = Api.take_over(tray, -4, Api.tray_address())
+    let _ = Api.set_owner(app, -8, tray)
+    let _ = Api.send(app, 0x80, 0, Api.kept(tray, wide("icon")))
+    let _ = Api.send(app, 0x80, 1, picture(Api.screen_size(11)))
+    let _ = Api.on_change(3, 3, 0, Api.front_address(), 0, 0, 0)
+    show_icon(tray, 0, title)
+    // At sign-in Windows can be too busy to add the icon, and does not say so. Add it again.
+    if boot { let _ = Api.timer(tray, AGAIN, 20000, 0) }
+}
+
+/// Takes the icon away, or it stays until the mouse moves over it.
+pub fn remove() needs { Api } { show_icon(window(), 2, "") }
+
+/// Moves the launcher below the screen, so that it can slide up after it is drawn.
+pub fn prepare(app: u64) needs { Api } { if animated() { place(app, screen(app), 1.0) } }
+
+pub fn slide_in() needs { Api } { let _ = Api.post(window(), SLIDE, 0, 0) }
+
+/// Only the tray icon is left.
+pub fn hide() needs { Api } { let _ = Api.post(window(), HIDE, 0, 0) }
+
+fn picture(size: i32) -> u64 needs { Api } {
+    let bytes = v31nlaunch.icon.picture(size)
+    Api.make_icon(bytes, bytes.len().to_u32(), 1, 0x30000, size, size, 0)
+}
+
+/// what: 0 adds the icon, 2 removes it. The facts are a NOTIFYICONDATAW.
+fn show_icon(tray: u64, what: u32, title: str) needs { Api } {
+    let facts: [u64; 122] = [0u64; 122]
+    facts[0] = 976
+    facts[1] = tray
+    facts[2] = 1 + (7 << 32) // number 1, with a message, a picture and a text
+    facts[3] = ICON.to_u64()
+    facts[4] = Api.kept(tray, wide("icon"))
+    let name = wide(title)
+    for i in 0..40 { facts[5 + i / 4] = facts[5 + i / 4] | (name[i].to_u64() << (i % 4 * 16)) }
+    let _ = Api.icon(what, facts)
+}
+
+/// Windows calls this for each message to the tray window.
+@c_fn("v31nlaunch_tray")
+pub fn tray(tray: u64, message: u32, a: u64, b: u64) -> i64 needs { Api } {
+    let app = Api.kept(tray, wide("app"))
+    if message == ICON {
+        if b & 0xFFFF == 0x202 { pressed(tray, app) }
+        if b & 0xFFFF == 0x205 { ask(tray, app) }
+        return 0
+    }
+    if message == OPEN { bring_up(tray, app); return 0 }
+    if message == HIDE { put_away(tray, app); return 0 }
+    if message == SLIDE { slide_up(tray, app); return 0 }
+    if message == 0x113 {
+        let _ = Api.stop_timer(tray, a)
+        if AGAIN == a { show_icon(tray, 2, ""); show_icon(tray, 0, v31nlaunch.TITLE) }
+        if a == START && UP == Api.kept(tray, wide("slide")) { slide(tray, app, 1.0) }
+        return 0
+    }
+    if message != 0 && message.to_u64() == Api.kept(tray, wide("restarted")) { show_icon(tray, 0, v31nlaunch.TITLE) }
+    Api.usual(tray, message, a, b)
+}
+
+/// Windows calls this when another window comes to the front.
+@c_fn("v31nlaunch_front")
+pub fn front(_hook: u64, _event: u32, now: u64, _object: i32, _child: i32, _thread: u32, _time: u32) needs { Api } {
+    let tray = window()
+    let was = Api.kept(tray, wide("front"))
+    if was == Api.kept(tray, wide("app")) && now != was { let _ = Api.keep(tray, wide("left"), Api.ticks()) }
+    let _ = Api.keep(tray, wide("front"), now)
+}
+
+/// A click on the icon: slides the launcher away when it is in front, otherwise slides it up.
+fn pressed(tray: u64, app: u64) needs { Api } {
+    let now = Api.kept(tray, wide("slide"))
+    if now != 0 { let _ = Api.keep(tray, wide("slide"), if UP == now { DOWN } else { UP }); return }
+    // The click takes the focus away a moment before this runs.
+    let left = Api.kept(tray, wide("left"))
+    let in_front = Api.in_front() == app || left != 0 && Api.ticks() - left < 1000
+    if !in_front || Api.visible(app) == 0 { slide_up(tray, app); return }
+    if !animated() { put_away(tray, app); return }
+    let _ = Api.keep(tray, wide("slide"), DOWN)
+    slide(tray, app, 0.0)
+}
+
+fn ask(tray: u64, app: u64) needs { Api } {
+    let menu = Api.menu()
+    defer { let _ = Api.drop_menu(menu) }
+    let _ = Api.add_to(menu, 0, 1, wide("Open"))
+    let _ = Api.add_to(menu, 0, 2, wide("Close"))
+    let at: [i32; 2] = [0, 0]
+    let _ = Api.mouse(mut at)
+    let _ = Api.to_front(tray) // or the menu stays open after a click next to it
+    let chosen = Api.choose(menu, 0x180, at[0], at[1], 0, tray, 0)
+    if chosen == 1 { bring_up(tray, app) }
+    if chosen == 2 { let _ = Api.post(app, 0x10, 0, 0) }
+}
+
+fn bring_up(tray: u64, app: u64) needs { Api } {
+    end_slide(tray, app)
+    place(app, screen(app), 0.0)
+    hidden(app, false)
+    let _ = Api.show(app, 5)
+    let _ = Api.to_front(app)
+}
+
+fn put_away(tray: u64, app: u64) needs { Api } { end_slide(tray, app); let _ = Api.show(app, 0) }
+
+fn slide_up(tray: u64, app: u64) needs { Api } {
+    if !animated() { bring_up(tray, app); return }
+    // Hidden until it is below the screen, or it would flash at the top first.
+    hidden(app, true)
+    let _ = Api.show(app, 5)
+    place(app, screen(app), 1.0)
+    hidden(app, false)
+    let _ = Api.to_front(app)
+    let _ = Api.keep(tray, wide("slide"), UP)
+    // The launcher draws what has changed meanwhile, and then the slide begins.
+    let _ = Api.timer(tray, START, 50, 0)
+}
+
+/// Moves the launcher, from 0 at the top of the screen to 1 below it or back. Another click turns it around.
+fn slide(tray: u64, app: u64, first: f64) needs { Api } {
+    let (to, from, at): (u64, f64, f64) = (Api.kept(tray, wide("slide")), first, first)
+    let (start, speed): (i64, i64) = (0, 1)
+    let area = screen(app)
+    let _ = Api.clock_speed(mut speed)
+    let _ = Api.move_to(app, -1, 0, 0, 0, 0, 0x13) // above the taskbar
+    loop {
+        if Api.next_frame() != 0 { Api.sleep(5) }
+        let message: [u64; 6] = [0u64; 6]
+        while Api.next_message(mut message, tray, 0, 0, 1) != 0 { let _ = Api.handle(message) }
+        let wanted = Api.kept(tray, wide("slide"))
+        if wanted == 0 { return } // something else decided where it is now
+        if wanted != to { to = wanted; from = at; start = 0 }
+        // The time of the refresh, not of this line, keeps the steps even.
+        let now = frame()
+        if start == 0 { start = now; continue }
+        let t = std.num.clamp<f64>((now - start).to_f64() * 1000.0 / speed.to_f64() / SLIDE_MS, 0.0, 1.0)
+        at = from + ((if UP == to { 0.0 } else { 1.0 }) - from) * eased(t)
+        place(app, area, at)
+        if t >= 1.0 { break }
+    }
+    end_slide(tray, app)
+    if UP == to { return }
+    let _ = Api.show(app, 0)
+    place(app, area, 0.0)
+}
+
+/// Soft start and landing.
+fn eased(t: f64) -> f64 { t * t * (3.0 - 2.0 * t) }
+
+fn end_slide(tray: u64, app: u64) needs { Api } {
+    if Api.kept(tray, wide("slide")) == 0 { return }
+    let _ = Api.keep(tray, wide("slide"), 0)
+    let _ = Api.move_to(app, -2, 0, 0, 0, 0, 0x13)
+}
+
+/// The time of the last refresh of the screen.
+fn frame() -> i64 needs { Api } {
+    let facts: [u32; 73] = [0u32; 73] // DWM_TIMING_INFO
+    facts[0] = 292
+    if Api.frame_times(0, mut facts) == 0 { return facts[7].to_i64() | (facts[8].to_i64() << 32) }
+    let now: i64 = 0
+    let _ = Api.clock(mut now)
+    now
+}
+
+/// Windows Settings > Accessibility > Visual effects > Animation effects
+fn animated() -> bool needs { Api } { let on: i32 = 1; let _ = Api.setting(0x1042, 0, mut on, 0); on != 0 }
+
+/// The left, top, right and bottom of the screen that the launcher is on.
+fn screen(app: u64) -> [i32; 4] needs { Api } {
+    let facts: [i32; 10] = [0i32; 10]
+    facts[0] = 40
+    let _ = Api.about_monitor(Api.monitor(app, 2), mut facts)
+    [facts[1], facts[2], facts[3], facts[4]]
+}
+
+fn place(app: u64, area: [i32; 4], at: f64) needs { Api } {
+    let top = area[1] + std.f64.round((area[3] - area[1]).to_f64() * at).to_i32()
+    let _ = Api.move_to(app, 0, area[0], top, 0, 0, 0x15) // keep size, order and focus
+}
+
+/// Keeps a window that is open from being seen.
+fn hidden(app: u64, on: bool) needs { Api } { let _ = Api.cloak(app, 13, [if on { 1 } else { 0 }], 4) }
+
+test "a slide starts and lands softly" {
+    assert eased(0.0) == 0.0 && eased(0.5) == 0.5 && eased(1.0) == 1.0 && eased(0.1) < 0.05
+}

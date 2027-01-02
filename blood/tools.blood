@@ -130,6 +130,20 @@ pub fn find(move servers: Vec<Tool>, menu: Vec<v31nlaunch.windows.StartApp>, pat
     found
 }
 
+/// A tool that the user added by hand. With a port it is a server, and without one an app. lan is the option that sets its
+/// network address, with {host} in it.
+pub fn custom(id: str, name: str, path: str, port: u64, options: str, lan: str) -> Tool {
+    let (folder, _) = v31nlaunch.runner.split(path)
+    let server = port > 0
+    let shares = server && lan.contains("{host}")
+    Tool {
+        id: id.clone(), name: name.clone(), about: "Added by you", kind: if server { .Server } else { .App }, path: path.clone(), icon: path.clone()
+        program: if server { .Unknown } else { .File { path: path.clone() } }, windowed: !server, port, folder: folder.clone()
+        options: options.replace("{port}", "$port"), owner: if server { .Folder { path: folder } } else { .Unknown }
+        lan: if shares { .Options { text: lan.clone() } } else { .None }, note: if server { "No network option set" } else { "Managed inside the app" }
+    }
+}
+
 /// Gives each tool from a folder its own id and name. Anyone can publish a folder that looks like a well-known tool or app, so
 /// it must not take the card or settings of that one. saved: the ids with settings, and where the tool was that they are for.
 fn tell_apart(mut tools: Vec<Tool>, saved: std.Map<str, str>, exists: |str| -> bool) {
@@ -297,4 +311,11 @@ test "initials take the first letter of two words" {
     assert initials("LM Studio") == "LS"
     assert initials("Claude Code CLI") == "CC"
     assert initials("(x) y") == "XY"
+}
+
+test "a tool added by hand is a server when it has a port" {
+    let t = custom("custom-1", "Mine", "C:\\Tools\\run.bat", 8000, "--port {port}", "--host {host}")
+    assert t.kind == .Server && t.options == "--port 8000" && !t.windowed && t.lan is .Options { .. } && t.owner is .Folder { path } && v31nlaunch.runner.inside("C:\\Tools\\x.exe", path)
+    let app = custom("custom-2", "App", "C:\\Tools\\a.exe", 0, "", "--host {host}")
+    assert app.kind == .App && app.windowed && app.lan is .None && runs(app.program, "c:\\tools\\A.exe")
 }

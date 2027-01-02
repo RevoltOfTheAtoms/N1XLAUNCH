@@ -5,6 +5,10 @@ namespace v31nlaunch.runner
 /// made is the process to watch while a server starts.
 pub fn open(t: v31nlaunch.tools.Tool, home: str, lan: bool, copies: str, mut made: Option<v31nlaunch.windows.Started>) -> str needs { v31nlaunch.windows.Api, std.sys.Env, std.sys.Fs } {
     if t.path.starts_with("shell:") { return v31nlaunch.windows.open("${v31nlaunch.windows.windows_folder()}\\explorer.exe", t.path, home) }
+    // Windows opens PowerShell scripts in an editor instead of running them.
+    if t.windowed && v31nlaunch.script.is_powershell(t.path) {
+        return v31nlaunch.windows.open("${v31nlaunch.windows.windows_folder()}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"${t.path}\" ${t.options}", t.folder)
+    }
     if t.windowed { return v31nlaunch.windows.open(t.path, t.options, t.folder) }
     if t.kind == .Server {
         let file = ""
@@ -30,6 +34,14 @@ fn command(file: str, options: str, id: str, system: str) -> str {
     let shell = if v31nlaunch.script.is_powershell(file) { "\"$system\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -ExecutionPolicy Bypass -File " } else { "" }
     let mark = if id.is_empty() { "" } else { "set \"${v31nlaunch.checker.MARK}$id\"&" }
     "cmd.exe /d /s /c \"${mark}set \"PYTHONIOENCODING=utf-8\"&$shell\"$file\" $options > nul 2>&1 < nul\""
+}
+
+/// Whether a tool can get extra start options. A batch file that never uses %* would silently ignore them.
+pub fn takes_options(path: str) -> bool needs { v31nlaunch.windows.Api, std.sys.Fs } {
+    let name = std.text.ascii_lower_str(path)
+    if !name.ends_with(".bat") && !name.ends_with(".cmd") { return true }
+    let (folder, file) = split(path)
+    v31nlaunch.folders.read(folder, file).contains("%*")
 }
 
 /// Brings the window of a running tool to the front. False when it has none.
