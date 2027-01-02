@@ -1,13 +1,37 @@
-# N1XLaunch Dev in Blood
+<div align="center">
 
-An early rewrite of [N1XLaunch Dev](https://github.com/RevoltOfTheAtoms/N1XLAUNCH/tree/dev) in the [Blood](https://github.com/anomalyco/blood) language. The design stays the same.
-For now it finds AI apps in the Start menu and command-line agents, shows which apps are running, and opens, shows and stops them. It does not find tools in folders or on ports yet, and it does not save settings.
+<img src="docs/images/banner.svg" width="100%" alt="N1XLaunch Dev: same launcher, new blood. An early rewrite in the Blood language.">
 
-The C# version lives on the `dev` branch. This branch has no C# code.
+[Build it](#build) &nbsp;•&nbsp; [How far it is](#how-far-the-transfusion-is) &nbsp;•&nbsp; [The C# version](https://github.com/RevoltOfTheAtoms/N1XLAUNCH/tree/dev) &nbsp;•&nbsp; [The Blood language](https://github.com/anomalyco/blood)
+
+</div>
+
+N1XLaunch Dev finds the AI tools on your Windows PC and gives each one a card. This branch gives it a transfusion: the C# goes
+out, [Blood](https://github.com/anomalyco/blood) goes in, and the launcher should look and work the same afterwards.
+
+![The launcher in Blood with a card for each AI tool. Two are running and one is stopping.](docs/images/launcher.png)
+
+> [!NOTE]
+> This is an early version, and there is nothing to download yet. For daily use, get the
+> [C# version](https://github.com/RevoltOfTheAtoms/N1XLAUNCH/releases/latest).
+
+## How far the transfusion is
+
+| Works | Not yet |
+|---|---|
+| Finds AI apps in the Start menu, and command-line agents | Tools in folders, scripts and servers on a port |
+| Shows which apps are running | Sharing a tool on your network |
+| Opens, shows and stops them | Menus, pins and adding your own tools |
+| Asks before it runs a downloaded file | Saved settings, themes and updates |
+| Shows your IP address and free memory | The Copilot key |
+
+Some buttons for the right column are already on the screen, but do nothing yet.
+
+Stop asks an app to close first. If a window stays open, perhaps to ask about unsaved work, the app is left alone.
 
 ## Build
 
-Needs 64-bit Windows, Blood 0.0.30, LLVM and the Visual Studio C++ tools.
+You need 64-bit Windows, Blood 0.0.30, LLVM and the Visual Studio C++ tools.
 
 ```powershell
 cd blood
@@ -18,17 +42,38 @@ blood lint
 blood build n1xlaunch.main -o n1xlaunch.exe
 ```
 
-`n1xlaunch.exe --shot FILE` saves a picture of the window with sample data as raw BGRA pixels, 1920 x 1200. `n1xlaunch.exe --scan` lists the tools it finds.
+Two options help when you change something:
+
+- `n1xlaunch.exe --scan` lists the tools it finds.
+- `n1xlaunch.exe --shot FILE` saves a picture of the window with sample data, as raw BGRA pixels of 1920 x 1200.
+
+## Find your way in the code
+
+| File in `blood/` | What it does |
+|---|---|
+| `main.blood` | Draws the window and reacts to clicks |
+| `tools.blood` | Knows the AI tools and finds them |
+| `runner.blood` | Opens, shows and stops a tool |
+| `windows.blood` | Talks to Windows |
+
+The banner is drawn in code too. The N fills up as the rewrite gets further: move the two waves in
+[banner.svg](docs/images/banner.svg) up.
 
 ## Catch up with the C# version
+
+The C# version lives on the `dev` branch and keeps changing. This branch holds only Blood code, so changes are rewritten, not
+merged.
 
 1. See what changed since the last time: `git fetch origin`, then `git diff blood-dev...origin/dev`
 2. Write the changes that matter in `blood/`, and commit them.
 3. Mark them as done on `blood-dev` itself: `git merge -s ours origin/dev`, then push. If step 2 went through a pull request,
    do this after it is merged: squashing would erase the mark.
 
-Step 3 brings in no files. It only tells Git where to start the next time. Never use a normal merge here, because it
-brings C# files back. Never merge this branch into `dev` either: that would delete the C# version.
+Step 3 brings in no files. It only tells Git where to start the next time.
+
+> [!WARNING]
+> Never use a normal merge here, because it brings C# files back. Never merge this branch into `dev` either: that would delete
+> the C# version.
 
 ## License
 
