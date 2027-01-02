@@ -31,7 +31,6 @@ public static class Info
         if (t.Lan != LanMode.None) Row("LAN sharing", s.Online ? s.OnNetwork ? "On" : "Off" : lanWanted ? "On when started" : "Off");
         else if (t.Kind != Kind.Terminal) Row("LAN sharing", s.Online && s.OnNetwork ? "On, set by the tool itself" : t.LanNote);
         if (s.Online) Row("Running", Running(s.Pids));
-        if (File.Exists(Runner.LogFile(t))) Row("Log", Runner.LogFile(t));
         return (Directory.Exists(folder) ? folder : Directory.Exists(t.WorkDir) ? t.WorkDir : "", rows);
     }
 

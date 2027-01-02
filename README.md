@@ -95,7 +95,11 @@ Sharing makes a tool reachable by everyone on the network. Many of these tools h
 
 ## Files
 
-Settings, logs and script copies are in `%LOCALAPPDATA%\N1XLaunch`.
+Settings, script copies and the launcher's own errors (`errors.log`) are in `%LOCALAPPDATA%\N1XLaunch`.
+
+The launcher never saves what a tool prints, because that can be private, such as chats. When a tool stops with an error,
+run its script yourself to see the message. Older versions did save it, in the `logs` folder there. The launcher deletes
+those `.log` files when it opens, and the file of a tool that is still running the next time.
 
 For testing: `N1XLaunch.exe --scan`, `--info`, `--start ID`, `--stop ID`, `--lan ID on|off`, `--port ID NUMBER`, `--signin on|off`, with the output sent to a file.
 `--start` refuses a tool that the window would ask about first.
