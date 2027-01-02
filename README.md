@@ -75,7 +75,8 @@ blood run v31nlaunch.copilot.main -- --build-only
 & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DVersion=0.1.0 "/DFiles=$PWD\..\out" "/DKey=$env:LOCALAPPDATA\V31NLAUNCHDev\copilot-key" "/O$PWD\..\out" ..\installer\V31NLAUNCH.iss
 ```
 
-Each build makes a new certificate for the Copilot key helper.
+Each build makes a new certificate for the Copilot key helper. When winget installed Inno Setup, it is in
+`%LOCALAPPDATA%\Programs\Inno Setup 6` instead.
 
 ## Copilot key
 

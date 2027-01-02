@@ -39,17 +39,20 @@ fn set_up(only: bool) -> str needs { std.sys.Process, std.sys.Env, std.sys.Fs } 
     let (files, package) = ("$work\\files", "$work\\V31NLAUNCHKey.msix")
     for folder in ["Assets", "Public"] { std.sys.Fs.make_dir_all("$files\\$folder")? }
     for file in ["AppxManifest.xml", "Assets\\Logo44.png", "Assets\\Logo150.png", "Public\\readme.txt"] { let _ = std.sys.Fs.copy_file("key\\$file", "$files\\$file")? }
+    // Blood programs need it, and not every PC has it. The installer takes it from here too.
+    let _ = std.sys.Fs.copy_file("${std.os.env("SystemRoot") ?? "C:\\Windows"}\\System32\\vcruntime140.dll", "$files\\vcruntime140.dll")?
     let _ = run("blood", ["build", "v31nlaunch.key.main", "-o", "$files\\V31NLAUNCHKey.exe"], "The build failed.")?
     let _ = run("$sdk\\makeappx.exe", ["pack", "/o", "/d", files.clone(), "/p", package.clone()], "Packaging failed.")?
 
-    let made = powershell(certificate(), "The certificate could not be made.")?
-    let lines = made.lines()
-    if lines.len() != 2 { fail Stopped { why: "The certificate could not be made.\n$made" } }
-    let (mark, public) = (lines[0].trim(), lines[1].trim())
     let problem = ""
-    let _ = run("$sdk\\signtool.exe", ["sign", "/fd", "SHA256", "/sha1", mark.clone(), package.clone()], "Signing failed.") catch { Stopped { why } => { problem = why; "" } }
+    let made = powershell(certificate(), "The certificate could not be made.") catch { Stopped { why } => { problem = why; "" } }
+    let (lines, public) = (made.lines(), "")
+    if lines.len() == 2 {
+        public = lines[1].trim().clone()
+        let _ = run("$sdk\\signtool.exe", ["sign", "/fd", "SHA256", "/sha1", lines[0].trim().clone(), package.clone()], "Signing failed.") catch { Stopped { why } => { problem = why; "" } }
+    } else if problem.is_empty() { problem = "The certificate could not be made.\n$made" }
     // Without the private key, nobody can sign anything else that this PC would trust. Windows adds the public copy.
-    let _ = powershell("Remove-Item 'Cert:\\CurrentUser\\My\\$mark' -DeleteKey; Get-ChildItem Cert:\\CurrentUser\\CA | Where-Object Subject -eq 'CN=$ID' | Remove-Item"
+    let _ = powershell("Get-ChildItem Cert:\\CurrentUser\\My | Where-Object Subject -eq 'CN=$ID' | ForEach-Object { Remove-Item \"Cert:\\CurrentUser\\My\\$$($$_.Thumbprint)\" -DeleteKey }; Get-ChildItem Cert:\\CurrentUser\\CA | Where-Object Subject -eq 'CN=$ID' | Remove-Item"
         "The private key of the certificate could not be deleted. Remove CN=$ID under Personal in certmgr.msc.")?
     if !problem.is_empty() { fail Stopped { why: problem } }
     if only {

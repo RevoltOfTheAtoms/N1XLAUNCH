@@ -45,6 +45,7 @@ OutputBaseFilename={#Id}-{#Version}-x64-setup
 
 [Files]
 Source: "{#Files}\V31NLAUNCH.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Key}\files\vcruntime140.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Key}\V31NLAUNCHKey.msix"; Flags: dontcopy
 
