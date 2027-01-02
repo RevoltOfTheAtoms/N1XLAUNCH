@@ -6,4 +6,13 @@ Package {
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.tokens", source: .Blood }
     ]
+    // The Windows functions that windows.blood calls.
+    ffi: .Some { value: Ffi {
+        symbols: [
+            "@indirect", "CoInitializeEx", "CoTaskMemFree", "SHGetKnownFolderItem", "SHCreateItemFromParsingName", "GetObjectW"
+            "GetBitmapBits", "DeleteObject", "K32EnumProcesses", "OpenProcess", "QueryFullProcessImageNameW", "CloseHandle"
+            "GlobalMemoryStatusEx", "CoTaskMemAlloc", "GetAdaptersAddresses", "LoadLibraryExW", "FreeLibrary", "GetProcAddress"
+        ]
+        windows: Link { libs: ["ole32", "shell32", "kernel32", "gdi32", "iphlpapi"] }
+    } }
 }

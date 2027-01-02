@@ -1,0 +1,190 @@
+/// Which AI tools are installed, and whether one is running. It starts and changes nothing.
+/// The lists and rules come from src/Tools/KnownTools.cs, Discovery.cs and Checker.cs in the C# version.
+/// shortcut: finds Start menu apps and commands only, until tools in folders and on ports are added.
+namespace n1xlaunch.tools
+
+@derive(Copy, Eq) pub enum Kind { Server, App, Terminal }
+
+/// How to recognise a running app.
+pub enum Program {
+    Unknown
+    File { path: str }
+    /// An app from the Microsoft Store, or packaged like one. Its folder has a version in it, so only the ends are known.
+    Package { name: str, publisher: str }
+}
+
+pub struct Tool {
+    pub id: str
+    pub name: str
+    pub about: str
+    pub kind: Kind
+    /// What opens it: a program, or shell:AppsFolder\ID for a Start menu entry.
+    pub path: str
+    pub program: Program = .Unknown
+    /// Why it cannot be shared from here. Empty for a tool with a LAN switch.
+    pub note: str = ""
+    pub port: u64 = 0
+}
+
+struct App { names: Vec<str>, about: str }
+
+/// Desktop AI apps by their Start menu names, in the order of their cards. A * at the end stands for any ending.
+fn apps() -> Vec<App> {
+    [
+        App { names: ["Pinokio"], about: "Installs and runs AI apps" }
+        App { names: ["Hermes Agent"], about: "AI agent" }
+        App { names: ["OpenClaw"], about: "Personal AI assistant" }
+        App { names: ["LM Studio"], about: "Local model runner" }
+        App { names: ["Jan"], about: "Local model chat" }
+        App { names: ["GPT4All"], about: "Local model chat" }
+        App { names: ["AnythingLLM"], about: "Chat with documents" }
+        App { names: ["Msty*"], about: "Local model chat" }
+        App { names: ["Cherry Studio"], about: "Model chat" }
+        App { names: ["Open WebUI"], about: "Model chat" }
+        App { names: ["Stability Matrix"], about: "Image generation manager" }
+        App { names: ["Invoke", "Invoke Community Edition", "InvokeAI"], about: "Image generation" }
+        App { names: ["Claude"], about: "Claude desktop app" }
+        App { names: ["ChatGPT"], about: "ChatGPT desktop app" }
+        App { names: ["Codex"], about: "Coding agent" }
+        App { names: ["Copilot", "Microsoft Copilot"], about: "Microsoft assistant" }
+        App { names: ["Cursor"], about: "AI code editor" }
+        App { names: ["Windsurf"], about: "AI code editor" }
+        App { names: ["OpenCode"], about: "Coding agent" }
+    ]
+}
+
+/// Command-line agents: the command, and the name on the card.
+fn commands() -> Vec<(str, str)> {
+    [("claude", "Claude Code"), ("codex", "Codex CLI"), ("gemini", "Gemini CLI"), ("opencode", "OpenCode"), ("aider", "Aider")]
+}
+
+/// The installed tools. Each app and each command gets one card.
+/// path is the list of folders that Windows searches for commands.
+pub fn find(menu: Vec<n1xlaunch.windows.StartApp>, path: str, home: str, exists: |str| -> bool) -> Vec<Tool> {
+    let found: Vec<Tool> = []
+    for known in apps() {
+        for app in menu {
+            if !known.names.view_of().any({ n => fits(app.name, n) }) { continue }
+            let tool = Tool {
+                id: id(app.name), name: app.name.clone(), about: known.about.clone(), kind: .App
+                path: "shell:AppsFolder\\${app.id}", program: program(app), note: "Managed inside the app"
+            }
+            if !found.view_of().any({ t => t.id == tool.id || same(t.path, tool.path) }) { found.push(move tool) }
+        }
+    }
+    for (command, name) in commands() {
+        if on_path(command, path, home, exists) is .Some(file) {
+            found.push(Tool { id: "$command-cli", name: name.clone(), about: "Coding agent", kind: .Terminal, path: file, note: "Runs in a terminal" })
+        }
+    }
+    found
+}
+
+/// Whether one of the running programs is this app. A tool in a terminal has no status: its sessions are the user's own.
+pub fn is_running(t: Tool, running: Vec<str>) -> bool {
+    t.kind == .App && running.view_of().any({ path => runs(t.program, path) })
+}
+
+fn runs(p: Program, path: str) -> bool {
+    match p {
+        .Unknown => false
+        .File { path: file } => same(file, path)
+        .Package { name, publisher } => {
+            let parts = std.text.lower(path).split("\\")
+            let at = 0
+            for i in 0..parts.len() { if parts[i] == "windowsapps" { at = i + 1; break } }
+            if at == 0 || at + 1 >= parts.len() { return false }
+            let (start, end) = (std.text.lower("${name}_"), std.text.lower("_$publisher"))
+            let folder = parts[at].clone()
+            folder.len() >= start.len() + end.len() && folder.starts_with(start) && folder.ends_with(end)
+        }
+    }
+}
+
+/// The id of a packaged app is Name_publisher!App. The publisher always has 13 letters and digits.
+fn program(app: n1xlaunch.windows.StartApp) -> Program {
+    let bang = app.id.find("!") catch { NotFound {} => 0 }
+    if bang > 14 && app.id.byte(bang - 14) == '_' {
+        let publisher = app.id[bang - 13..bang]
+        if std.bytes.of_str(publisher).view_of().all({ b => is_plain(b) }) { return .Package { name: app.id[0..bang - 14].clone(), publisher: publisher.clone() } }
+    }
+    if app.target.is_empty() { .Unknown } else { .File { path: app.target.clone() } }
+}
+
+fn on_path(command: str, path: str, home: str, exists: |str| -> bool) -> Option<str> {
+    let folders = path.split(";")
+    folders.push("$home\\.local\\bin")
+    for quoted in folders {
+        let folder = quoted.replace("\"", "")
+        // Only full paths. Anything else depends on the folder that the launcher was started in.
+        if !folder.starts_with("\\\\") && !(folder.len() > 2 && folder.byte(1) == ':' && (folder.byte(2) == '\\' || folder.byte(2) == '/')) { continue }
+        for ending in [".exe", ".cmd"] {
+            let file = "$folder${if folder.ends_with("\\") { "" } else { "\\" }}$command$ending"
+            if exists(file) { return .Some(file) }
+        }
+    }
+    .None
+}
+
+fn same(a: str, b: str) -> bool { std.text.lower(a) == std.text.lower(b) }
+
+fn fits(name: str, known: str) -> bool {
+    if known.ends_with("*") { return std.text.lower(name).starts_with(std.text.lower(known[0..known.len() - 1])) }
+    same(name, known)
+}
+
+fn is_plain(b: u8) -> bool { b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' }
+
+/// "LM Studio" becomes lm-studio.
+fn id(name: str) -> str {
+    let out = ""
+    let gap = false
+    let small = std.text.lower(name)
+    for i in 0..small.len() {
+        if is_plain(small.byte(i)) { out.push(small[i..i + 1]); gap = false } else if !gap { out.push("-"); gap = true }
+    }
+    out
+}
+
+/// The letters on a card without an icon: "LM Studio" has LS.
+pub fn initials(name: str) -> str {
+    let out = ""
+    let start = true
+    let taken: u64 = 0
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if b == ' ' || b == '-' || b == '(' { start = true; continue }
+        if start && taken < 2 && is_plain(b) { out.push(std.text.upper(name[i..i + 1])); taken += 1 }
+        start = false
+    }
+    out
+}
+
+test "an app is found by its exact name and a command by its file" {
+    let menu: Vec<n1xlaunch.windows.StartApp> = [
+        n1xlaunch.windows.StartApp { name: "claude", id: "Claude_pzs8sxrjxfjjc!Claude", target: "" }
+        n1xlaunch.windows.StartApp { name: "Claude Notes", id: "other", target: "" }
+        n1xlaunch.windows.StartApp { name: "LM Studio", id: "lm", target: "C:\\LM\\LM Studio.exe" }
+        n1xlaunch.windows.StartApp { name: "MstyStudio", id: "msty", target: "" }
+    ]
+    let found = find(menu, "relative;\"C:\\Tools\";C:\\Other\\", "C:\\Users\\me", { f => f == "C:\\Other\\codex.cmd" || f == "relative\\claude.exe" || f == "C:\\Users\\me\\.local\\bin\\aider.exe" })
+    let ids: Vec<str> = []
+    for t in found { ids.push(t.id.clone()) }
+    assert on_path("codex", "C:/Tools", "", { f => f == "C:/Tools\\codex.exe" }) is .Some(_)
+    assert std.text.join(ids, " ") == "lm-studio mstystudio claude codex-cli aider-cli"
+}
+
+test "only the program itself counts as running" {
+    let packaged = Tool { id: "claude", name: "Claude", about: "", kind: .App, path: "", program: program(n1xlaunch.windows.StartApp { name: "Claude", id: "Claude_pzs8sxrjxfjjc!Claude", target: "" }) }
+    assert is_running(packaged, ["C:\\Program Files\\WindowsApps\\Claude_1.2.0_x64__pzs8sxrjxfjjc\\app\\claude.exe"])
+    assert !is_running(packaged, ["C:\\Users\\me\\.local\\bin\\claude.exe", "C:\\WindowsApps\\ClaudeX_1_x64__pzs8sxrjxfjjc\\a.exe", "C:\\WindowsApps\\Claude_1_x64__aaaaaaaaaaaaa\\a.exe"])
+    let plain = Tool { id: "lm", name: "LM", about: "", kind: .App, path: "", program: .File { path: "C:\\LM\\LM Studio.exe" } }
+    assert is_running(plain, ["c:\\lm\\lm studio.exe"])
+    assert !is_running(plain, ["C:\\LM\\LM Studio.exe.bak"])
+}
+
+test "initials take the first letter of two words" {
+    assert initials("LM Studio") == "LS"
+    assert initials("Claude Code CLI") == "CC"
+    assert initials("(x) y") == "XY"
+}

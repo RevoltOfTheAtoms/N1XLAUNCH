@@ -1,7 +1,7 @@
 # N1XLaunch Dev in Blood
 
 An early rewrite of [N1XLaunch Dev](https://github.com/RevoltOfTheAtoms/N1XLAUNCH/tree/dev) in the [Blood](https://github.com/anomalyco/blood) language. The design stays the same.
-For now it is one window with sample data: it does not find, start or stop any tools.
+For now it finds AI apps in the Start menu and command-line agents, and shows which apps are running. It does not find tools in folders or on ports yet, and it does not start or stop anything.
 
 The C# version lives on the `dev` branch. This branch has no C# code.
 
@@ -18,7 +18,7 @@ blood lint
 blood build n1xlaunch.main -o n1xlaunch.exe
 ```
 
-`n1xlaunch.exe --shot FILE` saves a picture of the window as raw BGRA pixels, 1920 x 1200.
+`n1xlaunch.exe --shot FILE` saves a picture of the window with sample data as raw BGRA pixels, 1920 x 1200. `n1xlaunch.exe --scan` lists the tools it finds.
 
 ## Catch up with the C# version
 

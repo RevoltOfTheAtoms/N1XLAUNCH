@@ -1,4 +1,4 @@
-/// A trial of the launcher window in Blood, with one sample tool. It starts and stops nothing.
+/// A trial of the launcher window in Blood. It shows the AI tools on this PC, and starts and stops nothing.
 /// Sizes and colours come from src/Themes/N1X.xaml, src/App.xaml and src/Window/MainWindow.xaml on the dev branch.
 namespace n1xlaunch
 
@@ -12,6 +12,7 @@ const TEXT: u32 = 0xF1F3F4u32
 const DIM: u32 = 0xA3ABB2u32
 const ON: u32 = 0x5CCB7Fu32
 const BAD: u32 = 0xF0776Cu32
+const WAIT: u32 = 0xE8B64Cu32
 const LAN: u32 = 0x6FB4F2u32
 const BUTTON: u32 = 0x22262Au32
 
@@ -23,9 +24,6 @@ const ICONS: u8 = 18u8
 /// Looks like the 0.7 in App.xaml: Blood mixes colours in linear light, WPF does not.
 const PRESSED: f32 = 0.5
 
-/// Sample data, until the trial lists real tools.
-const TOOL: str = "ComfyUI"
-
 const CARD_PAD_X: f32 = 16.0
 const CARD_PAD_Y: f32 = 16.0
 const CARD_GAP: f32 = 12.0
@@ -36,8 +34,37 @@ const BODY_RIGHT: f32 = 16.0
 const SWITCH_FONT: f32 = 13.0
 const STATUS_FONT: f32 = 13.0
 
-@derive(Copy, Eq) pub enum Msg { Lan, Boot, Close, Nothing }
-@derive(Copy) pub struct State { pub lan: bool = true, pub boot: bool = true }
+@derive(Copy, Eq) pub enum Msg { Lan, Boot, Close, Scan, Look, Nothing }
+
+pub struct Card {
+    pub tool: n1xlaunch.tools.Tool
+    pub online: bool = false
+    /// ImageId.none() shows the first letters of the name instead.
+    pub icon: ui.ImageId = ui.ImageId.none()
+}
+
+pub struct State {
+    pub cards: Vec<Card> = []
+    pub clock: str = ""
+    pub date: str = ""
+    pub lan: bool = false
+    pub boot: bool = false
+    pub ip: str = ""
+    pub gpu: Meter = Meter {}
+    pub ram: Meter = Meter {}
+    /// .None without an NVIDIA driver, or after a failed reading.
+    pub card: Option<n1xlaunch.windows.Gpu> = .None
+}
+
+/// A bar in the header. filled goes from 0 to 1.
+pub struct Meter { pub text: str = "Not available", pub filled: f32 = 0.0, pub low: bool = false }
+
+/// A made-up tool, so that pictures of the window show nobody's own tools.
+fn sample() -> State {
+    let tool = n1xlaunch.tools.Tool { id: "comfyui", name: "ComfyUI", about: "Node-based image generation", kind: .Server, path: "", port: 8188 }
+    State { cards: [Card { tool: move tool, online: true }], clock: "12:34", date: "Friday 1 January", lan: true, boot: true, ip: "192.0.2.10"
+        gpu: Meter { text: "4.0 of 16 GB", filled: 0.25 }, ram: Meter { text: "24.0 GB free", filled: 0.5 } }
+}
 
 fn rgb(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
 
@@ -92,87 +119,115 @@ fn switch(mut v: ui.View<Msg>, key: str, label: str, name: str, on: bool, move m
     v.describe_switch(on)
 }
 
-fn gauge(mut v: ui.View<Msg>, key: str, name: str, value: str, filled: f32) {
+fn gauge(mut v: ui.View<Msg>, key: str, name: str, m: Meter) {
     let rail = v.style(ui.Style { radius: 2.0, bg: .Some(rgb(LINE)) })
-    let bar = v.style(ui.Style { radius: 2.0, bg: .Some(rgb(TEXT)) })
+    let bar = v.style(ui.Style { radius: 2.0, bg: .Some(rgb(if m.low { WAIT } else { TEXT })) })
     v.col(key, ui.Box { w: .Fixed(190.0), gap: 5.0 }) { mut v =>
         v.row("words", ui.Box { justify: .SpaceBetween }) { mut v =>
             words(mut v, "name", name, 13.0, BODY, DIM)
-            words(mut v, "value", value, 13.0, BODY, TEXT)
+            words(mut v, "value", m.text, 13.0, BODY, TEXT)
         }
         v.row("rail", ui.Box { style: rail, h: .Fixed(4.0) }) { mut v =>
-            v.rect("bar", ui.Box { style: bar, w: .Fixed(190.0 * filled), h: .Fixed(4.0) })
+            v.rect("bar", ui.Box { style: bar, w: .Fixed(190.0 * m.filled), h: .Fixed(4.0) })
         }
     }
 }
 
-fn header(mut v: ui.View<Msg>) {
+fn header(s: State, mut v: ui.View<Msg>) {
+    let online: u64 = 0
+    let shared: u64 = 0
+    for c in s.cards {
+        if c.online { online += 1 }
+        if c.online && s.lan && c.tool.note.is_empty() { shared += 1 }
+    }
     v.row("header", ui.Box { h: .Fixed(77.0), pad: ui.Insets { left: 28.0, top: 20.0, right: 28.0, bottom: 16.0 }, align: .Center }) { mut v =>
-        words(mut v, "clock", "12:34", 34.0, HEAD, TEXT)
+        words(mut v, "clock", s.clock, 34.0, HEAD, TEXT)
         v.col("day", ui.Box { w: .Hug, pad: ui.Insets { left: 16.0 } }) { mut v =>
-            words(mut v, "date", "Friday 1 January", 13.0, BODY, TEXT)
-            words(mut v, "summary", "1 online, 1 shared on LAN", 13.0, BODY, DIM)
+            words(mut v, "date", s.date, 13.0, BODY, TEXT)
+            words(mut v, "summary", "$online online, $shared shared on LAN", 13.0, BODY, DIM)
         }
         v.spacer("gap", .Fill, .Fixed(1.0))
         v.row("right", ui.Box { w: .Hug, gap: 24.0, align: .Center }) { mut v =>
             v.row("ip", ui.Box { w: .Hug, gap: 10.0, align: .Center }) { mut v =>
                 words(mut v, "name", "Internal IP", 13.0, BODY, DIM)
-                quiet(mut v, "value", "192.0.2.10", ui.Insets.all(1.0), TEXT, .Nothing)
+                quiet(mut v, "value", s.ip, ui.Insets.all(1.0), TEXT, .Nothing)
             }
-            gauge(mut v, "gpu", "GPU memory", "4.0 of 16 GB", 0.25)
-            gauge(mut v, "ram", "Windows memory", "24.0 GB free", 0.5)
+            gauge(mut v, "gpu", "GPU memory", s.gpu)
+            gauge(mut v, "ram", "Windows memory", s.ram)
         }
     }
 }
 
-fn card(s: State, mut v: ui.View<Msg>, width: f32) {
+fn card(c: Card, lan: bool, mut v: ui.View<Msg>, width: f32) {
+    let t = c.tool
     let box = v.style(ui.Style { radius: 8.0, border_w: 1.0, bg: .Some(rgb(PANEL)), border: .Some(rgb(LINE)) })
     let tile = v.style(ui.Style { radius: 7.0, bg: .Some(rgb(LINE)) })
-    let dot = v.style(ui.Style { radius: 4.5, bg: .Some(rgb(ON)) })
+    let dot = v.style(ui.Style { radius: 4.5, bg: .Some(rgb(if c.online { ON } else { DIM })) })
     let name = v.style(ui.Style { font: ui.Font.sized(16.0, HEAD), color: .Some(rgb(TEXT)) })
     let about = v.style(ui.Style { font: ui.Font.sized(12.0, BODY), color: .Some(rgb(DIM)) })
-    v.stack("card", ui.Box { style: box, w: .Fixed(width) }) { mut v =>
+    v.stack(t.id, ui.Box { style: box, w: .Fixed(width) }) { mut v =>
         v.col("content", ui.Box { pad: ui.Insets.xy(CARD_PAD_X + 1.0, CARD_PAD_Y + 1.0), gap: ROW_GAP }) { mut v =>
             // The right side stays free for the two small buttons.
             v.row("top", ui.Box { h: .Fixed(36.0), gap: ICON_GAP, align: .Center, pad: ui.Insets { right: 52.0 } }) { mut v =>
-                v.row("tile", ui.Box { style: tile, w: .Fixed(36.0), h: .Fixed(36.0), align: .Center, justify: .Center }) { mut v =>
-                    words(mut v, "initials", "C", 15.0, HEAD, TEXT)
+                if c.icon.is_none() {
+                    v.row("tile", ui.Box { style: tile, w: .Fixed(36.0), h: .Fixed(36.0), align: .Center, justify: .Center }) { mut v =>
+                        words(mut v, "initials", n1xlaunch.tools.initials(t.name), 15.0, HEAD, TEXT)
+                    }
+                } else {
+                    v.image("icon", ui.Size { w: 36.0, h: 36.0 }, c.icon)
+                    v.decorative()
                 }
                 v.col("names", ui.Box {}) { mut v =>
-                    v.text_box("name", TOOL, .Fill, .Hug, name)
+                    v.text_box("name", t.name, .Fill, .Hug, name)
                     // The fixed height keeps it on one line, with "…" when it does not fit.
-                    v.text_box("about", "Node-based image generation", .Fill, .Fixed(16.0), about)
+                    v.text_box("about", t.about, .Fill, .Fixed(16.0), about)
                 }
             }
             v.row("status", ui.Box { h: .Fixed(20.0), gap: 8.0, align: .Center }) { mut v =>
-                v.rect("dot", ui.Box { style: dot, w: .Fixed(9.0), h: .Fixed(9.0) })
-                words(mut v, "text", "Online, port 8188", STATUS_FONT, BODY, TEXT)
+                if t.kind != .Terminal {
+                    v.rect("dot", ui.Box { style: dot, w: .Fixed(9.0), h: .Fixed(9.0) })
+                    words(mut v, "text", status(c), STATUS_FONT, BODY, TEXT)
+                }
             }
             v.row("actions", ui.Box { h: .Fixed(29.0), gap: 6.0, align: .Center }) { mut v =>
                 // The buttons have the same names on every card. This tells a screen reader which tool they are for.
-                switch(mut v, "lan", if s.lan { "On LAN" } else { "Local only" }, "Share on LAN", s.lan, .Lan)
-                v.describe(0u8, TOOL)
+                if t.note.is_empty() {
+                    switch(mut v, "lan", if lan { "On LAN" } else { "Local only" }, "Share on LAN", lan, .Lan)
+                    v.describe(0u8, t.name)
+                } else { words(mut v, "note", t.note, 12.0, BODY, DIM) }
                 v.spacer("gap", .Fill, .Fixed(1.0))
-                button(mut v, "stop", "Stop", BAD, .Nothing)
-                v.describe(0u8, TOOL)
-                button(mut v, "open", "Open", TEXT, .Nothing)
-                v.describe(0u8, TOOL)
+                if c.online {
+                    button(mut v, "stop", "Stop", BAD, .Nothing)
+                    v.describe(0u8, t.name)
+                }
+                button(mut v, "open", action(c), TEXT, .Nothing)
+                v.describe(0u8, t.name)
             }
         }
         v.row("corner", ui.Box { justify: .End, pad: ui.Insets { top: CARD_PAD_Y - 3.0, right: CARD_PAD_X - 5.0 } }) { mut v =>
             symbol(mut v, "info", "\u{E946}", "Info", .Nothing)
-            v.describe(0u8, TOOL)
+            v.describe(0u8, t.name)
             symbol(mut v, "more", "\u{E712}", "More options", .Nothing)
-            v.describe(0u8, TOOL)
+            v.describe(0u8, t.name)
         }
     }
+}
+
+fn status(c: Card) -> str {
+    if c.tool.kind == .Server { return if c.online { "Online, port ${c.tool.port}" } else { "Offline, port ${c.tool.port}" } }
+    if c.online { "Running" } else { "Offline" }
+}
+
+fn action(c: Card) -> str {
+    if c.tool.kind == .Server { return if c.online { "Open" } else { "Start" } }
+    if c.online { "Show" } else { "Open" }
 }
 
 fn footer(s: State, mut v: ui.View<Msg>, narrow: bool) {
     let pad = ui.Insets.xy(if narrow { 7.0 } else { 13.0 }, 6.0)
     v.row("footer", ui.Box { h: .Fixed(51.0), pad: ui.Insets { left: 16.0, top: 8.0, right: 20.0, bottom: 14.0 }, align: .Center }) { mut v =>
         quiet(mut v, "add", "Add a tool", pad, DIM, .Nothing)
-        quiet(mut v, "scan", "Scan again", pad, DIM, .Nothing)
+        quiet(mut v, "scan", "Scan again", pad, DIM, .Scan)
         quiet(mut v, "update", "Check for updates", pad, DIM, .Nothing)
         v.spacer("gap", .Fill, .Fixed(1.0))
         quiet(mut v, "build", "Dev v1.2.0", pad, DIM, .Nothing)
@@ -193,27 +248,94 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let width = std.f32.round(room / columns - CARD_GAP)
     let narrow = v.width() - 36.0 < 1150.0
     v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
-        header(mut v)
-        v.col("body", ui.Box { h: .Fill, pad: ui.Insets { left: 28.0 } }) { mut v => card(s, mut v, width) }
+        header(s, mut v)
+        v.scroll("body", ui.Box { h: .Fill, pad: ui.Insets { left: 28.0 }, gap: CARD_GAP }) { mut v =>
+            if s.cards.is_empty() {
+                let quiet_text = v.style(ui.Style { font: ui.Font.sized(16.0, BODY), color: .Some(rgb(DIM)) })
+                v.row("nothing", ui.Box { pad: ui.Insets { top: 120.0, right: 20.0 }, justify: .Center }) { mut v =>
+                    v.text("text", "No AI tools found. Install one and choose Scan again at the bottom.", quiet_text)
+                }
+            }
+            let across = columns.to_u64()
+            loop (first: u64 = 0) {
+                if first >= s.cards.len() { break }
+                v.row_ix(first, ui.Box { gap: CARD_GAP }) { mut v =>
+                    for i in first..std.num.min(first + across, s.cards.len()) { card(s.cards[i], s.lan, mut v, width) }
+                }
+                continue(first + across)
+            }
+        }
         footer(s, mut v, narrow)
     }
 }
 
-pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+/// What happens on a click or when it is time to look again. look and scan ask Windows.
+fn react(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>, look: |mut State| -> (), scan: |mut State| -> ()) {
     match msg {
         .Lan => s.lan = !s.lan
         .Boot => s.boot = !s.boot
         .Close => cmds.quit()
+        .Scan => { scan(mut s); look(mut s) }
+        .Look => { look(mut s); cmds.after(std.time.seconds(2), .Look) }
         .Nothing => {}
     }
-    move cmds
 }
 
-/// Opens the window. With --shot FILE it saves one frame as raw BGRA pixels instead, without showing a window.
+/// Finds the tools again. A tool that was already there keeps its icon.
+/// shortcut: a tool that is new since the launcher opened shows letters, until icons can be loaded while the window is open.
+fn scan(mut s: State) needs { std.Unsafe, n1xlaunch.windows.Api, n1xlaunch.windows.Method, std.sys.Env, std.sys.Fs } {
+    let (path, home) = (std.os.env("PATH") ?? "", std.os.env("USERPROFILE") ?? "")
+    let found = n1xlaunch.tools.find(n1xlaunch.windows.start_menu(), path, home, { f => std.sys.Fs.exists(f) ?? false })
+    let old = std.mem.take(mut s.cards)
+    for t in move found {
+        let icon = ui.ImageId.none()
+        for c in old { if c.tool.id == t.id { icon = c.icon } }
+        s.cards.push(Card { tool: move t, icon })
+    }
+}
+
+/// Checks the clock, the memory, the address and which tools are running.
+fn look(mut s: State) needs { std.Unsafe, n1xlaunch.windows.Api, n1xlaunch.windows.Method, std.sys.Clock } {
+    let running = n1xlaunch.windows.running()
+    for i in 0..s.cards.len() { s.cards[i].online = n1xlaunch.tools.is_running(s.cards[i].tool, running) }
+    let now = std.time.local(std.sys.Clock.wall()) ?? std.time.utc(std.sys.Clock.wall())
+    s.clock = "${two(now.time.hour.to_u64())}:${two(now.time.minute.to_u64())}"
+    s.date = "${std.time.weekday_long(std.time.weekday(now.date))} ${now.date.day.to_u64()} ${std.time.month_long(now.date.month)}"
+    let ip = n1xlaunch.windows.lan_address()
+    s.ip = if ip.is_empty() { "Not connected" } else { ip }
+    s.ram = if n1xlaunch.windows.free_memory() is .Some(m) { free(m) } else { Meter {} }
+    s.gpu = Meter {}
+    if s.card.is_none() { s.card = n1xlaunch.windows.gpu() }
+    if s.card is .Some(card) {
+        if n1xlaunch.windows.used_memory(card) is .Some(m) { s.gpu = used(m) } else { n1xlaunch.windows.let_go(card); s.card = .None }
+    }
+}
+
+/// Large models stop loading when little is left, so the bar changes colour below 8 GB.
+fn free(m: n1xlaunch.windows.Amount) -> Meter {
+    Meter { text: "${std.text.fmt_f64_fixed(gb(m.part), 1)} GB free", filled: (1.0 - gb(m.part) / gb(m.all)).to_f32(), low: gb(m.part) < 8.0 }
+}
+
+fn used(m: n1xlaunch.windows.Amount) -> Meter {
+    Meter { text: "${std.text.fmt_f64_fixed(gb(m.part), 1)} of ${std.text.fmt_f64_fixed(gb(m.all), 0)} GB", filled: (gb(m.part) / gb(m.all)).to_f32() }
+}
+
+fn gb(bytes: u64) -> f64 { bytes.to_f64() / 1073741824.0 }
+
+fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// Opens the window. With --scan it lists the tools it finds instead. With --shot FILE it saves one picture of the window with
+/// made-up data as raw BGRA pixels, without showing a window.
 pub fn main() -> u8 fails { std.sys.IoError } {
-    provide { ui.WindowHost, std.sys.Host } {
+    provide { ui.WindowHost, std.sys.Host, std.Unsafe, n1xlaunch.windows.Live } {
         let args = std.os.args()
         let shot = args.len() == 2 && args[0] == "--shot"
+        let state = if shot { sample() } else { State {} }
+        if !shot { scan(mut state); look(mut state) }
+        if args.len() == 1 && args[0] == "--scan" {
+            for c in state.cards { std.sys.Stdio.write_out("${c.tool.id} ${if c.online { "online" } else { "offline" }} ${c.tool.path}\n")? }
+            return 0u8
+        }
         let mode: ui.SurfaceMode = if shot { .Headless {} } else { .Standard {} }
         let sh = ui.Window.open(960.0, 600.0, TITLE, ui.tokens.Theme.Dark, mode)
         if !sh.is_open() { return 2u8 }
@@ -222,10 +344,15 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         let _ = sh.font(BODY, "Segoe UI", 0u8)
         let _ = sh.font(HEAD, "Bahnschrift", 0u8)
         let _ = sh.font(ICONS, "Segoe Fluent Icons", 0u8)
-        let state = State {}
         let scene = ui.Scene.open<Msg>(128, 960.0, 600.0)
         if !shot {
-            sh.run_with(mut scene, mut state, 16u64, draw, on)
+            for i in 0..state.cards.len() {
+                let size = n1xlaunch.windows.ICON_SIZE
+                let pixels = n1xlaunch.windows.icon(state.cards[i].tool.path)
+                if !pixels.is_empty() { state.cards[i].icon = sh.upload_image(pixels, size, size) }
+            }
+            ui.dispatch_with(mut scene, mut state, .Look, draw) { mut s, move msg, move cmds => react(mut s, msg, mut cmds, { mut s => look(mut s) }, { mut s => scan(mut s) }); move cmds }
+            sh.run_with(mut scene, mut state, 16u64, draw) { mut s, move msg, move cmds => react(mut s, msg, mut cmds, { mut s => look(mut s) }, { mut s => scan(mut s) }); move cmds }
             return 0u8
         }
         let kind = scene.step_host_with(state, mut sh, draw)
@@ -239,13 +366,22 @@ pub fn main() -> u8 fails { std.sys.IoError } {
     }
 }
 
-test "the LAN switch changes its text" {
-    let s = State {}
+test "the LAN switch turns sharing off" {
+    let s = sample()
     let w = ui.Scene.open<Msg>(128, 960.0, 600.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    let lan = ui.key("root").child("body").child("card").child("content").child("actions").child("lan")
+    let lan = ui.key("root").child("body").index(0).child("comfyui").child("content").child("actions").child("lan")
     assert w.rect_of(lan) is .Some(_)
-    w.input_with(mut s, .Activate { id: lan }, draw, on)
+    w.input_with(mut s, .Activate { id: lan }, draw) { mut s, move msg, move cmds => react(mut s, msg, mut cmds, { mut _s => {} }, { mut _s => {} }); move cmds }
     assert !s.lan
+}
+
+test "the memory bars show gigabytes and how full they are" {
+    let g: u64 = 1073741824
+    let ram = free(n1xlaunch.windows.Amount { part: 6 * g, all: 24 * g })
+    assert ram.text == "6.0 GB free" && ram.filled == 0.75 && ram.low
+    assert !free(n1xlaunch.windows.Amount { part: 12 * g, all: 24 * g }).low
+    let gpu = used(n1xlaunch.windows.Amount { part: 4 * g, all: 16 * g })
+    assert gpu.text == "4.0 of 16 GB" && gpu.filled == 0.25 && !gpu.low
 }
