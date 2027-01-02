@@ -614,7 +614,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     v.stack("window", ui.Box { h: .Fill }) { mut v =>
         v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
             let (top, low) = (41.0 + l.header.top + l.header.bottom + l.header_edge[1] + l.header_edge[3], 29.0 + l.footer.top + l.footer.bottom + l.footer_edge[1] + l.footer_edge[3])
-            v.stack("head", ui.Box { style: bar, h: .Fixed(top) }) { mut v => header(l, s, mut v); lines(mut v, l.header_edge, whole, top, edge) }
+            v.stack("head", ui.Box { style: bar, h: .Fixed(top) }) { mut v => lines(mut v, l.header_edge, whole, top, edge); header(l, s, mut v) }
             if l.body.top > 0.0 { v.spacer("top", .Fixed(1.0), .Fixed(l.body.top)) }
             v.scroll("body", ui.Box { h: .Fill, pad: ui.Insets { left: l.body.left, right: more }, gap: CARD_GAP }) { mut v =>
                 if !shown {
@@ -631,7 +631,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                 grid(l, s, mut v, false, across, width)
             }
             if l.body.bottom > 0.0 { v.spacer("bottom", .Fixed(1.0), .Fixed(l.body.bottom)) }
-            v.stack("foot", ui.Box { style: bar, h: .Fixed(low) }) { mut v => footer(l, s, mut v, narrow); lines(mut v, l.footer_edge, whole, low, edge) }
+            v.stack("foot", ui.Box { style: bar, h: .Fixed(low) }) { mut v => lines(mut v, l.footer_edge, whole, low, edge); footer(l, s, mut v, narrow) }
         }
         if s.question is .Some(q) { ask(l, s, q, mut v) } else if s.menu is .Some(m) { menu(l, s.themes, m, mut v) } else {
             v.key(.Escape, ui.Mods {}, .Desktop)

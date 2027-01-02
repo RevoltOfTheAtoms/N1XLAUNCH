@@ -16,7 +16,7 @@ The Blood version of the original N1XLaunch is plain V31NLAUNCH, on the
 ![V31NLAUNCH Dev with a card for each AI tool. Two are running and one is stopping.](docs/images/launcher.png)
 
 > [!NOTE]
-> This is an early version. The [first beta](https://github.com/RevoltOfTheAtoms/N1XLAUNCH/releases/tag/blood-0.1.0-beta.1) has an
+> This is an early version. The [newest beta](https://github.com/RevoltOfTheAtoms/N1XLAUNCH/releases/tag/blood-0.1.0-beta.2) has an
 > installer for 64-bit Intel and AMD PCs. For daily use, get the
 > [C# version](https://github.com/RevoltOfTheAtoms/N1XLAUNCH/releases/latest).
 
@@ -79,7 +79,7 @@ It puts the launcher in the Start menu, and can set up the Copilot key. Building
 ```powershell
 blood build v31nlaunch.main -o ..\out\V31NLAUNCH.exe
 blood run v31nlaunch.copilot.main -- --build-only
-& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DVersion=0.1.0-beta.1 "/DFiles=$PWD\..\out" "/DKey=$env:LOCALAPPDATA\V31NLAUNCHDev\copilot-key" "/O$PWD\..\out" ..\installer\V31NLAUNCH.iss
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DVersion=0.1.0-beta.2 "/DFiles=$PWD\..\out" "/DKey=$env:LOCALAPPDATA\V31NLAUNCHDev\copilot-key" "/O$PWD\..\out" ..\installer\V31NLAUNCH.iss
 ```
 
 Each build makes a new certificate for the Copilot key helper. When winget installed Inno Setup, it is in
