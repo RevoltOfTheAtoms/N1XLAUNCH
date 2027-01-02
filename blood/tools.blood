@@ -1,7 +1,7 @@
 /// Which AI tools are installed, and whether one is running. It starts and changes nothing.
 /// The lists and rules come from src/Tools/KnownTools.cs, Discovery.cs and Checker.cs in the C# version.
 /// shortcut: finds Start menu apps and commands only, until tools in folders and on ports are added.
-namespace n1xlaunch.tools
+namespace v31nlaunch.tools
 
 @derive(Copy, Eq) pub enum Kind { Server, App, Terminal }
 
@@ -60,7 +60,7 @@ fn commands() -> Vec<(str, str)> {
 
 /// The installed tools. Each app and each command gets one card.
 /// path is the list of folders that Windows searches for commands.
-pub fn find(menu: Vec<n1xlaunch.windows.StartApp>, path: str, home: str, exists: |str| -> bool) -> Vec<Tool> {
+pub fn find(menu: Vec<v31nlaunch.windows.StartApp>, path: str, home: str, exists: |str| -> bool) -> Vec<Tool> {
     let found: Vec<Tool> = []
     for known in apps() {
         for app in menu {
@@ -81,7 +81,7 @@ pub fn find(menu: Vec<n1xlaunch.windows.StartApp>, path: str, home: str, exists:
 }
 
 /// The processes of this app, empty when it is closed. A tool in a terminal has no status: its sessions are the user's own.
-pub fn pids(t: Tool, running: Vec<n1xlaunch.windows.Process>) -> Vec<u32> {
+pub fn pids(t: Tool, running: Vec<v31nlaunch.windows.Process>) -> Vec<u32> {
     let own: Vec<u32> = []
     for p in running { if t.kind == .App && runs(t.program, p.path) { own.push(p.pid) } }
     own
@@ -104,7 +104,7 @@ fn runs(p: Program, path: str) -> bool {
 }
 
 /// The id of a packaged app is Name_publisher!App. The publisher always has 13 letters and digits.
-fn program(app: n1xlaunch.windows.StartApp) -> Program {
+fn program(app: v31nlaunch.windows.StartApp) -> Program {
     let bang = app.id.find("!") catch { NotFound {} => 0 }
     if bang > 14 && app.id.byte(bang - 14) == '_' {
         let publisher = app.id[bang - 13..bang]
@@ -163,11 +163,11 @@ pub fn initials(name: str) -> str {
 }
 
 test "an app is found by its exact name and a command by its file" {
-    let menu: Vec<n1xlaunch.windows.StartApp> = [
-        n1xlaunch.windows.StartApp { name: "claude", id: "Claude_pzs8sxrjxfjjc!Claude", target: "" }
-        n1xlaunch.windows.StartApp { name: "Claude Notes", id: "other", target: "" }
-        n1xlaunch.windows.StartApp { name: "LM Studio", id: "lm", target: "C:\\LM\\LM Studio.exe" }
-        n1xlaunch.windows.StartApp { name: "MstyStudio", id: "msty", target: "" }
+    let menu: Vec<v31nlaunch.windows.StartApp> = [
+        v31nlaunch.windows.StartApp { name: "claude", id: "Claude_pzs8sxrjxfjjc!Claude", target: "" }
+        v31nlaunch.windows.StartApp { name: "Claude Notes", id: "other", target: "" }
+        v31nlaunch.windows.StartApp { name: "LM Studio", id: "lm", target: "C:\\LM\\LM Studio.exe" }
+        v31nlaunch.windows.StartApp { name: "MstyStudio", id: "msty", target: "" }
     ]
     let found = find(menu, "relative;\"C:\\Tools\";C:\\Other\\", "C:\\Users\\me", { f => f == "C:\\Other\\codex.cmd" || f == "relative\\claude.exe" || f == "C:\\Users\\me\\.local\\bin\\aider.exe" })
     let ids: Vec<str> = []
@@ -177,13 +177,13 @@ test "an app is found by its exact name and a command by its file" {
 }
 
 priv fn is_running(t: Tool, paths: Vec<str>) -> bool {
-    let running: Vec<n1xlaunch.windows.Process> = []
-    for path in paths { running.push(n1xlaunch.windows.Process { pid: 7, parent: 1, path: path.clone() }) }
+    let running: Vec<v31nlaunch.windows.Process> = []
+    for path in paths { running.push(v31nlaunch.windows.Process { pid: 7, parent: 1, path: path.clone() }) }
     !pids(t, running).is_empty()
 }
 
 test "only the program itself counts as running" {
-    let packaged = Tool { id: "claude", name: "Claude", about: "", kind: .App, path: "", program: program(n1xlaunch.windows.StartApp { name: "Claude", id: "Claude_pzs8sxrjxfjjc!Claude", target: "" }) }
+    let packaged = Tool { id: "claude", name: "Claude", about: "", kind: .App, path: "", program: program(v31nlaunch.windows.StartApp { name: "Claude", id: "Claude_pzs8sxrjxfjjc!Claude", target: "" }) }
     assert is_running(packaged, ["C:\\Program Files\\WindowsApps\\Claude_1.2.0_x64__pzs8sxrjxfjjc\\app\\claude.exe"])
     assert !is_running(packaged, ["C:\\Users\\me\\.local\\bin\\claude.exe", "C:\\WindowsApps\\ClaudeX_1_x64__pzs8sxrjxfjjc\\a.exe", "C:\\WindowsApps\\Claude_1_x64__aaaaaaaaaaaaa\\a.exe"])
     let plain = Tool { id: "lm", name: "LM", about: "", kind: .App, path: "", program: .File { path: "C:\\LM\\LM Studio.exe" } }

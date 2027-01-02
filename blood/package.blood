@@ -1,7 +1,7 @@
 Package {
-    name: "n1xlaunch"
+    name: "v31nlaunch"
     version: "0.1.0"
-    entry: "n1xlaunch.main"
+    entry: "v31nlaunch.main"
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.tokens", source: .Blood }
@@ -13,7 +13,7 @@ Package {
             "GetBitmapBits", "DeleteObject", "CreateToolhelp32Snapshot", "Process32FirstW", "Process32NextW", "OpenProcess", "QueryFullProcessImageNameW", "CloseHandle"
             "GlobalMemoryStatusEx", "CoTaskMemAlloc", "GetAdaptersAddresses", "LoadLibraryExW", "FreeLibrary", "GetProcAddress"
             "GetCurrentProcessId", "GetProcessTimes", "TerminateProcess", "ShellExecuteW", "AssocQueryStringW", "GetWindowsDirectoryW"
-            "EnumWindows", "n1xlaunch_add_window", "GetWindow", "GetWindowThreadProcessId", "GetAncestor", "IsWindowVisible", "IsWindowEnabled"
+            "EnumWindows", "v31nlaunch_add_window", "GetWindow", "GetWindowThreadProcessId", "GetAncestor", "IsWindowVisible", "IsWindowEnabled"
             "GetWindowTextLengthW", "GetWindowLongW", "GetClassNameW", "IsIconic", "ShowWindowAsync", "SetForegroundWindow"
             "PostMessageW", "GetPrivateProfileIntW", "RegOpenKeyExW", "RegEnumKeyExW", "RegGetValueW", "RegCloseKey", "IsHungAppWindow"
         ]

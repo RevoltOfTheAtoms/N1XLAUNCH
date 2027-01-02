@@ -1,19 +1,19 @@
 /// Opens, shows and stops tools, with the same rules as src/Tools/Runner.cs and Trust.cs in the C# version.
-namespace n1xlaunch.runner
+namespace v31nlaunch.runner
 
 /// Opens a tool. Returns what went wrong, or an empty text.
-pub fn open(t: n1xlaunch.tools.Tool, home: str) -> str needs { n1xlaunch.windows.Api, std.sys.Env, std.sys.Fs } {
-    if t.kind == .App { return n1xlaunch.windows.open("${n1xlaunch.windows.windows_folder()}\\explorer.exe", t.path, home) }
+pub fn open(t: v31nlaunch.tools.Tool, home: str) -> str needs { v31nlaunch.windows.Api, std.sys.Env, std.sys.Fs } {
+    if t.kind == .App { return v31nlaunch.windows.open("${v31nlaunch.windows.windows_folder()}\\explorer.exe", t.path, home) }
     let terminal = "${std.os.env("LOCALAPPDATA") ?? ""}\\Microsoft\\WindowsApps\\wt.exe"
-    if std.sys.Fs.exists(terminal) ?? false { return n1xlaunch.windows.open(terminal, "-d \"$home\" \"${t.path}\"", home) }
-    n1xlaunch.windows.open(t.path, "", home)
+    if std.sys.Fs.exists(terminal) ?? false { return v31nlaunch.windows.open(terminal, "-d \"$home\" \"${t.path}\"", home) }
+    v31nlaunch.windows.open(t.path, "", home)
 }
 
 /// Brings the window of a running app to the front. False when it has none.
-pub fn show(t: n1xlaunch.tools.Tool) -> bool needs { n1xlaunch.windows.Api } {
-    let own = n1xlaunch.tools.pids(t, n1xlaunch.windows.running())
-    for w in n1xlaunch.windows.open_windows() {
-        if own.contains(w.pid) { n1xlaunch.windows.bring_to_front(w.id); return true }
+pub fn show(t: v31nlaunch.tools.Tool) -> bool needs { v31nlaunch.windows.Api } {
+    let own = v31nlaunch.tools.pids(t, v31nlaunch.windows.running())
+    for w in v31nlaunch.windows.open_windows() {
+        if own.contains(w.pid) { v31nlaunch.windows.bring_to_front(w.id); return true }
     }
     false
 }
@@ -37,36 +37,36 @@ pub enum Progress { Busy, Done, Failed { why: str } }
 /// Takes the next step of a stop. To be called a few times a second until it is done.
 /// The app is first asked to close and gets 5 seconds. One that keeps a window open may be asking about unsaved work, so it is
 /// left alone. Without a window it can be ended: apps in the notification area only hide their window.
-pub fn go_on(mut s: Stop, t: n1xlaunch.tools.Tool, now: u64) -> Progress needs { n1xlaunch.windows.Api } {
-    let pids = n1xlaunch.tools.pids(t, n1xlaunch.windows.running())
+pub fn go_on(mut s: Stop, t: v31nlaunch.tools.Tool, now: u64) -> Progress needs { v31nlaunch.windows.Api } {
+    let pids = v31nlaunch.tools.pids(t, v31nlaunch.windows.running())
     if pids.is_empty() { return .Done }
     let late = now > s.until
     if s.ending { return if late { .Failed { why: "${t.name} is still running.${if s.refused { " Windows did not allow ending it." } else { "" }}" } } else { .Busy } }
     let open = false
-    for w in n1xlaunch.windows.main_windows(pids) {
-        if !s.asked.contains(w.id) { s.asked.push(w.id); n1xlaunch.windows.ask_to_close(w.id) }
-        if n1xlaunch.windows.responds(w.id) { open = true }
+    for w in v31nlaunch.windows.main_windows(pids) {
+        if !s.asked.contains(w.id) { s.asked.push(w.id); v31nlaunch.windows.ask_to_close(w.id) }
+        if v31nlaunch.windows.responds(w.id) { open = true }
     }
     if !s.asked.is_empty() && !late { return .Busy }
     if !s.asked.is_empty() && open { return .Failed { why: "${t.name} is still open. It may be asking what to do with unsaved work." } }
     s.ending = true
     s.until = now + 10 * SECOND
-    let browser = n1xlaunch.windows.browser()
-    for pid in pids { if !n1xlaunch.windows.end(pid, browser) { s.refused = true } }
+    let browser = v31nlaunch.windows.browser()
+    for pid in pids { if !v31nlaunch.windows.end(pid, browser) { s.refused = true } }
     .Busy
 }
 
 /// Why the user should think twice before a tool runs, because it runs with their permissions. Empty when there is no reason.
 /// shortcut: a file outside the usual folders counts as one that other users can change, until its permissions can be read.
-pub fn doubt(t: n1xlaunch.tools.Tool, home: str) -> str needs { n1xlaunch.windows.Api, std.sys.Env, std.sys.Fs } {
+pub fn doubt(t: v31nlaunch.tools.Tool, home: str) -> str needs { v31nlaunch.windows.Api, std.sys.Env, std.sys.Fs } {
     if t.kind == .App { return "" } // Windows opens it from the Start menu, and asks by itself
     let (folder, file) = split(t.path)
-    let safe: Vec<str> = [home.clone(), std.os.env("ProgramFiles") ?? "", std.os.env("ProgramFiles(x86)") ?? "", n1xlaunch.windows.windows_folder()]
+    let safe: Vec<str> = [home.clone(), std.os.env("ProgramFiles") ?? "", std.os.env("ProgramFiles(x86)") ?? "", v31nlaunch.windows.windows_folder()]
     let reasons: Vec<str> = []
     if !safe.view_of().any({ s => inside(t.path, s) }) && others(home) {
         reasons.push("Other users of this PC may be able to change its files, which are in $folder. Moving it to your own user folder prevents that.")
     }
-    if n1xlaunch.windows.is_downloaded(t.path) {
+    if v31nlaunch.windows.is_downloaded(t.path) {
         reasons.push("Windows marked $file as downloaded from the internet, and would normally warn before running that.")
     }
     std.text.join(reasons, " ")
@@ -86,9 +86,9 @@ fn inside(path: str, folder: str) -> bool {
 fn clean(path: str) -> str { std.text.lower(path.replace("/", "\\")) }
 
 /// Whether someone else has ever signed in to this PC and still has a user folder.
-fn others(home: str) -> bool needs { n1xlaunch.windows.Api, std.sys.Fs } {
-    for (account, folder) in n1xlaunch.windows.accounts() {
-        if is_person(account) && !n1xlaunch.tools.same(folder, home) && (std.sys.Fs.exists(folder) ?? true) { return true }
+fn others(home: str) -> bool needs { v31nlaunch.windows.Api, std.sys.Fs } {
+    for (account, folder) in v31nlaunch.windows.accounts() {
+        if is_person(account) && !v31nlaunch.tools.same(folder, home) && (std.sys.Fs.exists(folder) ?? true) { return true }
     }
     false
 }

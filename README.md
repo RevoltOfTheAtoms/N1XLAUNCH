@@ -1,15 +1,19 @@
 <div align="center">
 
-<img src="docs/images/banner.svg" width="100%" alt="N1XLaunch Dev: same launcher, new blood. An early rewrite in the Blood language.">
+<img src="docs/images/banner.svg" width="100%" alt="V31NLAUNCH Dev: same launcher, new blood. N1XLaunch Dev, rewritten in the Blood language.">
 
 [Build it](#build) &nbsp;•&nbsp; [How far it is](#how-far-the-transfusion-is) &nbsp;•&nbsp; [The C# version](https://github.com/RevoltOfTheAtoms/N1XLAUNCH/tree/dev) &nbsp;•&nbsp; [The Blood language](https://github.com/anomalyco/blood)
 
 </div>
 
-N1XLaunch Dev finds the AI tools on your Windows PC and gives each one a card. This branch gives it a transfusion: the C# goes
-out, [Blood](https://github.com/anomalyco/blood) goes in, and the launcher should look and work the same afterwards.
+V31NLAUNCH Dev finds the AI tools on your Windows PC and gives each one a card. It is
+[N1XLaunch Dev](https://github.com/RevoltOfTheAtoms/N1XLAUNCH/tree/dev) after a transfusion: the C# goes out,
+[Blood](https://github.com/anomalyco/blood) goes in, and it should look and work the same afterwards. Say it as "vein launch".
 
-![The launcher in Blood with a card for each AI tool. Two are running and one is stopping.](docs/images/launcher.png)
+The Blood version of the original N1XLaunch is plain V31NLAUNCH, on the
+[`blood-main`](https://github.com/RevoltOfTheAtoms/N1XLAUNCH/tree/blood-main) branch.
+
+![V31NLAUNCH Dev with a card for each AI tool. Two are running and one is stopping.](docs/images/launcher.png)
 
 > [!NOTE]
 > This is an early version, and there is nothing to download yet. For daily use, get the
@@ -39,13 +43,13 @@ blood pkg fetch
 blood check
 blood test
 blood lint
-blood build n1xlaunch.main -o n1xlaunch.exe
+blood build v31nlaunch.main -o v31nlaunch.exe
 ```
 
 Two options help when you change something:
 
-- `n1xlaunch.exe --scan` lists the tools it finds.
-- `n1xlaunch.exe --shot FILE` saves a picture of the window with sample data, as raw BGRA pixels of 1920 x 1200.
+- `v31nlaunch.exe --scan` lists the tools it finds.
+- `v31nlaunch.exe --shot FILE` saves a picture of the window with sample data, as raw BGRA pixels of 1920 x 1200.
 
 ## Find your way in the code
 
@@ -56,13 +60,13 @@ Two options help when you change something:
 | `runner.blood` | Opens, shows and stops a tool |
 | `windows.blood` | Talks to Windows |
 
-The banner is drawn in code too. The N fills up as the rewrite gets further: move the two waves in
+The banner is drawn in code too. The V fills up as the rewrite gets further: move the two waves in
 [banner.svg](docs/images/banner.svg) up.
 
 ## Catch up with the C# version
 
-The C# version lives on the `dev` branch and keeps changing. This branch holds only Blood code, so changes are rewritten, not
-merged.
+The C# version, N1XLaunch Dev, lives on the `dev` branch and keeps changing. This branch holds only Blood code, so changes are
+rewritten, not merged.
 
 1. See what changed since the last time: `git fetch origin`, then `git diff blood-dev...origin/dev`
 2. Write the changes that matter in `blood/`, and commit them.

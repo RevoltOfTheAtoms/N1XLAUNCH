@@ -1,5 +1,5 @@
 /// What the launcher asks Windows itself. Only open, end, bring_to_front and ask_to_close change something.
-namespace n1xlaunch.windows
+namespace v31nlaunch.windows
 
 /// An app in the Start menu, with the program behind it when Windows knows that.
 pub struct StartApp { pub name: str, pub id: str, pub target: str }
@@ -41,7 +41,7 @@ pub extern service Api {
     fn key_value(key: u64, @ptr part: [u16], @ptr name: [u16], kinds: u32, kind: u64, @ptr mut text: [u16], mut size: u32) -> i32 = "RegGetValueW"
     fn close_key(key: u64) -> i32 = "RegCloseKey"
     fn each_window(tell: std.ffi.CFn<fn(u64, u64) -> i32>, list: u64) -> i32 = "EnumWindows"
-    @c_symbol("n1xlaunch_add_window")
+    @c_symbol("v31nlaunch_add_window")
     fn add_window_address() -> std.ffi.CFn<fn(u64, u64) -> i32>
     fn other_window(window: u64, which: u32) -> u64 = "GetWindow"
     fn window_process(window: u64, mut pid: u32) -> u32 = "GetWindowThreadProcessId"
@@ -307,7 +307,7 @@ fn windows() -> Vec<Window> needs { Api } {
 }
 
 /// Windows calls this for each window.
-@c_fn("n1xlaunch_add_window")
+@c_fn("v31nlaunch_add_window")
 pub fn add_window(id: u64, list: u64) -> i32 {
     let ids = std.hot.box_take<Vec<u64>>(list)
     ids.push(id)
