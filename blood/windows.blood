@@ -118,10 +118,6 @@ pub extern service Method {
     @indirect fn name(at: u64, this: u64, form: u32, mut text: u64) -> i32
     @indirect fn image(at: u64, this: u64, size: u64, flags: u32, mut bitmap: u64) -> i32
     @indirect fn property(at: u64, this: u64, @ptr key: [u8], mut text: u64) -> i32
-    @indirect fn start_nvidia(at: u64) -> i32
-    @indirect fn stop_nvidia(at: u64) -> i32
-    @indirect fn first_gpu(at: u64, index: u32, mut gpu: u64) -> i32
-    @indirect fn gpu_memory(at: u64, gpu: u64, @ptr mut facts: [u64]) -> i32
     @indirect fn open_database(at: u64, @ptr file: [u8], mut database: u64, flags: i32, system: u64) -> i32
     @indirect fn set_patience(at: u64, database: u64, milliseconds: i32) -> i32
     @indirect fn prepare(at: u64, database: u64, @ptr text: [u8], length: i32, mut statement: u64, rest: u64) -> i32
@@ -424,6 +420,9 @@ pub fn ended(s: Started) -> Option<u32> needs { Api } {
     .Some(code)
 }
 
+/// Ends a program that hangs.
+pub fn give_up(s: Started) needs { Api } { let _ = Api.end_process(s.process, 1) }
+
 pub fn forget(s: Started) needs { Api } { let _ = Api.close(s.process) }
 
 /// A program that waits for connections on a port. shared: other computers can reach it, as far as it decides that.
@@ -691,29 +690,25 @@ pub fn free_memory() -> Option<Amount> needs { Api } {
     .Some(Amount { part: facts[4], all: facts[3] })
 }
 
-/// The first NVIDIA graphics card, ready to be asked about its memory.
-@derive(Copy) pub struct Gpu { library: u64, ask: u64, card: u64, old: bool }
-
-/// Uses the library behind nvidia-smi, which comes with the driver. Starting nvidia-smi itself would hold up the window.
-pub fn gpu() -> Option<Gpu> needs { std.Unsafe, Api, Method } {
-    // 0x800: only from the System32 folder.
-    let library = Api.load(wide("nvml.dll"), 0, 0x800)
-    if library == 0 { return .None }
-    let (start, first, new) = (entry(library, "nvmlInit_v2"), entry(library, "nvmlDeviceGetHandleByIndex_v2"), entry(library, "nvmlDeviceGetMemoryInfo_v2"))
-    // Older drivers only have the first version of this function.
-    let g = Gpu { library, ask: if new != 0 { new } else { entry(library, "nvmlDeviceGetMemoryInfo") }, card: 0, old: new == 0 }
-    if start == 0 || Method.start_nvidia(start) != 0 { let _ = Api.unload(library); return .None }
-    let card: u64 = 0
-    if first == 0 || g.ask == 0 || Method.first_gpu(first, 0, mut card) != 0 { let_go(g); return .None }
-    g.card = card
-    .Some(g)
+/// Lets nvidia-smi, which comes with the driver, write the memory of the first NVIDIA graphics card to a file. Its library could
+/// say the same, but takes 20 MB in the launcher, and keeps that after it is unloaded.
+pub fn ask_gpu(file: str, mut made: Option<Started>) -> str needs { Api } {
+    let folder = "${windows_folder()}\\System32"
+    let program = "$folder\\nvidia-smi.exe"
+    start_hidden(program, "\"$program\" --id=0 --query-gpu=memory.used,memory.total --format=csv,noheader,nounits -f \"$file\"", folder, mut made)
 }
 
-/// Needed before asking again after a failure: the library does not notice by itself that the driver was replaced.
-pub fn let_go(g: Gpu) needs { std.Unsafe, Api, Method } {
-    let stop = entry(g.library, "nvmlShutdown")
-    if stop != 0 { let _ = Method.stop_nvidia(stop) }
-    let _ = Api.unload(g.library)
+/// The memory in such a file, which has the megabytes in use and all megabytes.
+pub fn gpu_memory(text: str) -> Option<Amount> {
+    let values = text.split(",")
+    if values.len() != 2 { return .None }
+    let (part, all) = (std.text.parse_u64(values[0].trim()) ?? std.u64.MAX, std.text.parse_u64(values[1].trim()) ?? 0)
+    if all == 0 || part > all { .None } else { .Some(Amount { part: part << 20, all: all << 20 }) }
+}
+
+test "the GPU memory comes from nvidia-smi" {
+    assert gpu_memory("465, 16311\r\n") is .Some(m) && m.part == 465 * 1048576 && m.all == 16311 * 1048576
+    assert gpu_memory("[N/A], [N/A]").is_none() && gpu_memory("").is_none() && gpu_memory("1, 0").is_none()
 }
 
 fn entry(library: u64, name: str) -> u64 needs { Api } { if library == 0 { 0 } else { Api.find(library, ended_text(name)) } }
@@ -723,14 +718,6 @@ fn ended_text(s: str) -> Vec<u8> {
     let text = std.bytes.of_str(s).view_of().to_vec()
     text.push(0)
     text
-}
-
-pub fn used_memory(g: Gpu) -> Option<Amount> needs { std.Unsafe, Method } {
-    let facts: Vec<u64> = Vec.filled(5, 0) // version and size, total, reserved, free, used. The old one: total, free, used.
-    if !g.old { facts[0] = 0x2000028 }
-    if Method.gpu_memory(g.ask, g.card, mut facts) != 0 { return .None }
-    let (used, all) = if g.old { (facts[2], facts[0]) } else { (facts[4], facts[1]) }
-    if all == 0 { .None } else { .Some(Amount { part: used, all }) }
 }
 
 /// This PC's address on the home network: the cable or Wi-Fi adapter that has a gateway. Empty without one.
