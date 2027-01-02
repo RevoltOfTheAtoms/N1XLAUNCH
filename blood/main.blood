@@ -96,8 +96,8 @@ pub struct State {
     pub ip: str = ""
     pub gpu: Meter = Meter {}
     pub ram: Meter = Meter {}
-    /// .None without an NVIDIA driver, or after a failed reading.
-    pub card: Option<v31nlaunch.windows.Gpu> = .None
+    /// The program that reads the GPU memory, and when it started.
+    pub reading: Option<(v31nlaunch.windows.Started, u64)> = .None
     pub question: Option<Question> = .None
     /// Questions that came up while another was open.
     pub waiting: Vec<Question> = []
@@ -236,7 +236,7 @@ fn header(l: v31nlaunch.look.Look, s: State, mut v: ui.View<Msg>) {
                 quiet(l, mut v, "value", if s.copied { "Copied" } else { s.ip.clone() }, ui.Insets.all(1.0), l.text, .Ip)
             }
             gauge(l, mut v, "gpu", "GPU memory", s.gpu)
-            gauge(l, mut v, "ram", "Windows memory", s.ram)
+            gauge(l, mut v, "ram", "RAM + page file", s.ram)
         }
     }
 }
@@ -591,7 +591,7 @@ fn react(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>, work: |mut State, Msg| 
     if (!asked || msg is .Answer { .. } || msg is .No) && s.question is .Some(q) { cmds.focus(first_focus(q)) }
     if (asked || chose) && s.question.is_none() && s.menu.is_none() { cmds.focus(s.before) }
     if !chose && s.menu is .Some(m) { cmds.focus(menu_item(m.at ?? 0)) }
-    if !s.stepping && (s.update is .Some(_) || s.cards.view_of().any({ c => c.phase == .Stopping })) { s.stepping = true; cmds.after(std.time.millis(250), .Step) }
+    if !s.stepping && (s.update is .Some(_) || s.reading is .Some(_) || s.cards.view_of().any({ c => c.phase == .Stopping })) { s.stepping = true; cmds.after(std.time.millis(250), .Step) }
 }
 
 fn turn(mut s: State, at: u64) { if s.menu.take() is .Some(m) { m.at = .Some(at); s.menu = .Some(move m) } }
@@ -605,7 +605,7 @@ fn work(mut s: State, msg: Msg) needs { v31nlaunch.tray.Api, std.Unsafe, v31nlau
             if problem.is_empty() { s.boot = on } else { tell(mut s, "Opening at sign-in was not changed", problem) }
         }
         .Desktop => v31nlaunch.tray.hide()
-        .Look => look(mut s)
+        .Look => { look(mut s); ask_gpu(mut s) }
         .Main { card } => {
             look(mut s) // it can have been opened or closed since the last time
             if card < s.cards.len() && s.cards[card].phase != .Starting && s.cards[card].phase != .Stopping { main_action(mut s, card) }
@@ -613,7 +613,7 @@ fn work(mut s: State, msg: Msg) needs { v31nlaunch.tray.Api, std.Unsafe, v31nlau
         .Lan { card } => if card < s.cards.len() && s.cards[card].phase != .Starting && s.cards[card].phase != .Stopping { switch_lan(mut s, card) }
         .Answer { n } => if s.question.take() is .Some(q) { answer(mut s, q, n) }
         .Stop { card } => { s.change = .None; if card < s.cards.len() && s.cards[card].phase != .Stopping { begin_stop(mut s, card, .None) } }
-        .Step => { for i in 0..s.cards.len() { if s.cards[i].phase == .Stopping { stop(mut s, i) } }; if s.update is .Some(_) { go_on_update(mut s) } }
+        .Step => { read_gpu(mut s); for i in 0..s.cards.len() { if s.cards[i].phase == .Stopping { stop(mut s, i) } }; if s.update is .Some(_) { go_on_update(mut s) } }
         .Ip => s.copied = s.ip != "Not connected" && !s.ip.is_empty() && v31nlaunch.windows.copy(s.ip)
         .Update { .. } => if s.update.is_none() {
             let (made, problem): (Option<v31nlaunch.windows.Started>, str) = (.None, "")
@@ -1162,11 +1162,29 @@ fn look(mut s: State) needs { std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.win
     let ip = v31nlaunch.windows.lan_address()
     s.ip = if ip.is_empty() { "Not connected" } else { ip }
     s.ram = if v31nlaunch.windows.free_memory() is .Some(m) { free(m) } else { Meter {} }
-    s.gpu = Meter {}
-    if s.card.is_none() { s.card = v31nlaunch.windows.gpu() }
-    if s.card is .Some(card) {
-        if v31nlaunch.windows.used_memory(card) is .Some(m) { s.gpu = used(m) } else { v31nlaunch.windows.let_go(card); s.card = .None }
+}
+
+const GPU: str = "gpu.csv"
+
+fn ask_gpu(mut s: State) needs { v31nlaunch.tray.Api, v31nlaunch.windows.Api, std.sys.Fs, std.sys.Clock } {
+    if s.reading is .Some(_) || v31nlaunch.tray.away() { return }
+    let made: Option<v31nlaunch.windows.Started> = .None
+    let _ = std.sys.Fs.make_dir_all(s.settings.folder) ?? () // without it there is no reading
+    let _ = v31nlaunch.windows.ask_gpu(v31nlaunch.settings.inside(s.settings, GPU), mut made)
+    if made is .Some(m) { s.reading = .Some((m, std.sys.Clock.now())) } else { s.gpu = Meter {} } // no NVIDIA driver
+}
+
+fn read_gpu(mut s: State) needs { v31nlaunch.windows.Api, std.sys.Fs, std.sys.Clock } {
+    let .Some((made, since)) = s.reading else { return }
+    let code = v31nlaunch.windows.ended(made)
+    if code.is_none() {
+        if std.sys.Clock.now() - since < 5000000000 { return }
+        v31nlaunch.windows.give_up(made)
     }
+    v31nlaunch.windows.forget(made)
+    s.reading = .None
+    let text = if code == .Some(0) { v31nlaunch.folders.text_of(std.sys.Fs.read(v31nlaunch.settings.inside(s.settings, GPU)) ?? []) } else { "" }
+    s.gpu = if v31nlaunch.windows.gpu_memory(text) is .Some(m) { used(m) } else { Meter {} }
 }
 
 /// Large models stop loading when little is left, so the bar changes colour below 8 GB.

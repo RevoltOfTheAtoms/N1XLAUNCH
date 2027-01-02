@@ -22,7 +22,7 @@ Package {
             "GlobalAlloc", "GlobalLock", "GlobalUnlock", "GlobalFree", "RtlMoveMemory", "SetEnvironmentVariableW", "MessageBoxW"
             "CreateFileW", "DeviceIoControl"
             "CreateWindowExW", "DefWindowProcW", "v31nlaunch_tray", "v31nlaunch_front", "Shell_NotifyIconW", "CreatePopupMenu"
-            "AppendMenuW", "TrackPopupMenu", "DestroyMenu", "GetCursorPos", "SetPropW", "GetPropW", "FindWindowW", "SetWindowPos", "DwmFlush"
+            "AppendMenuW", "TrackPopupMenu", "DestroyMenu", "GetCursorPos", "SetPropW", "GetPropW", "FindWindowW", "SetProcessWorkingSetSize", "SetWindowPos", "DwmFlush"
             "DwmSetWindowAttribute", "DwmGetCompositionTimingInfo", "QueryPerformanceCounter", "QueryPerformanceFrequency", "GetTickCount64", "GetModuleHandleW"
             "SystemParametersInfoW", "MonitorFromWindow", "GetMonitorInfoW", "ShowWindow", "GetForegroundWindow", "PeekMessageW", "DispatchMessageW"
             "SetWinEventHook", "RegisterWindowMessageW", "SetWindowLongPtrW", "CreateIconFromResourceEx", "GetSystemMetrics", "SetTimer", "KillTimer"

@@ -47,6 +47,7 @@ pub extern service Api {
     fn mouse(@ptr mut at: [i32]) -> i32 = "GetCursorPos"
     fn show(window: u64, how: i32) -> i32 = "ShowWindow"
     fn visible(window: u64) -> i32 = "IsWindowVisible"
+    fn room(process: u64, least: u64, most: u64) -> i32 = "SetProcessWorkingSetSize"
     fn in_front() -> u64 = "GetForegroundWindow"
     fn to_front(window: u64) -> i32 = "SetForegroundWindow"
     fn may_come_to_front(pid: u32) -> i32 = "AllowSetForegroundWindow"
@@ -210,7 +211,17 @@ fn bring_up(tray: u64, app: u64) needs { Api } {
     let _ = Api.to_front(app)
 }
 
-fn put_away(tray: u64, app: u64) needs { Api } { end_slide(tray, app); let _ = Api.show(app, 0) }
+/// Only the tray icon is left, so that there is nothing to show.
+pub fn away() -> bool needs { Api } { let tray = window(); tray != 0 && Api.visible(Api.kept(tray, wide("app"))) == 0 }
+
+fn put_away(tray: u64, app: u64) needs { Api } { end_slide(tray, app); disappear(app) }
+
+/// Gives the RAM back to Windows. What is needed again comes back by itself.
+fn disappear(app: u64) needs { Api } {
+    let _ = Api.show(app, 0)
+    let all = 0xFFFFFFFFFFFFFFFFu64
+    let _ = Api.room(all, all, all) // this process
+}
 
 fn slide_up(tray: u64, app: u64) needs { Api } {
     if !animated() { bring_up(tray, app); return }
@@ -249,7 +260,7 @@ fn slide(tray: u64, app: u64, first: f64) needs { Api } {
     }
     end_slide(tray, app)
     if UP == to { return }
-    let _ = Api.show(app, 0)
+    disappear(app)
     place(app, area, 0.0)
 }
 
