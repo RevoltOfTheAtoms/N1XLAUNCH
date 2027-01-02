@@ -1,0 +1,40 @@
+/// Opens the launcher at sign-in with a scheduled task, as src/SignIn.cs in the C# version does. Windows starts the programs in the
+/// Run registry key one after another, so there the launcher would wait for others.
+namespace v31nlaunch.signin
+
+/// One for each user of the PC: Windows does not let one user replace the task of another.
+fn name() -> str needs { std.Unsafe, v31nlaunch.windows.Api } { "${v31nlaunch.settings.ID}-${v31nlaunch.windows.me()}" }
+
+pub fn enabled() -> bool needs { std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.windows.Method } { v31nlaunch.windows.has_task(name()) }
+
+/// Returns what went wrong, or an empty text.
+pub fn set(on: bool, title: str) -> str needs { std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.windows.Method } {
+    if on { return v31nlaunch.windows.set_task(name(), task(v31nlaunch.windows.me(), v31nlaunch.windows.own_path(), title)) }
+    if enabled() { v31nlaunch.windows.set_task(name(), "") } else { "" }
+}
+
+/// Priority 5 is normal; the default for tasks is lower and the tools would inherit it.
+fn task(user: str, program: str, title: str) -> str {
+    let who = "<UserId>$user</UserId>"
+    let when = "<Triggers><LogonTrigger>$who</LogonTrigger></Triggers>"
+    let as_whom = "<Principals><Principal id=\"Me\">$who<LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>"
+    let battery = "<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>"
+    let how = "<Settings>$battery<ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>5</Priority></Settings>"
+    let what = "<Actions Context=\"Me\"><Exec><Command>${escaped(program)}</Command><Arguments>--boot</Arguments></Exec></Actions>"
+    let about = "<RegistrationInfo><Description>Opens $title at sign-in.</Description></RegistrationInfo>"
+    "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">$about$when$as_whom$how$what</Task>"
+}
+
+fn escaped(text: str) -> str { text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;") }
+
+test "a path with special characters fits in the task" {
+    assert escaped("C:\\A & B\\it's.exe") == "C:\\A &amp; B\\it&apos;s.exe"
+}
+
+test "Windows accepts the task" {
+    provide { std.Unsafe, v31nlaunch.windows.Live } {
+        let xml = task(v31nlaunch.windows.me(), "C:\\A & B\\x.exe", "X")
+        assert v31nlaunch.windows.set_task("V31NLAUNCH test", xml, true) == ""
+        assert v31nlaunch.windows.set_task("V31NLAUNCH test", "<Task", true) != "" && !v31nlaunch.windows.has_task("V31NLAUNCH test")
+    }
+}

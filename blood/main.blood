@@ -2,7 +2,7 @@
 /// Sizes and colours come from src/Themes/N1X.xaml, src/App.xaml and src/Window/MainWindow.xaml on the dev branch.
 namespace v31nlaunch
 
-const TITLE: str = "V31NLAUNCH Dev"
+pub const TITLE: str = "V31NLAUNCH Dev"
 
 // The N1X theme
 const BG: u32 = 0x111315u32
@@ -379,13 +379,12 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
 fn react(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>, work: |mut State, Msg| -> ()) {
     let asked = s.question is .Some(_)
     match msg {
-        .Boot => s.boot = !s.boot
         .Close => cmds.quit()
         .No => s.question = .None
         .Look => { work(mut s, msg); cmds.after(std.time.seconds(2), .Look) }
         .Step => { s.stepping = false; work(mut s, msg) }
         .Main { button } | .Stop { button } | .Lan { button } => { s.before = button; work(mut s, msg) }
-        .Scan | .Desktop | .Answer { .. } => work(mut s, msg)
+        .Boot | .Scan | .Desktop | .Answer { .. } => work(mut s, msg)
         .Nothing => {}
     }
     if s.question.is_none() && !s.waiting.is_empty() { s.question = .Some(s.waiting.remove(0) ?? Question { title: "", text: "" }) }
@@ -395,10 +394,15 @@ fn react(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>, work: |mut State, Msg| 
     if !s.stepping && s.cards.view_of().any({ c => c.phase == .Stopping }) { s.stepping = true; cmds.after(std.time.millis(250), .Step) }
 }
 
-fn work(mut s: State, msg: Msg) needs { std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.windows.Method, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+fn work(mut s: State, msg: Msg) needs { v31nlaunch.tray.Api, std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.windows.Method, std.sys.Env, std.sys.Fs, std.sys.Clock } {
     match msg {
         .Scan => { scan(mut s); look(mut s) }
-        .Desktop => v31nlaunch.windows.minimise()
+        .Boot => {
+            let on = !s.boot
+            let problem = v31nlaunch.signin.set(on, TITLE)
+            if problem.is_empty() { s.boot = on } else { tell(mut s, "Opening at sign-in was not changed", problem) }
+        }
+        .Desktop => v31nlaunch.tray.hide()
         .Look => look(mut s)
         .Main { card } => {
             look(mut s) // it can have been opened or closed since the last time
@@ -677,11 +681,15 @@ fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
 /// Opens the window. With --scan it lists the tools it finds instead. With --shot FILE it saves one picture of the window with
 /// made-up data as raw BGRA pixels, without showing a window.
 pub fn main() -> u8 fails { std.sys.IoError } {
-    provide { ui.WindowHost, std.sys.Host, std.Unsafe, v31nlaunch.windows.Live } {
+    provide { ui.WindowHost, std.sys.Host, std.Unsafe, v31nlaunch.windows.Live, v31nlaunch.tray.Api } {
         let args = std.os.args()
         let shot = args.len() == 2 && args[0] == "--shot"
+        let (boot, list) = (args.contains("--boot"), args.len() == 1 && args[0] == "--scan")
+        if !shot && !list && !v31nlaunch.tray.first() { return 0u8 }
+        if boot { v31nlaunch.tray.wait_for_desktop() }
         let state = if shot { sample() } else { State {} }
         if !shot {
+            state.boot = v31nlaunch.signin.enabled()
             state.settings = v31nlaunch.settings.load(std.os.env("V31NLAUNCH_DATA") ?? local()) catch { std.sys.IoError { kind, path } => {
                 v31nlaunch.windows.message(TITLE, "$TITLE could not open.\n\n${v31nlaunch.settings.problem(kind, path)}")
                 return 1u8
@@ -689,7 +697,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             scan(mut state)
             look(mut state)
         }
-        if args.len() == 1 && args[0] == "--scan" {
+        if list {
             for c in state.cards { std.sys.Stdio.write_out("${c.tool.id} ${c.tool.port} ${if c.phase == .Online { "online" } else { "offline" }} ${c.tool.name} | ${c.tool.about} | ${c.tool.path}\n")? }
             return 0u8
         }
@@ -714,7 +722,14 @@ pub fn main() -> u8 fails { std.sys.IoError } {
                 if !pixels.is_empty() { state.cards[i].icon = sh.upload_image(pixels, size, size) }
             }
             ui.dispatch_with(mut scene, mut state, .Look, draw) { mut s, move msg, move cmds => react(mut s, msg, mut cmds, { mut s, m => work(mut s, m) }); move cmds }
-            sh.set_visible(true)
+            let app = v31nlaunch.windows.window_of(sh.host_handle())
+            v31nlaunch.tray.add(app, TITLE, boot)
+            defer v31nlaunch.tray.remove()
+            if !boot {
+                v31nlaunch.tray.prepare(app)
+                sh.set_visible(true)
+                v31nlaunch.tray.slide_in()
+            }
             sh.run_with(mut scene, mut state, 16u64, draw) { mut s, move msg, move cmds => react(mut s, msg, mut cmds, { mut s, m => work(mut s, m) }); move cmds }
             return 0u8
         }
