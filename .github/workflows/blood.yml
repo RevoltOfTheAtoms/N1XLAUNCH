@@ -41,4 +41,4 @@ jobs:
       - name: Lint
         run: blood lint
       - name: Build
-        run: blood build n1xlaunch.main -o "$env:RUNNER_TEMP\n1xlaunch.exe"
+        run: blood build v31nlaunch.main -o "$env:RUNNER_TEMP\v31nlaunch.exe"

@@ -1,8 +1,8 @@
 /// A trial of the launcher window in Blood, with one sample tool. It starts and stops nothing.
 /// Sizes and colours come from src/Themes/N1X.xaml, src/App.xaml and src/MainWindow.xaml on the main branch.
-namespace n1xlaunch
+namespace v31nlaunch
 
-const TITLE: str = "N1XLaunch (Blood trial)"
+const TITLE: str = "V31NLAUNCH"
 
 // The N1X theme
 const BG: u32 = 0x111315u32

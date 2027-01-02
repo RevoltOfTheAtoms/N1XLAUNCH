@@ -1,9 +1,22 @@
-# N1XLaunch in Blood
+<div align="center">
 
-An early rewrite of [N1XLaunch](https://github.com/RevoltOfTheAtoms/N1XLAUNCH/tree/main) in the [Blood](https://github.com/anomalyco/blood) language. The design stays the same.
-For now it is one window with sample data: it does not find, start or stop any tools.
+<img src="docs/images/banner.svg" width="100%" alt="V31NLAUNCH: same launcher, new blood. N1XLaunch, rewritten in the Blood language.">
 
-The C# version lives on the `main` branch. This branch has no C# code.
+[Build it](#build) &nbsp;•&nbsp; [V31NLAUNCH Dev](https://github.com/RevoltOfTheAtoms/N1XLAUNCH/tree/blood-dev) &nbsp;•&nbsp; [The C# version](https://github.com/RevoltOfTheAtoms/N1XLAUNCH/tree/main) &nbsp;•&nbsp; [The Blood language](https://github.com/anomalyco/blood)
+
+</div>
+
+V31NLAUNCH is [N1XLaunch](https://github.com/RevoltOfTheAtoms/N1XLAUNCH/tree/main) after a transfusion: the C# goes out,
+[Blood](https://github.com/anomalyco/blood) goes in, and it should look and work the same afterwards. Say it as "vein launch".
+
+![V31NLAUNCH with one sample card, ComfyUI, which is online and shared on the network.](docs/images/launcher.png)
+
+> [!NOTE]
+> The transfusion has only just started. This is one window with sample data: it does not find, start or stop any tools yet.
+> [V31NLAUNCH Dev](https://github.com/RevoltOfTheAtoms/N1XLAUNCH/tree/blood-dev) is further along.
+
+The banner is drawn in code. The V fills up as the rewrite gets further: move the two waves in
+[banner.svg](docs/images/banner.svg) up.
 
 ## Build
 
@@ -15,12 +28,14 @@ blood pkg fetch
 blood check
 blood test
 blood lint
-blood build n1xlaunch.main -o n1xlaunch.exe
+blood build v31nlaunch.main -o v31nlaunch.exe
 ```
 
-`n1xlaunch.exe --shot FILE` saves a picture of the window as raw BGRA pixels, 1920 x 1200.
+`v31nlaunch.exe --shot FILE` saves a picture of the window as raw BGRA pixels, 1920 x 1200.
 
 ## Catch up with the C# version
+
+The C# version lives on the `main` branch. This branch holds only Blood code, so changes are rewritten, not merged.
 
 1. See what changed since the last time: `git fetch origin`, then `git diff blood-main...origin/main`
 2. Write the changes that matter in `blood/`, and commit them.
