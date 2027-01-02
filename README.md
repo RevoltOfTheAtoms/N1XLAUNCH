@@ -28,6 +28,7 @@ The Blood version of the original N1XLaunch is plain V31NLAUNCH, on the
 | Starts, opens, shows and stops them | Saved settings, themes and updates |
 | Asks before it runs a downloaded file | The Copilot key |
 | Shows your IP address and free memory | Your own search folders |
+| Fills the screen; Esc goes to the desktop | Sliding in and out of view |
 
 Some buttons for the right column are already on the screen, but do nothing yet.
 

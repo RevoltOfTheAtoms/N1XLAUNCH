@@ -456,8 +456,6 @@ fn begin_stop(mut s: State, i: u64) needs { std.Unsafe, v31nlaunch.windows.Api, 
     if s.cards[i].watch.take() is .Some(w) {
         let _ = v31nlaunch.windows.end(w.pid, v31nlaunch.windows.browser())
         v31nlaunch.windows.forget(w)
-        // Going on would look at the port, which another tool with the same program can have.
-        if s.cards[i].tool.stop_script.is_empty() { s.cards[i].phase = .Offline; look(mut s); return }
     }
     s.cards[i].phase = .Stopping
     s.cards[i].stop = .Some(v31nlaunch.runner.stop(std.sys.Clock.now()))
@@ -502,14 +500,12 @@ fn scan(mut s: State) needs { std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.win
     for t in move found {
         let card = Card { tool: move t }
         for i in 0..old.len() {
-            if old[i].tool.id != card.tool.id || old[i].tool.path != card.tool.path { continue }
-            card.icon = old[i].icon
+            if old[i].tool.id != card.tool.id { continue }
             if old[i].phase == .Starting || old[i].phase == .Stopping {
-                card.phase = old[i].phase
-                card.since = old[i].since
-                card.stop = old[i].stop.take()
-                card.watch = old[i].watch.take()
+                card = Card { tool: old[i].tool.clone(), phase: old[i].phase, since: old[i].since, stop: old[i].stop.take(), watch: old[i].watch.take(), icon: old[i].icon }
+                break
             }
+            if old[i].tool.icon == card.tool.icon { card.icon = old[i].icon }
         }
         s.cards.push(move card)
     }
