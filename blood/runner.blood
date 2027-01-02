@@ -1,0 +1,104 @@
+/// Opens, shows and stops tools, with the same rules as src/Tools/Runner.cs and Trust.cs in the C# version.
+namespace n1xlaunch.runner
+
+/// Opens a tool. Returns what went wrong, or an empty text.
+pub fn open(t: n1xlaunch.tools.Tool, home: str) -> str needs { n1xlaunch.windows.Api, std.sys.Env, std.sys.Fs } {
+    if t.kind == .App { return n1xlaunch.windows.open("${n1xlaunch.windows.windows_folder()}\\explorer.exe", t.path, home) }
+    let terminal = "${std.os.env("LOCALAPPDATA") ?? ""}\\Microsoft\\WindowsApps\\wt.exe"
+    if std.sys.Fs.exists(terminal) ?? false { return n1xlaunch.windows.open(terminal, "-d \"$home\" \"${t.path}\"", home) }
+    n1xlaunch.windows.open(t.path, "", home)
+}
+
+/// Brings the window of a running app to the front. False when it has none.
+pub fn show(t: n1xlaunch.tools.Tool) -> bool needs { n1xlaunch.windows.Api } {
+    let own = n1xlaunch.tools.pids(t, n1xlaunch.windows.running())
+    for w in n1xlaunch.windows.open_windows() {
+        if own.contains(w.pid) { n1xlaunch.windows.bring_to_front(w.id); return true }
+    }
+    false
+}
+
+/// How far a stop is. Times are in nanoseconds, on the clock of std.sys.Clock.now.
+pub struct Stop {
+    until: u64
+    /// The windows that were asked to close. An app can have several.
+    asked: Vec<u64> = []
+    ending: bool = false
+    /// Windows did not allow ending a process. It says that as well about one that is closing already, so only the wait tells.
+    refused: bool = false
+}
+
+pub fn stop(now: u64) -> Stop { Stop { until: now + 5 * SECOND } }
+
+const SECOND: u64 = 1000000000
+
+pub enum Progress { Busy, Done, Failed { why: str } }
+
+/// Takes the next step of a stop. To be called a few times a second until it is done.
+/// The app is first asked to close and gets 5 seconds. One that keeps a window open may be asking about unsaved work, so it is
+/// left alone. Without a window it can be ended: apps in the notification area only hide their window.
+pub fn go_on(mut s: Stop, t: n1xlaunch.tools.Tool, now: u64) -> Progress needs { n1xlaunch.windows.Api } {
+    let pids = n1xlaunch.tools.pids(t, n1xlaunch.windows.running())
+    if pids.is_empty() { return .Done }
+    let late = now > s.until
+    if s.ending { return if late { .Failed { why: "${t.name} is still running.${if s.refused { " Windows did not allow ending it." } else { "" }}" } } else { .Busy } }
+    let open = false
+    for w in n1xlaunch.windows.main_windows(pids) {
+        if !s.asked.contains(w.id) { s.asked.push(w.id); n1xlaunch.windows.ask_to_close(w.id) }
+        if n1xlaunch.windows.responds(w.id) { open = true }
+    }
+    if !s.asked.is_empty() && !late { return .Busy }
+    if !s.asked.is_empty() && open { return .Failed { why: "${t.name} is still open. It may be asking what to do with unsaved work." } }
+    s.ending = true
+    s.until = now + 10 * SECOND
+    let browser = n1xlaunch.windows.browser()
+    for pid in pids { if !n1xlaunch.windows.end(pid, browser) { s.refused = true } }
+    .Busy
+}
+
+/// Why the user should think twice before a tool runs, because it runs with their permissions. Empty when there is no reason.
+/// shortcut: a file outside the usual folders counts as one that other users can change, until its permissions can be read.
+pub fn doubt(t: n1xlaunch.tools.Tool, home: str) -> str needs { n1xlaunch.windows.Api, std.sys.Env, std.sys.Fs } {
+    if t.kind == .App { return "" } // Windows opens it from the Start menu, and asks by itself
+    let (folder, file) = split(t.path)
+    let safe: Vec<str> = [home.clone(), std.os.env("ProgramFiles") ?? "", std.os.env("ProgramFiles(x86)") ?? "", n1xlaunch.windows.windows_folder()]
+    let reasons: Vec<str> = []
+    if !safe.view_of().any({ s => inside(t.path, s) }) && others(home) {
+        reasons.push("Other users of this PC may be able to change its files, which are in $folder. Moving it to your own user folder prevents that.")
+    }
+    if n1xlaunch.windows.is_downloaded(t.path) {
+        reasons.push("Windows marked $file as downloaded from the internet, and would normally warn before running that.")
+    }
+    std.text.join(reasons, " ")
+}
+
+fn split(path: str) -> (str, str) {
+    let end: u64 = 0
+    for i in 0..path.len() { if path.byte(i) == '\\' || path.byte(i) == '/' { end = i + 1 } }
+    (path[0..if end > 0 { end - 1 } else { 0 }].clone(), path[end..path.len()].clone())
+}
+
+/// A path with .. in it can lead out of the folder again, so that never counts.
+fn inside(path: str, folder: str) -> bool {
+    !clean(path).split("\\").view_of().any({ part => part == ".." }) && !folder.is_empty() && clean(path).starts_with("${clean(folder)}\\")
+}
+
+fn clean(path: str) -> str { std.text.lower(path.replace("/", "\\")) }
+
+/// Whether someone else has ever signed in to this PC and still has a user folder.
+fn others(home: str) -> bool needs { n1xlaunch.windows.Api, std.sys.Fs } {
+    for (account, folder) in n1xlaunch.windows.accounts() {
+        if is_person(account) && !n1xlaunch.tools.same(folder, home) && (std.sys.Fs.exists(folder) ?? true) { return true }
+    }
+    false
+}
+
+/// A local, domain or Microsoft Entra account, not one that belongs to Windows.
+fn is_person(account: str) -> bool { account.starts_with("S-1-5-21-") || account.starts_with("S-1-12-1-") }
+
+test "a path is split and compared by whole folders" {
+    let (folder, file) = split("C:\\Tools\\codex.cmd")
+    assert folder == "C:\\Tools" && file == "codex.cmd"
+    assert inside("C:\\Users\\Me\\.local\\bin\\x.exe", "c:\\users\\me") && !inside("C:\\Users\\Me2\\x.exe", "C:\\Users\\Me") && !inside("C:\\x.exe", "")
+    assert !inside("C:\\Program Files\\..\\Tools\\x.exe", "C:\\Program Files")
+}

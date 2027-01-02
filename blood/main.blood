@@ -1,4 +1,4 @@
-/// A trial of the launcher window in Blood. It shows the AI tools on this PC, and starts and stops nothing.
+/// A trial of the launcher window in Blood. It shows the AI tools on this PC, and opens and stops them.
 /// Sizes and colours come from src/Themes/N1X.xaml, src/App.xaml and src/Window/MainWindow.xaml on the dev branch.
 namespace n1xlaunch
 
@@ -23,6 +23,9 @@ const ICONS: u8 = 18u8
 
 /// Looks like the 0.7 in App.xaml: Blood mixes colours in linear light, WPF does not.
 const PRESSED: f32 = 0.5
+/// The same for the 0.4 of a button that cannot be used, and for the dark layer behind a question.
+const DISABLED: f32 = 0.2
+const SHADE: f32 = 0.92
 
 const CARD_PAD_X: f32 = 16.0
 const CARD_PAD_Y: f32 = 16.0
@@ -34,11 +37,24 @@ const BODY_RIGHT: f32 = 16.0
 const SWITCH_FONT: f32 = 13.0
 const STATUS_FONT: f32 = 13.0
 
-@derive(Copy, Eq) pub enum Msg { Lan, Boot, Close, Scan, Look, Nothing }
+@derive(Copy, Eq) pub enum Msg {
+    Lan, Boot, Close, Scan, Nothing
+    /// Time to look again at what is running, and time for the next step of a stop.
+    Look, Step
+    /// The big button and the Stop button of a card, by its place in the list. button is the big one.
+    Main { card: u64, button: ui.Id }, Stop { card: u64, button: ui.Id }
+    /// The answers to a question.
+    Yes, No
+}
+
+@derive(Copy, Eq) pub enum Phase { Offline, Starting, Online, Stopping, Failed }
 
 pub struct Card {
     pub tool: n1xlaunch.tools.Tool
-    pub online: bool = false
+    pub phase: Phase = .Offline
+    /// When it was opened, on the clock of std.sys.Clock.now.
+    pub since: u64 = 0
+    pub stop: Option<n1xlaunch.runner.Stop> = .None
     /// ImageId.none() shows the first letters of the name instead.
     pub icon: ui.ImageId = ui.ImageId.none()
 }
@@ -54,7 +70,18 @@ pub struct State {
     pub ram: Meter = Meter {}
     /// .None without an NVIDIA driver, or after a failed reading.
     pub card: Option<n1xlaunch.windows.Gpu> = .None
+    pub question: Option<Question> = .None
+    /// Where the keyboard goes on after a question.
+    pub before: ui.Id = ui.Id.none()
+    /// Tools that the user agreed to open in spite of a doubt.
+    /// shortcut: forgotten when the launcher closes, until settings are saved.
+    pub trusted: Vec<str> = []
+    /// A Step message is on its way.
+    pub stepping: bool = false
 }
+
+/// A box over the window. Without a tool it only has an OK button, otherwise it asks whether to open that tool.
+pub struct Question { pub title: str, pub text: str, pub tool: str = "" }
 
 /// A bar in the header. filled goes from 0 to 1.
 pub struct Meter { pub text: str = "Not available", pub filled: f32 = 0.0, pub low: bool = false }
@@ -62,7 +89,7 @@ pub struct Meter { pub text: str = "Not available", pub filled: f32 = 0.0, pub l
 /// A made-up tool, so that pictures of the window show nobody's own tools.
 fn sample() -> State {
     let tool = n1xlaunch.tools.Tool { id: "comfyui", name: "ComfyUI", about: "Node-based image generation", kind: .Server, path: "", port: 8188 }
-    State { cards: [Card { tool: move tool, online: true }], clock: "12:34", date: "Friday 1 January", lan: true, boot: true, ip: "192.0.2.10"
+    State { cards: [Card { tool: move tool, phase: .Online }], clock: "12:34", date: "Friday 1 January", lan: true, boot: true, ip: "192.0.2.10"
         gpu: Meter { text: "4.0 of 16 GB", filled: 0.25 }, ram: Meter { text: "24.0 GB free", filled: 0.5 } }
 }
 
@@ -74,23 +101,22 @@ fn words(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: u
 }
 
 /// What both kinds of button share. The look is inside the clickable box, because Blood shows a focused box as pressed.
-fn clickable(mut v: ui.View<Msg>, key: str, label: str, name: str, look: ui.Style, face: u8, color: u32, move msg: Msg) {
+fn clickable(mut v: ui.View<Msg>, key: str, label: str, name: str, look: ui.Style, face: u8, color: u32, move msg: Msg, enabled: bool = true) {
     let box = v.style(ui.Style {
         radius: 5.0, border_w: 1.0, hover_border: .Some(rgb(DIM))
         inherit_hover: true, pressed_opacity: .Some(PRESSED), focus_for: v.scope_id().child(key), ..look
     })
     let ink = v.style(ui.Style { font: ui.Font.sized(13.0, face), color: .Some(rgb(color)) })
     v.row(key, ui.Box { w: .Hug }) { mut v =>
-        v.on_click(msg)
-        v.cursor(.Pointer)
+        if enabled { v.on_click(msg); v.cursor(.Pointer) }
         v.row("look", ui.Box { style: box, w: .Hug }) { mut v => v.text("label", label, ink) }
     }
     v.describe_label(name)
 }
 
-fn button(mut v: ui.View<Msg>, key: str, label: str, color: u32, move msg: Msg) {
-    let look = ui.Style { pad: ui.Insets.xy(13.0, 6.0), bg: .Some(rgb(BUTTON)), border: .Some(rgb(LINE)) }
-    clickable(mut v, key, label, label, look, BODY, color, move msg)
+fn button(mut v: ui.View<Msg>, key: str, label: str, color: u32, move msg: Msg, enabled: bool = true) {
+    let look = ui.Style { pad: ui.Insets.xy(13.0, 6.0), bg: .Some(rgb(BUTTON)), border: .Some(rgb(LINE)), opacity: if enabled { 1.0 } else { DISABLED } }
+    clickable(mut v, key, label, label, look, BODY, color, move msg, enabled)
 }
 
 /// A button without a box until the mouse is over it.
@@ -137,8 +163,8 @@ fn header(s: State, mut v: ui.View<Msg>) {
     let online: u64 = 0
     let shared: u64 = 0
     for c in s.cards {
-        if c.online { online += 1 }
-        if c.online && s.lan && c.tool.note.is_empty() { shared += 1 }
+        if c.phase == .Online { online += 1 }
+        if c.phase == .Online && s.lan && c.tool.note.is_empty() { shared += 1 }
     }
     v.row("header", ui.Box { h: .Fixed(77.0), pad: ui.Insets { left: 28.0, top: 20.0, right: 28.0, bottom: 16.0 }, align: .Center }) { mut v =>
         words(mut v, "clock", s.clock, 34.0, HEAD, TEXT)
@@ -158,11 +184,11 @@ fn header(s: State, mut v: ui.View<Msg>) {
     }
 }
 
-fn card(c: Card, lan: bool, mut v: ui.View<Msg>, width: f32) {
+fn card(c: Card, at: u64, lan: bool, mut v: ui.View<Msg>, width: f32) {
     let t = c.tool
     let box = v.style(ui.Style { radius: 8.0, border_w: 1.0, bg: .Some(rgb(PANEL)), border: .Some(rgb(LINE)) })
     let tile = v.style(ui.Style { radius: 7.0, bg: .Some(rgb(LINE)) })
-    let dot = v.style(ui.Style { radius: 4.5, bg: .Some(rgb(if c.online { ON } else { DIM })) })
+    let dot = v.style(ui.Style { radius: 4.5, bg: .Some(rgb(match c.phase { .Online => ON, .Starting | .Stopping => WAIT, .Failed => BAD, .Offline => DIM })) })
     let name = v.style(ui.Style { font: ui.Font.sized(16.0, HEAD), color: .Some(rgb(TEXT)) })
     let about = v.style(ui.Style { font: ui.Font.sized(12.0, BODY), color: .Some(rgb(DIM)) })
     v.stack(t.id, ui.Box { style: box, w: .Fixed(width) }) { mut v =>
@@ -196,12 +222,14 @@ fn card(c: Card, lan: bool, mut v: ui.View<Msg>, width: f32) {
                     v.describe(0u8, t.name)
                 } else { words(mut v, "note", t.note, 12.0, BODY, DIM) }
                 v.spacer("gap", .Fill, .Fixed(1.0))
-                if c.online {
-                    button(mut v, "stop", "Stop", BAD, .Nothing)
+                let main = v.scope_id().child("open")
+                if t.kind != .Terminal && (c.phase == .Online || c.phase == .Starting) {
+                    button(mut v, "stop", "Stop", BAD, .Stop { card: at, button: main })
                     v.describe(0u8, t.name)
                 }
-                button(mut v, "open", action(c), TEXT, .Nothing)
-                v.describe(0u8, t.name)
+                let ready = c.phase != .Starting && c.phase != .Stopping
+                button(mut v, "open", action(c), TEXT, .Main { card: at, button: main }, ready)
+                v.describe(if ready { 0u8 } else { ui.DISABLED }, t.name)
             }
         }
         v.row("corner", ui.Box { justify: .End, pad: ui.Insets { top: CARD_PAD_Y - 3.0, right: CARD_PAD_X - 5.0 } }) { mut v =>
@@ -214,14 +242,52 @@ fn card(c: Card, lan: bool, mut v: ui.View<Msg>, width: f32) {
 }
 
 fn status(c: Card) -> str {
-    if c.tool.kind == .Server { return if c.online { "Online, port ${c.tool.port}" } else { "Offline, port ${c.tool.port}" } }
-    if c.online { "Running" } else { "Offline" }
+    let server = c.tool.kind == .Server
+    match c.phase {
+        .Online => if server { "Online, port ${c.tool.port}" } else { "Running" }
+        .Starting => "Starting"
+        .Stopping => "Stopping"
+        .Failed => "Stopped with an error"
+        .Offline => if server { "Offline, port ${c.tool.port}" } else { "Offline" }
+    }
 }
 
 fn action(c: Card) -> str {
-    if c.tool.kind == .Server { return if c.online { "Open" } else { "Start" } }
-    if c.online { "Show" } else { "Open" }
+    let server = c.tool.kind == .Server
+    match c.phase {
+        .Online => if server { "Open" } else { "Show" }
+        .Starting => "Starting"
+        .Stopping => "Stopping"
+        .Failed | .Offline => if server { "Start" } else { "Open" }
+    }
 }
+
+/// The box that tells or asks something. Its first button does no harm, and Esc does the same.
+fn ask(q: Question, mut v: ui.View<Msg>) {
+    let shade = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.srgb(0u8, 0u8, 0u8, SHADE)) })
+    let box = v.style(ui.Style { overlay: true, blocks_input: true, radius: 10.0, border_w: 1.0, bg: .Some(rgb(PANEL)), border: .Some(rgb(LINE)) })
+    let title = v.style(ui.Style { font: ui.Font.sized(20.0, HEAD), color: .Some(rgb(TEXT)) })
+    let text = v.style(ui.Style { font: ui.Font.sized(13.0, BODY), color: .Some(rgb(DIM)) })
+    v.col("ask", ui.Box { style: shade, w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .No)
+        v.col("box", ui.Box { style: box, w: .Fixed(460.0), pad: ui.Insets.all(25.0) }) { mut v =>
+            v.describe_dialog()
+            v.text_box("title", q.title, .Fill, .Hug, title)
+            v.spacer("below title", .Fixed(1.0), .Fixed(8.0))
+            v.text_box("text", q.text, .Fill, .Hug, text)
+            v.row("buttons", ui.Box { pad: ui.Insets { top: 20.0 }, gap: 8.0, justify: .End }) { mut v =>
+                let first = ui.Style { pad: ui.Insets.xy(13.0, 6.0), bg: .Some(rgb(TEXT)), border: .Some(rgb(LINE)) }
+                let label = if q.tool.is_empty() { "OK" } else { "Cancel" }
+                clickable(mut v, "first", label, label, first, BODY, BG, .No)
+                // A screen reader only reads what gets the focus.
+                v.describe(0u8, "${q.title}\n${q.text}")
+                if !q.tool.is_empty() { button(mut v, "anyway", "Start anyway", TEXT, .Yes) }
+            }
+        }
+    }
+}
+
+fn first_answer() -> ui.Id { ui.key("window").child("ask").child("box").child("buttons").child("first") }
 
 fn footer(s: State, mut v: ui.View<Msg>, narrow: bool) {
     let pad = ui.Insets.xy(if narrow { 7.0 } else { 13.0 }, 6.0)
@@ -247,57 +313,153 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let columns = std.num.max<f32>(1.0, std.f32.floor(room / 285.0))
     let width = std.f32.round(room / columns - CARD_GAP)
     let narrow = v.width() - 36.0 < 1150.0
-    v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
-        header(s, mut v)
-        v.scroll("body", ui.Box { h: .Fill, pad: ui.Insets { left: 28.0 }, gap: CARD_GAP }) { mut v =>
-            if s.cards.is_empty() {
-                let quiet_text = v.style(ui.Style { font: ui.Font.sized(16.0, BODY), color: .Some(rgb(DIM)) })
-                v.row("nothing", ui.Box { pad: ui.Insets { top: 120.0, right: 20.0 }, justify: .Center }) { mut v =>
-                    v.text("text", "No AI tools found. Install one and choose Scan again at the bottom.", quiet_text)
+    v.stack("window", ui.Box { h: .Fill }) { mut v =>
+        v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
+            header(s, mut v)
+            v.scroll("body", ui.Box { h: .Fill, pad: ui.Insets { left: 28.0 }, gap: CARD_GAP }) { mut v =>
+                if s.cards.is_empty() {
+                    let quiet_text = v.style(ui.Style { font: ui.Font.sized(16.0, BODY), color: .Some(rgb(DIM)) })
+                    v.row("nothing", ui.Box { pad: ui.Insets { top: 120.0, right: 20.0 }, justify: .Center }) { mut v =>
+                        v.text("text", "No AI tools found. Install one and choose Scan again at the bottom.", quiet_text)
+                    }
+                }
+                let across = columns.to_u64()
+                loop (first: u64 = 0) {
+                    if first >= s.cards.len() { break }
+                    v.row_ix(first, ui.Box { gap: CARD_GAP }) { mut v =>
+                        for i in first..std.num.min(first + across, s.cards.len()) { card(s.cards[i], i, s.lan, mut v, width) }
+                    }
+                    continue(first + across)
                 }
             }
-            let across = columns.to_u64()
-            loop (first: u64 = 0) {
-                if first >= s.cards.len() { break }
-                v.row_ix(first, ui.Box { gap: CARD_GAP }) { mut v =>
-                    for i in first..std.num.min(first + across, s.cards.len()) { card(s.cards[i], s.lan, mut v, width) }
-                }
-                continue(first + across)
-            }
+            footer(s, mut v, narrow)
         }
-        footer(s, mut v, narrow)
+        if s.question is .Some(q) { ask(q, mut v) }
     }
 }
 
-/// What happens on a click or when it is time to look again. look and scan ask Windows.
-fn react(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>, look: |mut State| -> (), scan: |mut State| -> ()) {
+/// What happens on a click or when it is time for something. work does the part that needs Windows.
+fn react(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>, work: |mut State, Msg| -> ()) {
+    let asked = s.question is .Some(_)
     match msg {
         .Lan => s.lan = !s.lan
         .Boot => s.boot = !s.boot
         .Close => cmds.quit()
-        .Scan => { scan(mut s); look(mut s) }
-        .Look => { look(mut s); cmds.after(std.time.seconds(2), .Look) }
+        .No => s.question = .None
+        .Look => { work(mut s, msg); cmds.after(std.time.seconds(2), .Look) }
+        .Step => { s.stepping = false; work(mut s, msg) }
+        .Main { button } | .Stop { button } => { s.before = button; work(mut s, msg) }
+        .Scan | .Yes => work(mut s, msg)
         .Nothing => {}
+    }
+    // After a Yes, the message that opening failed can take the place of the question.
+    if (!asked || msg == .Yes) && s.question is .Some(_) { cmds.focus(first_answer()) }
+    if asked && s.question.is_none() { cmds.focus(s.before) }
+    if !s.stepping && s.cards.view_of().any({ c => c.phase == .Stopping }) { s.stepping = true; cmds.after(std.time.millis(250), .Step) }
+}
+
+fn work(mut s: State, msg: Msg) needs { std.Unsafe, n1xlaunch.windows.Api, n1xlaunch.windows.Method, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    match msg {
+        .Scan => { scan(mut s); look(mut s) }
+        .Look => look(mut s)
+        .Main { card } => {
+            look(mut s) // it can have been opened or closed since the last time
+            if card >= s.cards.len() || s.cards[card].phase == .Starting || s.cards[card].phase == .Stopping { return }
+            // Opening a running app again brings it back from the system tray.
+            if s.cards[card].phase == .Online && n1xlaunch.runner.show(s.cards[card].tool) { return }
+            open(mut s, card)
+        }
+        .Yes => {
+            let .Some(q) = s.question.take() else { return }
+            s.trusted.push(q.tool.clone())
+            for i in 0..s.cards.len() { if s.cards[i].tool.id == q.tool { open(mut s, i) } }
+        }
+        .Stop { card } => {
+            if card >= s.cards.len() || s.cards[card].phase == .Stopping { return }
+            s.cards[card].phase = .Stopping
+            s.cards[card].stop = .Some(n1xlaunch.runner.stop(std.sys.Clock.now()))
+            stop(mut s, card)
+        }
+        .Step => for i in 0..s.cards.len() { if s.cards[i].phase == .Stopping { stop(mut s, i) } }
+        _ => {}
     }
 }
 
-/// Finds the tools again. A tool that was already there keeps its icon.
+fn home() -> str needs { std.sys.Env } { std.os.env("USERPROFILE") ?? "" }
+
+fn tell(mut s: State, title: str, text: str) { if s.question.is_none() { s.question = .Some(Question { title: title.clone(), text: text.clone() }) } }
+
+fn open(mut s: State, i: u64) needs { n1xlaunch.windows.Api, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    let (id, name) = (s.cards[i].tool.id.clone(), s.cards[i].tool.name.clone())
+    if !s.trusted.contains(id) {
+        let doubt = n1xlaunch.runner.doubt(s.cards[i].tool, home())
+        if !doubt.is_empty() {
+            s.question = .Some(Question { title: "Start $name?", text: "$doubt Starting it runs it with your permissions, so only do that when you trust it.", tool: id })
+            return
+        }
+    }
+    let problem = n1xlaunch.runner.open(s.cards[i].tool, home())
+    if !problem.is_empty() {
+        s.cards[i].phase = .Failed
+        tell(mut s, "$name did not start", problem)
+    } else if s.cards[i].tool.kind != .Terminal && s.cards[i].phase != .Online {
+        s.cards[i].phase = .Starting
+        s.cards[i].since = std.sys.Clock.now()
+    }
+}
+
+/// Goes on with stopping a tool.
+fn stop(mut s: State, i: u64) needs { std.Unsafe, n1xlaunch.windows.Api, n1xlaunch.windows.Method, std.sys.Clock } {
+    let .Some(progress) = s.cards[i].stop.take() else { s.cards[i].phase = .Offline; return }
+    match n1xlaunch.runner.go_on(mut progress, s.cards[i].tool, std.sys.Clock.now()) {
+        .Busy => { s.cards[i].stop = .Some(move progress); return }
+        .Done => {}
+        .Failed { why } => tell(mut s, "Could not stop ${s.cards[i].tool.name}", why)
+    }
+    s.cards[i].phase = .Offline
+    look(mut s)
+}
+
+/// The phase of a tool after looking whether it runs.
+fn next(now: Phase, running: bool, waited: u64) -> Phase {
+    match now {
+        .Stopping => .Stopping
+        _ if running => .Online
+        // The window of an app should be there after a minute.
+        .Starting => if waited > 60000000000 { .Offline } else { .Starting }
+        .Failed => .Failed
+        _ => .Offline
+    }
+}
+
+/// Finds the tools again. A tool that was already there keeps its icon, and goes on starting or stopping.
 /// shortcut: a tool that is new since the launcher opened shows letters, until icons can be loaded while the window is open.
 fn scan(mut s: State) needs { std.Unsafe, n1xlaunch.windows.Api, n1xlaunch.windows.Method, std.sys.Env, std.sys.Fs } {
     let (path, home) = (std.os.env("PATH") ?? "", std.os.env("USERPROFILE") ?? "")
     let found = n1xlaunch.tools.find(n1xlaunch.windows.start_menu(), path, home, { f => std.sys.Fs.exists(f) ?? false })
     let old = std.mem.take(mut s.cards)
     for t in move found {
-        let icon = ui.ImageId.none()
-        for c in old { if c.tool.id == t.id { icon = c.icon } }
-        s.cards.push(Card { tool: move t, icon })
+        let card = Card { tool: move t }
+        for i in 0..old.len() {
+            if old[i].tool.id != card.tool.id { continue }
+            card.icon = old[i].icon
+            if old[i].phase == .Starting || old[i].phase == .Stopping {
+                card.phase = old[i].phase
+                card.since = old[i].since
+                card.stop = old[i].stop.take()
+            }
+        }
+        s.cards.push(move card)
     }
 }
 
 /// Checks the clock, the memory, the address and which tools are running.
 fn look(mut s: State) needs { std.Unsafe, n1xlaunch.windows.Api, n1xlaunch.windows.Method, std.sys.Clock } {
     let running = n1xlaunch.windows.running()
-    for i in 0..s.cards.len() { s.cards[i].online = n1xlaunch.tools.is_running(s.cards[i].tool, running) }
+    for i in 0..s.cards.len() {
+        let open = !n1xlaunch.tools.pids(s.cards[i].tool, running).is_empty()
+        s.cards[i].phase = next(s.cards[i].phase, open, std.sys.Clock.now() - s.cards[i].since)
+    }
     let now = std.time.local(std.sys.Clock.wall()) ?? std.time.utc(std.sys.Clock.wall())
     s.clock = "${two(now.time.hour.to_u64())}:${two(now.time.minute.to_u64())}"
     s.date = "${std.time.weekday_long(std.time.weekday(now.date))} ${now.date.day.to_u64()} ${std.time.month_long(now.date.month)}"
@@ -333,7 +495,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         let state = if shot { sample() } else { State {} }
         if !shot { scan(mut state); look(mut state) }
         if args.len() == 1 && args[0] == "--scan" {
-            for c in state.cards { std.sys.Stdio.write_out("${c.tool.id} ${if c.online { "online" } else { "offline" }} ${c.tool.path}\n")? }
+            for c in state.cards { std.sys.Stdio.write_out("${c.tool.id} ${if c.phase == .Online { "online" } else { "offline" }} ${c.tool.path}\n")? }
             return 0u8
         }
         let mode: ui.SurfaceMode = if shot { .Headless {} } else { .Standard {} }
@@ -351,8 +513,8 @@ pub fn main() -> u8 fails { std.sys.IoError } {
                 let pixels = n1xlaunch.windows.icon(state.cards[i].tool.path)
                 if !pixels.is_empty() { state.cards[i].icon = sh.upload_image(pixels, size, size) }
             }
-            ui.dispatch_with(mut scene, mut state, .Look, draw) { mut s, move msg, move cmds => react(mut s, msg, mut cmds, { mut s => look(mut s) }, { mut s => scan(mut s) }); move cmds }
-            sh.run_with(mut scene, mut state, 16u64, draw) { mut s, move msg, move cmds => react(mut s, msg, mut cmds, { mut s => look(mut s) }, { mut s => scan(mut s) }); move cmds }
+            ui.dispatch_with(mut scene, mut state, .Look, draw) { mut s, move msg, move cmds => react(mut s, msg, mut cmds, { mut s, m => work(mut s, m) }); move cmds }
+            sh.run_with(mut scene, mut state, 16u64, draw) { mut s, move msg, move cmds => react(mut s, msg, mut cmds, { mut s, m => work(mut s, m) }); move cmds }
             return 0u8
         }
         let kind = scene.step_host_with(state, mut sh, draw)
@@ -371,9 +533,9 @@ test "the LAN switch turns sharing off" {
     let w = ui.Scene.open<Msg>(128, 960.0, 600.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    let lan = ui.key("root").child("body").index(0).child("comfyui").child("content").child("actions").child("lan")
+    let lan = ui.key("window").child("root").child("body").index(0).child("comfyui").child("content").child("actions").child("lan")
     assert w.rect_of(lan) is .Some(_)
-    w.input_with(mut s, .Activate { id: lan }, draw) { mut s, move msg, move cmds => react(mut s, msg, mut cmds, { mut _s => {} }, { mut _s => {} }); move cmds }
+    w.input_with(mut s, .Activate { id: lan }, draw) { mut s, move msg, move cmds => react(mut s, msg, mut cmds, { mut _s, _m => {} }); move cmds }
     assert !s.lan
 }
 
@@ -384,4 +546,26 @@ test "the memory bars show gigabytes and how full they are" {
     assert !free(n1xlaunch.windows.Amount { part: 12 * g, all: 24 * g }).low
     let gpu = used(n1xlaunch.windows.Amount { part: 4 * g, all: 16 * g })
     assert gpu.text == "4.0 of 16 GB" && gpu.filled == 0.25 && !gpu.low
+}
+
+test "a card follows what is running, except while it stops" {
+    assert next(.Offline, true, 0) == .Online && next(.Online, false, 0) == .Offline
+    assert next(.Starting, false, 5) == .Starting && next(.Starting, false, 61000000000) == .Offline && next(.Starting, true, 5) == .Online
+    assert next(.Stopping, true, 0) == .Stopping && next(.Failed, false, 0) == .Failed && next(.Failed, true, 0) == .Online
+}
+
+test "a question takes the keyboard, and gives it back after Esc" {
+    let s = sample()
+    let w = ui.Scene.open<Msg>(128, 960.0, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let open = ui.key("window").child("root").child("body").index(0).child("comfyui").child("content").child("actions").child("open")
+    w.input_with(mut s, .Activate { id: open }, draw) { mut s, move msg, move cmds => react(mut s, msg, mut cmds, { mut s, _m => tell(mut s, "Title", "Text") }); move cmds }
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert s.question is .Some(_) && w.focused() == first_answer()
+    w.input_with(mut s, .Key { key: .Tab }, draw) { mut s, move msg, move cmds => react(mut s, msg, mut cmds, { mut _s, _m => {} }); move cmds }
+    assert w.focused() == first_answer() // the window behind it is out of reach
+    w.input_with(mut s, .Key { key: .Escape }, draw) { mut s, move msg, move cmds => react(mut s, msg, mut cmds, { mut _s, _m => {} }); move cmds }
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert s.question.is_none() && w.focused() == open
 }

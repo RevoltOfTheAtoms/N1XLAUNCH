@@ -10,9 +10,13 @@ Package {
     ffi: .Some { value: Ffi {
         symbols: [
             "@indirect", "CoInitializeEx", "CoTaskMemFree", "SHGetKnownFolderItem", "SHCreateItemFromParsingName", "GetObjectW"
-            "GetBitmapBits", "DeleteObject", "K32EnumProcesses", "OpenProcess", "QueryFullProcessImageNameW", "CloseHandle"
+            "GetBitmapBits", "DeleteObject", "CreateToolhelp32Snapshot", "Process32FirstW", "Process32NextW", "OpenProcess", "QueryFullProcessImageNameW", "CloseHandle"
             "GlobalMemoryStatusEx", "CoTaskMemAlloc", "GetAdaptersAddresses", "LoadLibraryExW", "FreeLibrary", "GetProcAddress"
+            "GetCurrentProcessId", "GetProcessTimes", "TerminateProcess", "ShellExecuteW", "AssocQueryStringW", "GetWindowsDirectoryW"
+            "EnumWindows", "n1xlaunch_add_window", "GetWindow", "GetWindowThreadProcessId", "GetAncestor", "IsWindowVisible", "IsWindowEnabled"
+            "GetWindowTextLengthW", "GetWindowLongW", "GetClassNameW", "IsIconic", "ShowWindowAsync", "SetForegroundWindow"
+            "PostMessageW", "GetPrivateProfileIntW", "RegOpenKeyExW", "RegEnumKeyExW", "RegGetValueW", "RegCloseKey", "IsHungAppWindow"
         ]
-        windows: Link { libs: ["ole32", "shell32", "kernel32", "gdi32", "iphlpapi"] }
+        windows: Link { libs: ["ole32", "shell32", "kernel32", "gdi32", "iphlpapi", "user32", "shlwapi", "advapi32"] }
     } }
 }

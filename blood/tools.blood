@@ -80,9 +80,11 @@ pub fn find(menu: Vec<n1xlaunch.windows.StartApp>, path: str, home: str, exists:
     found
 }
 
-/// Whether one of the running programs is this app. A tool in a terminal has no status: its sessions are the user's own.
-pub fn is_running(t: Tool, running: Vec<str>) -> bool {
-    t.kind == .App && running.view_of().any({ path => runs(t.program, path) })
+/// The processes of this app, empty when it is closed. A tool in a terminal has no status: its sessions are the user's own.
+pub fn pids(t: Tool, running: Vec<n1xlaunch.windows.Process>) -> Vec<u32> {
+    let own: Vec<u32> = []
+    for p in running { if t.kind == .App && runs(t.program, p.path) { own.push(p.pid) } }
+    own
 }
 
 fn runs(p: Program, path: str) -> bool {
@@ -126,7 +128,7 @@ fn on_path(command: str, path: str, home: str, exists: |str| -> bool) -> Option<
     .None
 }
 
-fn same(a: str, b: str) -> bool { std.text.lower(a) == std.text.lower(b) }
+pub fn same(a: str, b: str) -> bool { std.text.lower(a) == std.text.lower(b) }
 
 fn fits(name: str, known: str) -> bool {
     if known.ends_with("*") { return std.text.lower(name).starts_with(std.text.lower(known[0..known.len() - 1])) }
@@ -172,6 +174,12 @@ test "an app is found by its exact name and a command by its file" {
     for t in found { ids.push(t.id.clone()) }
     assert on_path("codex", "C:/Tools", "", { f => f == "C:/Tools\\codex.exe" }) is .Some(_)
     assert std.text.join(ids, " ") == "lm-studio mstystudio claude codex-cli aider-cli"
+}
+
+priv fn is_running(t: Tool, paths: Vec<str>) -> bool {
+    let running: Vec<n1xlaunch.windows.Process> = []
+    for path in paths { running.push(n1xlaunch.windows.Process { pid: 7, parent: 1, path: path.clone() }) }
+    !pids(t, running).is_empty()
 }
 
 test "only the program itself counts as running" {

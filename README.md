@@ -1,7 +1,7 @@
 # N1XLaunch Dev in Blood
 
 An early rewrite of [N1XLaunch Dev](https://github.com/RevoltOfTheAtoms/N1XLAUNCH/tree/dev) in the [Blood](https://github.com/anomalyco/blood) language. The design stays the same.
-For now it finds AI apps in the Start menu and command-line agents, and shows which apps are running. It does not find tools in folders or on ports yet, and it does not start or stop anything.
+For now it finds AI apps in the Start menu and command-line agents, shows which apps are running, and opens, shows and stops them. It does not find tools in folders or on ports yet, and it does not save settings.
 
 The C# version lives on the `dev` branch. This branch has no C# code.
 
