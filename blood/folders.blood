@@ -2,10 +2,8 @@
 /// The rules come from src/Tools/KnownTools.cs, Discovery.cs, Files.cs and Trust.cs in the C# version.
 namespace v31nlaunch.folders
 
-const NOTE: str = "No LAN switch yet"
-
 /// Every tool that has a folder of its own or a launch script, in the order of their cards.
-pub fn find(menu: Vec<v31nlaunch.windows.StartApp>, home: str, local: str) -> Vec<v31nlaunch.tools.Tool> needs { std.Unsafe, v31nlaunch.windows.Api, std.sys.Env, std.sys.Fs } {
+pub fn find(menu: Vec<v31nlaunch.windows.StartApp>, home: str, local: str) -> Vec<v31nlaunch.tools.Tool> needs { std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.windows.Method, std.sys.Env, std.sys.Fs } {
     let all: Vec<v31nlaunch.tools.Tool> = []
     let documents = v31nlaunch.windows.documents()
     let folders = search(documents, home)
@@ -41,27 +39,32 @@ fn comfyui(dir: str) -> Option<v31nlaunch.tools.Tool> needs { v31nlaunch.windows
         let port = v31nlaunch.script.find_port(v31nlaunch.script.code(text, false))
         return .Some(v31nlaunch.tools.Tool {
             id: "comfyui", name: "ComfyUI", about: "Image and video generation", kind: .Server, path: "$dir\\$script", folder: dir.clone(), found: dir.clone()
-            port: if port > 0 { port } else { 8188 }, owner: .Words { words: ["comfyui"] }, note: NOTE
+            port: if port > 0 { port } else { 8188 }, owner: .Words { words: ["comfyui"] }, lan: .Script
         })
     }
     .None
 }
 
-/// shortcut: when Ollama's own network setting is on, it ignores the port in OLLAMA_HOST. Needed once the LAN switch reads that.
-fn ollama(local: str) -> Option<v31nlaunch.tools.Tool> needs { v31nlaunch.windows.Api, std.sys.Env } {
+fn ollama(local: str) -> Option<v31nlaunch.tools.Tool> needs { std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.windows.Method, std.sys.Env } {
     let folder = "$local\\Programs\\Ollama"
     let program = "$folder\\ollama app.exe"
     if !exists(program) { return .None }
     let icon = if exists("$folder\\app.ico") { "$folder\\app.ico" } else if exists("$folder\\ollama.exe") { "$folder\\ollama.exe" } else { program.clone() }
+    let shares = v31nlaunch.sharing.ollama(local)
+    // Ollama follows this Windows variable whenever its own network setting is off, so then the switch could not keep it local.
+    let (shared, port) = ollama_host(std.os.env("OLLAMA_HOST") ?? "")
+    let variable = shared || port != 11434
     .Some(v31nlaunch.tools.Tool {
         id: "ollama", name: "Ollama", about: "Local model server", kind: .Server, api: true, windowed: true, path: program, folder, icon
-        port: ollama_port(std.os.env("OLLAMA_HOST") ?? ""), owner: .Words { words: ["\\ollama\\"] }
-        helpers: ["\\ollama app.exe", "\\ollama.exe serve", "\\ollama.exe\" serve"], note: NOTE
+        port: if shares == .Some(true) { 11434 } else { port }, owner: .Words { words: ["\\ollama\\"] }
+        helpers: ["\\ollama app.exe", "\\ollama.exe serve", "\\ollama.exe\" serve"]
+        lan: if shares.is_none() || variable { .None } else { .Ollama }
+        note: if variable { "Set by OLLAMA_HOST" } else if shares.is_none() { "Set in Ollama's settings" } else { "" }
     })
 }
 
-/// The port in OLLAMA_HOST, read the way Ollama does: [scheme://]host[:port][/path]
-fn ollama_port(value: str) -> u64 {
+/// What OLLAMA_HOST says, read the way Ollama does: [scheme://]host[:port][/path]. Without a host it means every address.
+fn ollama_host(value: str) -> (bool, u64) {
     let s = std.text.trim(value)
     let port: u64 = 11434
     let scheme = s.find("://") ?? s.len()
@@ -70,11 +73,15 @@ fn ollama_port(value: str) -> u64 {
         s = s[scheme + 3..s.len()].clone()
     }
     s = s[0..s.find("/") ?? s.len()].clone()
+    if s.is_empty() { return (false, port) }
     // An IPv6 address has colons of its own, and needs brackets when a port follows.
     let colon = s.rfind(":") ?? s.len()
-    if colon == s.len() || (s.find(":") ?? 0) != colon && !s[0..colon].ends_with("]") { return port }
-    let own = v31nlaunch.script.port(std.text.parse_u64(s[colon + 1..s.len()].clone()) ?? 0)
-    if own > 0 { own } else { port }
+    if colon < s.len() && ((s.find(":") ?? 0) == colon || s[0..colon].ends_with("]")) {
+        let own = v31nlaunch.script.port(std.text.parse_u64(s[colon + 1..s.len()].clone()) ?? 0)
+        if own > 0 { port = own }
+        s = s[0..colon].clone()
+    }
+    (!v31nlaunch.address.is_local(s), port)
 }
 
 fn sillytavern(dir: str, menu: Vec<v31nlaunch.windows.StartApp>) -> Option<v31nlaunch.tools.Tool> needs { v31nlaunch.windows.Api, std.sys.Fs } {
@@ -84,7 +91,8 @@ fn sillytavern(dir: str, menu: Vec<v31nlaunch.windows.StartApp>) -> Option<v31nl
     for app in menu { if app.name == "SillyTavern" { icon = "shell:AppsFolder\\${app.id}" } }
     .Some(v31nlaunch.tools.Tool {
         id: "sillytavern", name: "SillyTavern", about: "Character chat", kind: .Server, path: "$dir\\Start.bat", folder: dir.clone(), found: dir.clone()
-        options: "--browserLaunchEnabled false", port: if port > 0 { port } else { 8000 }, owner: .Folder { path: dir.clone() }, icon, note: NOTE
+        options: "--browserLaunchEnabled false", port: if port > 0 { port } else { 8000 }, owner: .Folder { path: dir.clone() }, icon
+        lan: .Options { text: "--listen {lan}" }, sharing_file: "config.yaml"
     })
 }
 
@@ -92,41 +100,39 @@ fn vllm(menu: Vec<v31nlaunch.windows.StartApp>, local: str) -> Option<v31nlaunch
     for app in menu {
         if app.name != "vLLM Monitor" { continue }
         let path = "shell:AppsFolder\\${app.id}"
-        let port = vllm_port(local)
+        let (files, port) = (vllm_profiles(local), 0u64)
+        for file in files { if port == 0 { port = yaml_port(read_path(file)) } }
         return .Some(v31nlaunch.tools.Tool {
             id: "vllm", name: "vLLM", about: "Pick a model in vLLM Monitor", kind: .Server, manager: true, path: path.clone(), icon: path
-            port: if port > 0 { port } else { 8000 }, owner: .Words { words: ["vllm for rtx spark"] }, note: NOTE
+            port: if port > 0 { port } else { 8000 }, owner: .Words { words: ["vllm for rtx spark"] }
+            lan: if files.is_empty() { .None } else { .Profiles }, note: "Set in the vLLM profile"
         })
     }
     .None
 }
 
-/// The port in the profiles of the newest installed version.
-fn vllm_port(local: str) -> u64 needs { v31nlaunch.windows.Api, std.sys.Fs } {
+/// The profiles of the newest installed version that already name a host.
+pub fn vllm_profiles(local: str) -> Vec<str> needs { v31nlaunch.windows.Api, std.sys.Fs } {
     let (root, newest, best): (str, str, Vec<u64>) = ("$local\\Programs\\vLLM for RTX Spark", "", [])
-    if !is_plain(local, "Programs\\vLLM for RTX Spark") { return 0 }
+    if !is_plain(local, "Programs\\vLLM for RTX Spark") { return [] }
     for e in v31nlaunch.windows.entries(root) {
         let parts = version(e.name)
-        if e.folder && !e.link && parts.len() > 1 && newer(parts, best) { newest = e.name.clone(); best = parts }
+        if e.folder && parts.len() > 1 && newer(parts, best) { newest = e.name.clone(); best = parts }
     }
-    if newest.is_empty() || !is_plain(root, "$newest\\configs") { return 0 }
-    let files: Vec<str> = []
+    if newest.is_empty() || !is_plain(root, "$newest\\configs") { return [] }
+    let (files, named): (Vec<str>, Vec<str>) = ([], [])
     profiles("$root\\$newest\\configs", 0, mut files)
     files.sort()
     for file in files {
-        let (dir, name) = split(file)
-        let text = read(dir, name)
-        let port = yaml_port(text)
-        if port > 0 && std.text.lines(text).view_of().any({ line => line.starts_with("host:") }) { return port }
+        if std.text.lines(read_path(file)).view_of().any({ line => line.starts_with("host:") }) { named.push(file.clone()) }
     }
-    0
+    named
 }
 
-/// Does not enter linked folders: they can lead to another computer or back here.
+/// Does not enter linked folders: they can lead to another computer or back here. A profile can be a link to a file on this PC.
 fn profiles(folder: str, depth: u64, mut files: Vec<str>) needs { v31nlaunch.windows.Api } {
     for e in v31nlaunch.windows.entries(folder) {
-        if e.link { continue }
-        if e.folder { if depth < 8 { profiles("$folder\\${e.name}", depth + 1, mut files) } }
+        if e.folder { if !e.link && depth < 8 { profiles("$folder\\${e.name}", depth + 1, mut files) } }
         else if v31nlaunch.script.small(e.name).ends_with(".yaml") { files.push("$folder\\${e.name}") }
     }
 }
@@ -165,8 +171,8 @@ fn unsloth(home: str, local: str) -> Option<v31nlaunch.tools.Tool> needs { v31nl
     let app = "$local\\Unsloth Studio (Desktop)\\unsloth-studio.exe"
     .Some(v31nlaunch.tools.Tool {
         id: "unsloth", name: "Unsloth Studio", about: "Train and run models", kind: .Server, path: program.clone(), folder: home.clone()
-        options: "studio -p 8888 --no-cloudflare -H 127.0.0.1", port: 8888, owner: .Words { words: ["unsloth"] }
-        icon: if exists(app) { app } else { program }, note: NOTE
+        options: "studio -p 8888 --no-cloudflare", port: 8888, owner: .Words { words: ["unsloth"] }
+        icon: if exists(app) { app } else { program }, lan: .Options { text: "-H {host}" }
     })
 }
 
@@ -214,16 +220,18 @@ fn script_tool(dir: str, file: str, text: str, readme: str, shared: bool) -> v31
     // A second script, such as start-lan.bat for start.bat, can show that the first takes an address.
     let base = file[0..file.len() - 4].clone()
     let lan = "$base-lan${file[file.len() - 4..file.len()]}"
-    let passes = code.contains("%*") && !v31nlaunch.script.names_address(code) && v31nlaunch.script.names_address(v31nlaunch.script.code(read(dir, lan), false))
+    let api = !v31nlaunch.address.vllm_file(code).is_empty()
+    let named = api || v31nlaunch.address.names_address(code)
+    let passes = code.contains("%*") && !named && v31nlaunch.address.names_address(v31nlaunch.script.code(read(dir, lan), false))
     let stop = ""
     for word in ["start", "launch", "run"] {
         if stop.is_empty() && v31nlaunch.script.small(file).starts_with(word) { stop = "Stop${file[word.len()..file.len()]}" }
     }
     v31nlaunch.tools.Tool {
         id: v31nlaunch.tools.id(if shared { name.clone() } else { folder }), name, about, kind: .Server, path: "$dir\\$file", folder: dir.clone()
-        found: if shared { "$dir\\$file" } else { dir.clone() }, port, options: if passes { "--host 127.0.0.1" } else { "" }
+        found: if shared { "$dir\\$file" } else { dir.clone() }, port, lan: if named { .Script } else if passes { .Options { text: "--host {host}" } } else { .None }
         owner: if shared { .Script { name: v31nlaunch.script.small(file) } } else { .Folder { path: dir.clone() } }
-        programs: v31nlaunch.script.programs(code), api: v31nlaunch.script.serves_vllm(code), note: NOTE
+        programs: v31nlaunch.script.programs(code), api, note: "No network option found"
         stop_script: if !stop.is_empty() && is_file(dir, stop) { "$dir\\$stop" } else { "" }
     }
 }
@@ -304,38 +312,77 @@ fn ours(dir: str, me: str) -> bool needs { std.Unsafe, v31nlaunch.windows.Api } 
 
 fn exists(file: str) -> bool needs { v31nlaunch.windows.Api } { v31nlaunch.windows.entry_at(file) is .Some(_) }
 
-/// Whether nothing on the way to a file is a link. One can lead to another computer, and Windows signs in there by itself, which
-/// hands over the user's password in a form that can be guessed.
-/// shortcut: a link to a place on this PC is refused too, until the launcher reads where links go.
-fn is_plain(folder: str, path: str) -> bool needs { v31nlaunch.windows.Api } {
-    let at = folder.clone()
-    for part in path.split("\\") {
-        at = "$at\\$part"
-        let .Some(e) = v31nlaunch.windows.entry_at(at) else { return false }
-        if e.link { return false }
+/// The path of something in a folder with every link replaced by where it goes. .None when that is not on this PC: Windows signs
+/// in to other computers by itself. From the top down, so each link is read before anything behind it is touched.
+fn real(folder: str, path: str, links: u64 = 0) -> Option<str> needs { v31nlaunch.windows.Api } {
+    let full = local_path(folder, path)
+    if full.is_empty() || links > 20 { return .None }
+    let start = if v31nlaunch.runner.inside(full, folder) { folder.len() } else if full.starts_with("\\") { return .None } else { 2u64 }
+    let (at, rest) = (full[0..start].clone(), full[start + 1..full.len()].clone())
+    let parts = rest.split("\\")
+    for i in 0..parts.len() {
+        let parent = at.clone()
+        at = "$at\\${parts[i]}"
+        let .Some(target) = v31nlaunch.windows.link_target(at) else { continue }
+        if target.is_empty() { return .None }
+        for part in parts.slice(i + 1, parts.len()) { target.push("\\$part") }
+        return real(parent, target, links + 1)
     }
-    true
+    .Some(at)
 }
 
+fn is_plain(folder: str, path: str) -> bool needs { v31nlaunch.windows.Api } { real(folder, path) is .Some(_) }
+
 fn is_file(folder: str, path: str) -> bool needs { v31nlaunch.windows.Api } {
-    if !is_plain(folder, path) { return false }
-    let .Some(e) = v31nlaunch.windows.entry_at("$folder\\$path") else { return false }
+    let .Some(file) = real(folder, path) else { return false }
+    let .Some(e) = v31nlaunch.windows.entry_at(file) else { return false }
     !e.folder
 }
 
 /// A script or settings file. Those are small. Anything bigger is something else, and could keep the launcher from opening.
-fn read(folder: str, path: str) -> str needs { v31nlaunch.windows.Api, std.sys.Fs } { read_all(folder, path, 262144) }
+pub fn read(folder: str, path: str) -> str needs { v31nlaunch.windows.Api, std.sys.Fs } { read_all(folder, path, 262144) }
+
+pub fn read_path(file: str) -> str needs { v31nlaunch.windows.Api, std.sys.Fs } {
+    let (folder, name) = v31nlaunch.runner.split(file)
+    read(folder, name)
+}
+
+/// A file that a script names: from the folder of the script, or with a drive letter. Empty when it can be on another computer.
+pub fn read_named(folder: str, path: str) -> str needs { v31nlaunch.windows.Api, std.sys.Fs } {
+    let full = local_path(folder, path)
+    if full.is_empty() { return "" }
+    if v31nlaunch.runner.inside(full, folder) { read(folder, full[folder.len() + 1..full.len()].clone()) } else { read(full[0..2].clone(), full[3..full.len()].clone()) }
+}
+
+/// The full path, without . and .. in it. Empty for a network path and for a short name with ~.
+fn local_path(folder: str, path: str) -> str {
+    let p = path.replace("/", "\\")
+    if p.is_empty() || p.starts_with("\\") || p.contains("~") { return "" }
+    let drive = p.len() > 3 && p.byte(1) == ':' && p.byte(2) == '\\'
+    if p.contains(":") && !drive { return "" }
+    let parts: Vec<str> = []
+    for part in (if drive { p } else { "$folder\\$p" }).split("\\") {
+        if part == ".." { if parts.len() > 1 { parts.truncate(parts.len() - 1) } } else if part != "." && !part.is_empty() { parts.push(part.clone()) }
+    }
+    // The folder itself can be on a server, when that is where Documents are.
+    let server = if !drive && folder.starts_with("\\\\") { "\\\\" } else { "" }
+    if parts.len() > 1 { "$server${std.text.join(parts, "\\")}" } else { "" }
+}
 
 fn read_all(folder: str, path: str, most: u64) -> str needs { v31nlaunch.windows.Api, std.sys.Fs } {
     if !is_file(folder, path) { return "" }
     let bytes = std.sys.Fs.read_regular_bounded("$folder\\$path", most) catch { std.sys.IoError { .. } => return "" } // such as one that is too big
-    let all: Vec<u8> = bytes.view_of().to_vec()
+    text_of(bytes.view_of().to_vec())
+}
+
+/// The text in a file, in UTF-16 when it starts with the mark of that, and otherwise in UTF-8.
+pub fn text_of(all: Vec<u8>) -> str {
     if all.len() > 1 && all[0] == 0xFF && all[1] == 0xFE {
         let units: Vec<u16> = []
         for i in 1..all.len() / 2 { units.push(all[2 * i].to_u16() | all[2 * i + 1].to_u16() << 8) }
         return std.sys.utf16_to_utf8(units) ?? ""
     }
-    std.text.from_utf8_lossy(all.view_of())
+    std.text.from_utf8_lossy(all.slice(if all.len() > 2 && all[0] == 0xEF && all[1] == 0xBB && all[2] == 0xBF { 3 } else { 0 }, all.len()))
 }
 
 /// The first 8 KB.
@@ -344,18 +391,24 @@ fn start(text: str) -> str {
     std.text.from_utf8_lossy(std.bytes.of_str(text).slice(0, 8192).view_of())
 }
 
-fn split(path: str) -> (str, str) {
-    let end = path.rfind("\\") ?? 0
-    (path[0..end].clone(), path[end + 1..path.len()].clone())
-}
-
 test "the port of Ollama and of settings files" {
-    assert ollama_port("") == 11434 && ollama_port("0.0.0.0") == 11434 && ollama_port("127.0.0.1:5000") == 5000 && ollama_port("[::1]:5001/") == 5001
-    assert ollama_port("::1") == 11434 && ollama_port("https://x") == 443 && ollama_port("http://x:81/v1") == 81 && ollama_port(":99999") == 11434
+    let cases: Vec<(str, bool, u64)> = [
+        ("", false, 11434), ("0.0.0.0", true, 11434), ("127.0.0.1:5000", false, 5000), ("[::1]:5001/", false, 5001), ("::1", false, 11434)
+        ("https://my-pc", true, 443), ("http://localhost:81/v1", false, 81), (":99999", true, 11434), ("[::]", true, 11434)
+    ]
+    for (value, shared, port) in cases {
+        let (s, p) = ollama_host(value)
+        assert s == shared && p == port
+    }
     assert yaml_port("a: 1\nport: 8001 # x\n") == 8001 && yaml_port("  port: 1\n") == 0 && yaml_port("port: 70000") == 0
 }
 
 test "the newest version and the name of a script" {
     assert newer(version("0.10.0"), version("0.9.9")) && version("1.x").is_empty() && version("configs").is_empty() && !newer([1, 2], [1, 2])
     assert plain_name("start-my-tool.bat") == "my-tool" && plain_name("run.bat") == "run" && plain_name("webui x.cmd") == "webui x"
+}
+
+test "a file that a script names stays on this PC" {
+    assert local_path("C:\\T", "a.yaml") == "C:\\T\\a.yaml" && local_path("C:\\T\\x", "./../b/a.yaml") == "C:\\T\\b\\a.yaml" && local_path("C:\\T", "D:/m/a.yaml") == "D:\\m\\a.yaml"
+    for path in ["", "\\\\pc\\a", "//pc/a", "\\\\?\\C:\\a", "C:a", "PROGRA~1\\a", "a.yaml:stream"] { assert local_path("C:\\T", path) == "" }
 }

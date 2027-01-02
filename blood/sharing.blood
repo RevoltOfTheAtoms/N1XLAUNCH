@@ -1,0 +1,244 @@
+/// What a tool's own files say about its network address. Ollama and vLLM keep that there, so for them the launcher changes
+/// those files. Other tools get their setting when they start.
+/// The rules come from src/Tools/ToolSettings.cs and Runner.cs in the C# version.
+namespace v31nlaunch.sharing
+
+/// What the tool's own files say now. .None when only the launcher's setting decides.
+pub fn read(t: v31nlaunch.tools.Tool, local: str) -> Option<bool> needs { std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.windows.Method, std.sys.Fs } {
+    match t.lan {
+        .None => .None
+        .Ollama => ollama(local)
+        .Profiles => .Some(v31nlaunch.folders.vllm_profiles(local).view_of().any({ file => wide(v31nlaunch.folders.read_path(file)) }))
+        .Options { .. } => if t.sharing_file.is_empty() { .None } else { .Some(listens(v31nlaunch.folders.read(t.folder, t.sharing_file))) }
+        .Script => {
+            let (folder, file) = v31nlaunch.runner.split(t.path)
+            let code = v31nlaunch.script.code(v31nlaunch.folders.read(folder, file), v31nlaunch.script.is_powershell(file))
+            if v31nlaunch.address.shares(code, v31nlaunch.address.programs(code)) is .Some(shared) { return .Some(shared) }
+            // Relative to the script's folder, which is also where the script runs.
+            .Some(wide(v31nlaunch.folders.read_named(folder, v31nlaunch.address.vllm_file(code).replace("$$PSScriptRoot", "."))))
+        }
+    }
+}
+
+/// Tools that keep the setting in their own files, so it also applies when they are started elsewhere.
+pub fn stores(t: v31nlaunch.tools.Tool) -> bool { t.lan is .Ollama || t.lan is .Profiles }
+
+/// Changes the setting in the tool's own files. Returns what went wrong, or an empty text.
+pub fn write(t: v31nlaunch.tools.Tool, local: str, lan: bool) -> str needs { std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.windows.Method, std.sys.Fs } {
+    if t.lan is .Ollama {
+        let (_, problem) = v31nlaunch.windows.sql(database(local), "update settings set expose = ${if lan { "1" } else { "0" }}", true)
+        return problem
+    }
+    change_all(v31nlaunch.folders.vllm_profiles(local), lan)
+}
+
+/// Ollama's own "expose to the network" setting. .None when it cannot be read, such as before Ollama has made it.
+pub fn ollama(local: str) -> Option<bool> needs { std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.windows.Method } {
+    let (value, problem) = v31nlaunch.windows.sql(database(local), "select expose from settings", false)
+    if problem.is_empty() { .Some(value == 1) } else { .None }
+}
+
+fn database(local: str) -> str { "$local\\Ollama\\db.sqlite" }
+
+/// Changes the host: line in all files or in none: when one cannot be written, the ones before it get their old text back.
+fn change_all(files: Vec<str>, lan: bool) -> str needs { std.sys.Fs } {
+    let old: Vec<Vec<u8>> = []
+    for file in files { old.push(std.sys.Fs.read(file) catch { std.sys.IoError { kind, path } => return v31nlaunch.settings.problem(kind, path) }) }
+    for i in 0..files.len() {
+        let problem = put(files[i], std.bytes.of_str(with_host(v31nlaunch.folders.text_of(old[i]), lan)).view_of())
+        if problem.is_empty() { continue }
+        for j in 0..i + 1 { let _ = put(files[j], old[j].view_of()) }
+        return problem
+    }
+    ""
+}
+
+/// Writes in the file itself, so that it keeps its permissions.
+fn put(file: str, bytes: [u8]) -> str needs { std.sys.Fs } {
+    let fd = std.sys.Fs.open(file, .Truncate) catch { std.sys.IoError { kind, path } => return v31nlaunch.settings.problem(kind, path) }
+    let problem = ""
+    std.sys.Fs.write_all(fd, bytes) catch { std.sys.IoError { kind, path } => problem = v31nlaunch.settings.problem(kind, path) }
+    std.sys.Fs.close_quiet(move fd)
+    problem
+}
+
+/// A vLLM profile with another address in its host: line.
+fn with_host(text: str, lan: bool) -> str {
+    let out = ""
+    let first = true
+    for line in text.split("\n") {
+        if !first { out.push("\n") }
+        first = false
+        if !line.starts_with("host:") { out.push(line); continue }
+        let (start, end) = value_of(line, 5)
+        out.push("host: ${v31nlaunch.address.host(lan)}${line[if start > 5 && end > start { end } else { 5 }..line.len()]}")
+    }
+    out
+}
+
+/// The word behind spaces, up to a space or a comment.
+fn value_of(line: str, from: u64) -> (u64, u64) {
+    let start = from
+    while start < line.len() && (line.byte(start) == ' ' || line.byte(start) == '\t') { start += 1 }
+    let end = start
+    while end < line.len() && line.byte(end) != '#' && !v31nlaunch.script.is_space(line.byte(end)) { end += 1 }
+    (start, end)
+}
+
+/// Whether a vLLM profile shares the server. vLLM listens on every address when host: is empty.
+fn wide(profile: str) -> bool {
+    for line in profile.split("\n") {
+        if !line.starts_with("host:") { continue }
+        let (start, end) = value_of(line, 5)
+        let host = v31nlaunch.address.trim(line[start..end].clone(), "'\"")
+        return host.is_empty() || host == "null" || host == "~" || v31nlaunch.address.is_shared(host)
+    }
+    false
+}
+
+/// Whether a settings file has the line "listen: true".
+fn listens(text: str) -> bool {
+    for line in text.split("\n") { if line.starts_with("listen:") && std.text.trim(line[7..line.len()].clone()).starts_with("true") { return true } }
+    false
+}
+
+// ---- Starting with the setting ----
+
+/// The start options of a tool, with its network address when it takes that as an option.
+pub fn options(t: v31nlaunch.tools.Tool, lan: bool) -> str needs { std.sys.Fs } {
+    match t.lan {
+        .Options { text } => std.text.trim("${t.options} ${text.replace("{host}", v31nlaunch.address.host(lan)).replace("{lan}", if lan { "true" } else { "false" })}")
+        // These come after the script's own, so an address in them would win over the switch.
+        .Script => {
+            let code = v31nlaunch.script.code(load(t.path).text, v31nlaunch.script.is_powershell(t.path))
+            v31nlaunch.address.set_address(t.options, false, v31nlaunch.address.programs(code), lan) ?? t.options.clone()
+        }
+        _ => t.options.clone()
+    }
+}
+
+/// Tells a script copy where the original is. A variable works with any characters in the path.
+pub const ROOT: str = "V31NLAUNCH_ROOT"
+
+/// The script to run: a copy in this folder with only the network address changed, or the original when it needs no change.
+/// The original stays as it is, and later edits to it are picked up on the next start. Returns what went wrong, or an empty text.
+pub fn script(t: v31nlaunch.tools.Tool, lan: bool, folder: str, mut file: str) -> str needs { std.sys.Fs } {
+    file = t.path.clone()
+    if !(t.lan is .Script) { return "" }
+    let (_, name) = v31nlaunch.runner.split(t.path)
+    let original = load(t.path)
+    if !original.problem.is_empty() { return original.problem }
+    let powershell = v31nlaunch.script.is_powershell(t.path)
+    let .Some(now) = v31nlaunch.address.set_host(original.text, powershell, lan) else { return "Could not find the network address in $name." }
+    if now == original.text { return "" }
+    let copy = "$folder\\$name"
+    std.sys.Fs.make_dir_all(folder) catch { std.sys.IoError { kind, path } => return v31nlaunch.settings.problem(kind, path) }
+    std.sys.Fs.write_atomic(copy, bytes_of(at_root(now, powershell), original.wide).view_of()) catch { std.sys.IoError { kind, path } => return v31nlaunch.settings.problem(kind, path) }
+    file = copy
+    ""
+}
+
+/// The text of a script. wide: it has two bytes for each letter.
+struct Loaded { text: str = "", wide: bool = false, problem: str = "" }
+
+/// Latin-1 keeps every byte as it is, whatever the encoding of the script. Only UTF-16 needs to be read as such.
+fn load(path: str) -> Loaded needs { std.sys.Fs } {
+    let (_, name) = v31nlaunch.runner.split(path)
+    let size = (std.sys.Fs.stat(path) catch { std.sys.IoError { kind, path: p } => return Loaded { problem: v31nlaunch.settings.problem(kind, p) } }).len
+    if size > 262144 { return Loaded { problem: "$name is too big for a launch script." } }
+    let bytes = std.sys.Fs.read(path) catch { std.sys.IoError { kind, path: p } => return Loaded { problem: v31nlaunch.settings.problem(kind, p) } }
+    if bytes.len() > 1 && bytes[0] == 0xFF && bytes[1] == 0xFE {
+        let units: Vec<u16> = []
+        for i in 0..bytes.len() / 2 { units.push(bytes[2 * i].to_u16() | bytes[2 * i + 1].to_u16() << 8) }
+        let text = std.sys.utf16_to_utf8(units) catch { std.sys.Utf16Invalid { .. } => return Loaded { problem: "Could not read $name." } }
+        return Loaded { text, wide: true }
+    }
+    Loaded { text: from_latin(bytes) }
+}
+
+fn from_latin(bytes: Vec<u8>) -> str {
+    let out: Vec<u8> = []
+    for b in bytes { if b < 128 { out.push(b) } else { out.push(0xC0 | b >> 6); out.push(0x80 | b & 63) } }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn bytes_of(text: str, wide: bool) -> Vec<u8> {
+    let out: Vec<u8> = []
+    if wide {
+        let units = std.sys.utf8_to_utf16_nul(text)
+        for i in 0..units.len() - 1 { out.push((units[i] & 255).to_u8()); out.push((units[i] >> 8).to_u8()) }
+        return out
+    }
+    loop (i: u64 = 0) {
+        if i >= text.len() { break }
+        let b = text.byte(i)
+        if b < 128 { out.push(b); continue(i + 1) }
+        out.push((b & 3) << 6 | text.byte(i + 1) & 63)
+        continue(i + 2)
+    }
+    out
+}
+
+/// A copy is in another folder, so where a script asks for its own folder, this puts the one of the original.
+fn at_root(text: str, powershell: bool) -> str {
+    let s = v31nlaunch.script.small(text)
+    let found: Vec<(u64, u64)> = []
+    if !powershell { for at in v31nlaunch.script.places(s, "%~dp0") { found.push((at, at + 5)) } }
+    else {
+        for at in v31nlaunch.script.places(s, "$$psscriptroot") { if v31nlaunch.address.ends_word(s, at + 13) { found.push((at, at + 13)) } }
+        for at in v31nlaunch.script.places(s, "$${psscriptroot}") { found.push((at, at + 15)) }
+        for at in v31nlaunch.script.places(s, "split-path") { let end = own_path(s, at); if end > at { found.push((at, end)) } }
+        found.sort_by_key({ f => f.0 })
+    }
+    let (out, done) = ("", 0u64)
+    for (at, end) in found {
+        out.push("${text[done..at]}${if powershell { "$${env:$ROOT}" } else { "%$ROOT%\\" }}")
+        done = end
+    }
+    out.push(text[done..text.len()])
+    out
+}
+
+/// Where a Split-Path of the script's own path ends. The same place when it is about something else.
+fn own_path(s: str, at: u64) -> u64 {
+    if !v31nlaunch.address.begins_word(s, at) { return at }
+    let end = at + 10
+    let next = v31nlaunch.script.skip(s, end)
+    if next == end { return at }
+    loop {
+        let option = if s.matches_at(next, "-parent") { 7u64 } else if s.matches_at(next, "-path") { 5u64 } else { 0u64 }
+        let after = v31nlaunch.script.skip(s, next + option)
+        if option == 0 || after == next + option { break }
+        next = after
+    }
+    end = at
+    for name in ["$$pscommandpath", "$$myinvocation.mycommand.path", "$$myinvocation.mycommand.definition"] {
+        if s.matches_at(next, name) && v31nlaunch.address.ends_word(s, next + name.len()) { end = next + name.len() }
+    }
+    if end == at { return at }
+    next = v31nlaunch.script.skip(s, end)
+    if next == end || next >= s.len() || s.byte(next) != '-' { return end }
+    // -Leaf and such ask for something else than the folder.
+    if s.matches_at(next, "-parent") && v31nlaunch.address.ends_word(s, next + 7) { next + 7 } else { at }
+}
+
+test "a vLLM profile with any address but this PC's counts as shared" {
+    for host in ["0.0.0.0", "192.168.1.5", "\"::\" # all", "", " ~", "# none"] { assert wide("a: 1\nhost: $host\r\nport: 8000\n") }
+    for host in ["127.0.0.1", "localhost", "'::1'", "my-pc"] { assert !wide("host: $host\nport: 8000\n") }
+    assert !wide("port: 1\n  host: 0.0.0.0") && listens("a: 1\nlisten: true\n") && !listens("listen: false\n# listen: true")
+}
+
+test "only the address in a vLLM profile changes" {
+    assert with_host("a: 1\r\nhost: 127.0.0.1 # mine\r\nport: 1\r\n", true) == "a: 1\r\nhost: 0.0.0.0 # mine\r\nport: 1\r\n"
+    assert with_host("host:\n", false) == "host: 127.0.0.1\n" && with_host("host: # x", true) == "host: 0.0.0.0 # x" && with_host("  host: x", true) == "  host: x"
+}
+
+test "a script copy finds the folder of the original, and keeps its bytes" {
+    assert at_root("cd /d \"%~DP0\" & x", false) == "cd /d \"%V31NLAUNCH_ROOT%\\\" & x"
+    assert at_root("$$PSScriptRoot\\a $${PSScriptRoot} $$PSScriptRoots", true) == "$${env:V31NLAUNCH_ROOT}\\a $${env:V31NLAUNCH_ROOT} $$PSScriptRoots"
+    for yes in ["Split-Path $$PSCommandPath", "Split-Path -Parent -Path $$MyInvocation.MyCommand.Path", "split-path $$MyInvocation.MyCommand.Definition -Parent"] { assert at_root(yes, true) == "$${env:V31NLAUNCH_ROOT}" }
+    for no in ["Split-Path $$PSCommandPath -Leaf", "Split-Path $$other", "Split-Path -Leaf $$PSCommandPath"] { assert at_root(no, true) == no }
+    let all: Vec<u8> = []
+    for b in 0..256 { all.push(b.to_u8()) }
+    assert bytes_of(from_latin(all), false) == all && bytes_of("\u{FEFF}é", true) == [0xFFu8, 0xFEu8, 0xE9u8, 0u8]
+}

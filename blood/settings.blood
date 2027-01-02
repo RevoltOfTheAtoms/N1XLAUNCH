@@ -1,0 +1,170 @@
+/// Everything the launcher remembers, and the file it is in. The rules come from src/Config.cs in the C# version.
+namespace v31nlaunch.settings
+
+/// The name of the folder with the settings. The launcher on the blood-main branch has one of its own.
+pub const ID: str = "V31NLAUNCHDev"
+/// The launcher whose settings are copied at the first start. They are only read, never changed.
+const ORIGINAL: str = "V31NLAUNCH"
+
+/// The user's changes to a tool. .None means "use what was detected", and is not written.
+@derive(std.Json, std.Default, std.Eq) @std.Json(rename_all: "PascalCase")
+pub struct Own {
+    /// Where the tool was found when these changes were made. Another tool with the same id does not get them.
+    @std.Json(omit_empty) pub found: Option<str> = .None
+    @std.Json(omit_empty) pub lan: Option<bool> = .None
+    /// The user chose to start it after a warning, and the same for its stop script.
+    @std.Json(omit_empty) pub trusted: Option<bool> = .None
+    @std.Json(omit_empty) pub stop_trusted: Option<bool> = .None
+}
+
+@derive(std.Json, std.Eq) @std.Json(rename_all: "PascalCase")
+struct Saved { tools: std.Map<str, Own> = std.Map.new<str, Own>() }
+
+pub struct Settings {
+    now: Saved = Saved {}
+    /// As they were last loaded or saved here. .None when nothing in the file has to be kept.
+    before: Option<Saved> = .None
+    folder: str = ""
+    /// A scan noted something that is worth saving.
+    pub unsaved: bool = false
+}
+
+/// The settings, from their own folder in this one.
+pub fn load(data: str) -> Settings needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let folder = "$data\\$ID"
+    let fresh = Settings { before: .Some(Saved {}), folder: folder.clone() }
+    let (file, original) = (path(folder), path("$data\\$ORIGINAL"))
+    if !std.sys.Fs.exists(file)? {
+        if !std.sys.Fs.exists(original)? { return fresh }
+        std.sys.Fs.make_dir_all(folder)?
+    }
+    let turn = std.sys.Fs.lock_path_within(file, std.time.seconds(10))?
+    defer turn.release()
+    if !std.sys.Fs.exists(file)? { let _ = std.sys.Fs.copy_file(original, file)? } // once; after this the two have their own settings
+    let text = std.sys.Fs.read(file)?
+    if read(text) is .Some(saved) { fresh.now = saved.clone(); fresh.before = .Some(saved.clone()); return fresh }
+    // Keep the unreadable file so nothing the user set is lost.
+    std.sys.Fs.write_atomic("$file.broken", text.view_of())?
+    fresh.before = .None
+    fresh
+}
+
+fn path(folder: str) -> str { "$folder\\config.json" }
+
+/// .None when it cannot be read as settings.
+fn read(bytes: Vec<u8>) -> Option<Saved> {
+    let start: u64 = if bytes.len() > 2 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF { 3 } else { 0 }
+    .Some(std.json.decode_bytes<Saved>(bytes.slice(start, bytes.len())) catch { std.json.Bad { .. } => return .None })
+}
+
+/// Saves what changed here since the last time. What another launcher saved meanwhile is kept.
+/// Returns what went wrong, or an empty text.
+pub fn save(mut s: Settings) -> str needs { std.sys.Fs, std.sys.Clock } {
+    write(mut s) catch { std.sys.IoError { kind, path } => return problem(kind, path) }
+    ""
+}
+
+fn write(mut s: Settings) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let file = path(s.folder)
+    std.sys.Fs.make_dir_all(s.folder)?
+    let turn = std.sys.Fs.lock_path_within(file, std.time.seconds(10))?
+    defer turn.release()
+    let all = s.now.clone()
+    if s.before is .Some(before) { if std.sys.Fs.exists(file)? { if read(std.sys.Fs.read(file)?) is .Some(there) { all = merge(before, s.now, there) } } }
+    std.sys.Fs.write_atomic(file, std.bytes.of_str(std.json.encode_pretty(all)).view_of())?
+    s.before = .Some(s.now.clone())
+    s.unsaved = false
+}
+
+/// What changed here goes before what is in the file.
+fn merge(before: Saved, mine: Saved, file: Saved) -> Saved {
+    let all = Saved {}
+    let ids = mine.tools.keys()
+    for id in file.tools.keys() { if !ids.contains(id) { ids.push(id.clone()) } }
+    for id in ids {
+        let (b, m, f) = (before.tools.get_cloned(id), mine.tools.get_cloned(id), file.tools.get_cloned(id))
+        let own = if b == m { f } else if m is .Some(here) && f is .Some(there) {
+            let old = b ?? Own {}
+            Option<Own>.Some(Own {
+                found: pick(old.found, here.found, there.found), lan: pick(old.lan, here.lan, there.lan)
+                trusted: pick(old.trusted, here.trusted, there.trusted), stop_trusted: pick(old.stop_trusted, here.stop_trusted, there.stop_trusted)
+            })
+        } else { m }
+        if own is .Some(o) { let _ = all.tools.insert(id.clone(), o.clone()) }
+    }
+    all
+}
+
+fn pick<T: std.Eq + std.Clone>(before: T, mine: T, file: T) -> T { if before == mine { file.clone() } else { mine.clone() } }
+
+/// The user's changes to a tool.
+pub fn own(s: Settings, id: str) -> Own { s.now.tools.get_cloned(id) ?? Own {} }
+
+/// The ids with settings, each with the place where the tool was found.
+pub fn places(s: Settings) -> std.Map<str, str> {
+    let all: std.Map<str, str> = std.Map.new<str, str>()
+    for id in s.now.tools.keys() { let _ = all.insert(id.clone(), (own(s, id).found ?? "").clone()) }
+    all
+}
+
+/// Notes changes to a tool. They are only kept after save.
+pub fn note(mut s: Settings, t: v31nlaunch.tools.Tool, move own: Own) {
+    if !t.found.is_empty() { own.found = .Some(t.found.clone()) }
+    let _ = s.now.tools.insert(t.id.clone(), move own)
+}
+
+/// Forgets the answers about another tool that had this id. Anyone can make a folder with the same name.
+pub fn settle(mut s: Settings, t: v31nlaunch.tools.Tool) {
+    if t.found.is_empty() || !s.now.tools.contains(t.id) { return }
+    let now = own(s, t.id)
+    if now.found is .Some(found) { if v31nlaunch.tools.same(found, t.found) { return } }
+    now.trusted = .None
+    now.stop_trusted = .None
+    note(mut s, t, move now)
+    s.unsaved = true
+}
+
+/// A folder in the one with the settings.
+pub fn inside(s: Settings, name: str) -> str { "${s.folder}\\$name" }
+
+/// What went wrong with a file, in words.
+pub fn problem(kind: std.sys.IoKind, path: str) -> str {
+    match kind {
+        .Denied | .NotPermitted => "Access to the path '$path' is denied."
+        .TimedOut => "Another program is still saving the settings."
+        _ => "${kind.message()}: $path"
+    }
+}
+
+test "two that save settings keep each other's changes" {
+    let (before, mine, file) = (Saved {}, Saved {}, Saved {})
+    let _ = before.tools.insert("both", Own { lan: .Some(true) })
+    let _ = mine.tools.insert("both", Own {}) // back to what was detected
+    let _ = mine.tools.insert("one", Own { trusted: .Some(true) })
+    let _ = file.tools.insert("both", Own { lan: .Some(true), trusted: .Some(true) })
+    let _ = file.tools.insert("one", Own { lan: .Some(false) })
+    let _ = file.tools.insert("two", Own { lan: .Some(true) })
+    let all = merge(before, mine, file)
+    assert all.tools.get_cloned("both") == .Some(Own { trusted: .Some(true) })
+    assert all.tools.get_cloned("one") == .Some(Own { lan: .Some(false), trusted: .Some(true) })
+    assert all.tools.get_cloned("two") == .Some(Own { lan: .Some(true) })
+}
+
+test "settings are read and written with the names of the C# version" {
+    let text = "{\"Tools\":{\"a\":{\"Found\":\"C:\\\\A\",\"Name\":null,\"Lan\":true}},\"Theme\":\"N1X\"}"
+    let .Some(s) = read(std.bytes.of_str(text).view_of().to_vec()) else { assert false; return }
+    assert std.json.encode(s) == "{\"Tools\":{\"a\":{\"Found\":\"C:\\\\A\",\"Lan\":true}}}"
+    assert read(std.bytes.of_str("{\"Tools\":[]}").view_of().to_vec()).is_none() && read([]).is_none()
+}
+
+test "a yes does not count for another folder with the same name" {
+    let s = Settings {}
+    let t = v31nlaunch.tools.Tool { id: "x", name: "X", about: "", kind: .Server, path: "", found: "C:\\X" }
+    note(mut s, t, Own { lan: .Some(true), trusted: .Some(true) })
+    t.found = "c:\\x"
+    settle(mut s, t)
+    assert own(s, "x").trusted == .Some(true) && !s.unsaved
+    t.found = "D:\\X"
+    settle(mut s, t)
+    assert own(s, "x") == Own { found: .Some("D:\\X"), lan: .Some(true) } && s.unsaved
+}
