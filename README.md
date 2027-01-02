@@ -24,7 +24,8 @@ blood build n1xlaunch.main -o n1xlaunch.exe
 
 1. See what changed since the last time: `git fetch origin`, then `git diff blood-main...origin/main`
 2. Write the changes that matter in `blood/`, and commit them.
-3. Mark them as done: `git merge -s ours origin/main`
+3. Mark them as done on `blood-main` itself: `git merge -s ours origin/main`, then push. If step 2 went through a pull request,
+   do this after it is merged: squashing would erase the mark.
 
 Step 3 brings in no files. It only tells Git where to start the next time. Never use a normal merge here, because it
 brings C# files back. Never merge this branch into `main` either: that would delete the C# version.
