@@ -72,7 +72,7 @@ fn symbol(mut v: ui.View<Msg>, key: str, icon: str, name: str, move msg: Msg) {
     clickable(mut v, key, icon, name, ui.Style { pad: ui.Insets.xy(7.0, 5.0), border: .Some(ui.Color.clear()) }, ICONS, DIM, move msg)
 }
 
-fn switch(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg) {
+fn switch(mut v: ui.View<Msg>, key: str, label: str, name: str, on: bool, move msg: Msg) {
     let track = v.style(ui.Style { radius: 9.0, bg: .Some(rgb(if on { LAN } else { LINE })) })
     let knob = v.style(ui.Style { radius: 6.0, bg: .Some(rgb(if on { BG } else { DIM })) })
     let ring = v.style(ui.Style { radius: 4.0, focus_for: v.scope_id().child(key) })
@@ -84,6 +84,7 @@ fn switch(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg) {
         }
         words(mut v, "label", label, SWITCH_FONT, BODY, DIM)
     }
+    v.describe_label(name)
     v.describe_switch(on)
 }
 
@@ -144,7 +145,7 @@ fn card(s: State, mut v: ui.View<Msg>, width: f32) {
                 words(mut v, "text", "Online, port 8188", STATUS_FONT, BODY, TEXT)
             }
             v.row("actions", ui.Box { h: .Fixed(29.0), gap: 6.0, align: .Center }) { mut v =>
-                switch(mut v, "lan", if s.lan { "On LAN" } else { "Local only" }, s.lan, .Lan)
+                switch(mut v, "lan", if s.lan { "On LAN" } else { "Local only" }, "Share on LAN", s.lan, .Lan)
                 v.spacer("gap", .Fill, .Fixed(1.0))
                 button(mut v, "stop", "Stop", BAD, .Nothing)
                 button(mut v, "open", "Open", TEXT, .Nothing)
@@ -165,7 +166,7 @@ fn footer(s: State, mut v: ui.View<Msg>) {
         v.spacer("gap", .Fill, .Fixed(1.0))
         quiet(mut v, "theme", "Theme: N1X", pad, DIM, .Nothing)
         v.spacer("before", .Fixed(10.0), .Fixed(1.0))
-        switch(mut v, "boot", "Open when I sign in", s.boot, .Boot)
+        switch(mut v, "boot", "Open when I sign in", "Open when I sign in", s.boot, .Boot)
         v.spacer("after", .Fixed(10.0), .Fixed(1.0))
         quiet(mut v, "desktop", "Go to desktop", pad, DIM, .Nothing)
         quiet(mut v, "close", "Close", pad, DIM, .Close)
