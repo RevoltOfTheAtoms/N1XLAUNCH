@@ -218,7 +218,10 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         let sh = ui.Window.open(960.0, 600.0, TITLE, ui.tokens.Theme.Dark, mode)
         if !sh.is_open() { return 2u8 }
         defer sh.close()
-        if !sh.font(BODY, "Segoe UI", 0u8) || !sh.font(HEAD, "Bahnschrift", 0u8) || !sh.font(ICONS, "Segoe Fluent Icons", 0u8) { return 3u8 }
+        // Blood uses its own font for one that is missing, such as the icons on Windows 10.
+        let _ = sh.font(BODY, "Segoe UI", 0u8)
+        let _ = sh.font(HEAD, "Bahnschrift", 0u8)
+        let _ = sh.font(ICONS, "Segoe Fluent Icons", 0u8)
         let state = State {}
         let scene = ui.Scene.open<Msg>(128, 960.0, 600.0)
         if !shot {
