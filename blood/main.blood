@@ -38,7 +38,7 @@ const SWITCH_FONT: f32 = 13.0
 const STATUS_FONT: f32 = 13.0
 
 @derive(Copy, Eq) pub enum Msg {
-    Lan, Boot, Close, Scan, Nothing
+    Lan, Boot, Close, Desktop, Scan, Nothing
     /// Time to look again at what is running, and time for the next step of a stop.
     Look, Step
     /// The big button and the Stop button of a card, by its place in the list. button is the big one.
@@ -307,7 +307,7 @@ fn footer(s: State, mut v: ui.View<Msg>, narrow: bool) {
         v.spacer("before", .Fixed(10.0), .Fixed(1.0))
         switch(mut v, "boot", "Open when I sign in", "Open when I sign in", s.boot, .Boot)
         v.spacer("after", .Fixed(10.0), .Fixed(1.0))
-        quiet(mut v, "desktop", "Go to desktop", pad, DIM, .Nothing)
+        quiet(mut v, "desktop", "Go to desktop", pad, DIM, .Desktop)
         quiet(mut v, "close", "Close", pad, DIM, .Close)
     }
 }
@@ -339,7 +339,10 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             }
             footer(s, mut v, narrow)
         }
-        if s.question is .Some(q) { ask(q, mut v) }
+        if s.question is .Some(q) { ask(q, mut v) } else {
+            v.key(.Escape, ui.Mods {}, .Desktop)
+            v.key(.F { n: 5 }, ui.Mods {}, .Scan)
+        }
     }
 }
 
@@ -354,7 +357,7 @@ fn react(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>, work: |mut State, Msg| 
         .Look => { work(mut s, msg); cmds.after(std.time.seconds(2), .Look) }
         .Step => { s.stepping = false; work(mut s, msg) }
         .Main { button } | .Stop { button } => { s.before = button; work(mut s, msg) }
-        .Scan | .Yes => work(mut s, msg)
+        .Scan | .Desktop | .Yes => work(mut s, msg)
         .Nothing => {}
     }
     // After a Yes, the message that opening failed can take the place of the question.
@@ -366,6 +369,7 @@ fn react(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>, work: |mut State, Msg| 
 fn work(mut s: State, msg: Msg) needs { std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.windows.Method, std.sys.Env, std.sys.Fs, std.sys.Clock } {
     match msg {
         .Scan => { scan(mut s); look(mut s) }
+        .Desktop => v31nlaunch.windows.minimise()
         .Look => look(mut s)
         .Main { card } => {
             look(mut s) // it can have been opened or closed since the last time
@@ -565,10 +569,15 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             for c in state.cards { std.sys.Stdio.write_out("${c.tool.id} ${c.tool.port} ${if c.phase == .Online { "online" } else { "offline" }} ${c.tool.name} | ${c.tool.about} | ${c.tool.path}\n")? }
             return 0u8
         }
-        let mode: ui.SurfaceMode = if shot { .Headless {} } else { .Standard {} }
+        let mode: ui.SurfaceMode = if shot { .Headless {} } else { .Standard { start_hidden: true, unified_toolbar: true } }
         let sh = ui.Window.open(960.0, 600.0, TITLE, ui.tokens.Theme.Dark, mode)
         if !sh.is_open() { return 2u8 }
         defer sh.close()
+        if !shot {
+            // Hidden until it fills the screen, so that no small window with a title bar appears first.
+            v31nlaunch.windows.no_f11(sh.host_handle())
+            let _ = ui.WindowHost.toggle_fullscreen(sh.host_handle())
+        }
         // Blood uses its own font for one that is missing, such as the icons on Windows 10.
         let _ = sh.font(BODY, "Segoe UI", 0u8)
         let _ = sh.font(HEAD, "Bahnschrift", 0u8)
@@ -581,6 +590,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
                 if !pixels.is_empty() { state.cards[i].icon = sh.upload_image(pixels, size, size) }
             }
             ui.dispatch_with(mut scene, mut state, .Look, draw) { mut s, move msg, move cmds => react(mut s, msg, mut cmds, { mut s, m => work(mut s, m) }); move cmds }
+            sh.set_visible(true)
             sh.run_with(mut scene, mut state, 16u64, draw) { mut s, move msg, move cmds => react(mut s, msg, mut cmds, { mut s, m => work(mut s, m) }); move cmds }
             return 0u8
         }

@@ -26,6 +26,8 @@ pub extern service Api {
     fn list_processes(what: u32, pid: u32) -> u64 = "CreateToolhelp32Snapshot"
     fn first_process(list: u64, @ptr mut entry: [u32]) -> i32 = "Process32FirstW"
     fn next_process(list: u64, @ptr mut entry: [u32]) -> i32 = "Process32NextW"
+    fn blood_window(host: u64) -> u64 = "blood_win_hwnd_for_host"
+    fn title_bar(window: u64, height: f32, flags: u32, parts: u64, count: u32) -> u32 = "blood_win_set_titlebar"
     fn own_pid() -> u32 = "GetCurrentProcessId"
     fn process_times(process: u64, mut started: u64, mut ended: u64, mut kernel: u64, mut user: u64) -> i32 = "GetProcessTimes"
     fn end_process(process: u64, code: u32) -> i32 = "TerminateProcess"
@@ -530,6 +532,14 @@ fn class(window: u64) -> str needs { Api } {
     let text: Vec<u16> = Vec.filled(257, 0)
     let _ = Api.window_class(window, mut text, 256)
     std.sys.utf16_slice_to_utf8(text.view_of()) ?? ""
+}
+
+/// Stops F11 from taking the launcher out of full screen. host is what Blood calls its window.
+pub fn no_f11(host: u64) needs { Api } { let _ = Api.title_bar(Api.blood_window(host), 0.0, 4, 0, 0) }
+
+/// Minimises the launcher itself.
+pub fn minimise() needs { Api } {
+    for w in open_windows() { if w.pid == Api.own_pid() { let _ = Api.show_window(w.id, 6) } }
 }
 
 pub fn bring_to_front(window: u64) needs { Api } {
