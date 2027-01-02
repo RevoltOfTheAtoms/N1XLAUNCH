@@ -12,9 +12,10 @@ const OPEN: u32 = 0x8002
 const HIDE: u32 = 0x8003
 const SLIDE: u32 = 0x8004
 
-/// Its timers: add the icon once more, and start a slide after the launcher is drawn.
+/// Its timers: add the icon once more, start a slide after the launcher is drawn, and fill the screen after that changed.
 const AGAIN: u64 = 1
 const START: u64 = 2
+const FIT: u64 = 3
 
 const UP: u64 = 1
 const DOWN: u64 = 2
@@ -35,7 +36,8 @@ pub extern service Api {
     fn post(window: u64, message: u32, a: u64, b: u64) -> i32 = "PostMessageW"
     fn send(window: u64, message: u32, a: u64, b: u64) -> i64 = "SendMessageW"
     fn icon(what: u32, @ptr facts: [u64]) -> i32 = "Shell_NotifyIconW"
-    fn make_icon(@ptr picture: [u8], size: u32, icon: i32, version: u32, w: i32, h: i32, flags: u32) -> u64 = "CreateIconFromResourceEx"
+    fn own_program(name: u64) -> u64 = "GetModuleHandleW"
+    fn load_icon(program: u64, number: u64, kind: u32, w: i32, h: i32, flags: u32) -> u64 = "LoadImageW"
     fn screen_size(what: i32) -> i32 = "GetSystemMetrics"
     fn message_called(@ptr name: [u16]) -> u32 = "RegisterWindowMessageW"
     fn timer(window: u64, id: u64, milliseconds: u32, tell: u64) -> u64 = "SetTimer"
@@ -95,6 +97,14 @@ pub fn first() -> bool needs { Api } {
     false
 }
 
+/// The Copilot key: the same as a click on the icon. False when the launcher is not open.
+pub fn press() -> bool needs { Api } {
+    let tray = window()
+    if tray == 0 { return false }
+    let _ = Api.may_come_to_front(0xFFFFFFFF)
+    Api.post(tray, ICON, 0, 0x202) != 0
+}
+
 /// The task for sign-in can run before the desktop exists; wait for the taskbar, at most 15 seconds.
 pub fn wait_for_desktop() needs { Api } {
     for _ in 0..150 { if Api.find(wide("Shell_TrayWnd"), wide("")) != 0 { return } else { Api.sleep(100) } }
@@ -128,10 +138,8 @@ pub fn slide_in() needs { Api } { let _ = Api.post(window(), SLIDE, 0, 0) }
 /// Only the tray icon is left.
 pub fn hide() needs { Api } { let _ = Api.post(window(), HIDE, 0, 0) }
 
-fn picture(size: i32) -> u64 needs { Api } {
-    let bytes = v31nlaunch.icon.picture(size)
-    Api.make_icon(bytes, bytes.len().to_u32(), 1, 0x30000, size, size, 0)
-}
+/// The icon of the program itself, app.ico.
+fn picture(size: i32) -> u64 needs { Api } { Api.load_icon(Api.own_program(0), 1, 1, size, size, 0) }
 
 /// what: 0 adds the icon, 2 removes it. The facts are a NOTIFYICONDATAW.
 fn show_icon(tray: u64, what: u32, title: str) needs { Api } {
@@ -161,9 +169,12 @@ pub fn tray(tray: u64, message: u32, a: u64, b: u64) -> i64 needs { Api } {
     if message == 0x113 {
         let _ = Api.stop_timer(tray, a)
         if AGAIN == a { show_icon(tray, 2, ""); show_icon(tray, 0, v31nlaunch.TITLE) }
-        if a == START && UP == Api.kept(tray, wide("slide")) { slide(tray, app, 1.0) }
+        if a == START && Api.kept(tray, wide("slide")) != 0 { slide(tray, app, 1.0) }
+        if a == FIT && Api.visible(app) != 0 && Api.kept(tray, wide("slide")) == 0 { place(app, screen(app), 0.0) }
         return 0
     }
+    // Another resolution, monitor or scaling. The launcher gets the same message and can change its own size after this.
+    if message == 0x7E || message == 0x2E0 { let _ = Api.timer(tray, FIT, 500, 0) }
     if message != 0 && message.to_u64() == Api.kept(tray, wide("restarted")) { show_icon(tray, 0, v31nlaunch.TITLE) }
     Api.usual(tray, message, a, b)
 }
@@ -296,7 +307,7 @@ fn screen(app: u64) -> [i32; 4] needs { Api } {
 
 fn place(app: u64, area: [i32; 4], at: f64) needs { Api } {
     let top = area[1] + std.f64.round((area[3] - area[1]).to_f64() * at).to_i32()
-    let _ = Api.move_to(app, 0, area[0], top, 0, 0, 0x15) // keep size, order and focus
+    let _ = Api.move_to(app, 0, area[0], top, area[2] - area[0], area[3] - area[1], 0x14) // keep order and focus
 }
 
 /// Keeps a window that is open from being seen.

@@ -39,7 +39,7 @@ fn comfyui(dir: str) -> Option<v31nlaunch.tools.Tool> needs { v31nlaunch.windows
         let port = v31nlaunch.script.find_port(v31nlaunch.script.code(text, false))
         return .Some(v31nlaunch.tools.Tool {
             id: "comfyui", name: "ComfyUI", about: "Image and video generation", kind: .Server, path: "$dir\\$script", folder: dir.clone(), found: dir.clone()
-            port: if port > 0 { port } else { 8188 }, owner: .Words { words: ["comfyui"] }, lan: .Script
+            port: if port > 0 { port } else { 8188 }, owner: .Words { words: ["comfyui"] }, lan: .Script, ports: .Script
         })
     }
     .None
@@ -92,7 +92,7 @@ fn sillytavern(dir: str, menu: Vec<v31nlaunch.windows.StartApp>) -> Option<v31nl
     .Some(v31nlaunch.tools.Tool {
         id: "sillytavern", name: "SillyTavern", about: "Character chat", kind: .Server, path: "$dir\\Start.bat", folder: dir.clone(), found: dir.clone()
         options: "--browserLaunchEnabled false", port: if port > 0 { port } else { 8000 }, owner: .Folder { path: dir.clone() }, icon
-        lan: .Options { text: "--listen {lan}" }, sharing_file: "config.yaml"
+        lan: .Options { text: "--listen {lan}" }, sharing_file: "config.yaml", ports: .Option { text: "--port {port}" }
     })
 }
 
@@ -105,7 +105,7 @@ fn vllm(menu: Vec<v31nlaunch.windows.StartApp>, local: str) -> Option<v31nlaunch
         return .Some(v31nlaunch.tools.Tool {
             id: "vllm", name: "vLLM", about: "Pick a model in vLLM Monitor", kind: .Server, manager: true, path: path.clone(), icon: path
             port: if port > 0 { port } else { 8000 }, owner: .Words { words: ["vllm for rtx spark"] }
-            lan: if files.is_empty() { .None } else { .Profiles }, note: "Set in the vLLM profile"
+            lan: if files.is_empty() { .None } else { .Profiles }, note: "Set in the vLLM profile", ports: if port > 0 { .Profiles } else { .None }
         })
     }
     .None
@@ -172,7 +172,7 @@ fn unsloth(home: str, local: str) -> Option<v31nlaunch.tools.Tool> needs { v31nl
     .Some(v31nlaunch.tools.Tool {
         id: "unsloth", name: "Unsloth Studio", about: "Train and run models", kind: .Server, path: program.clone(), folder: home.clone()
         options: "studio -p 8888 --no-cloudflare", port: 8888, owner: .Words { words: ["unsloth"] }
-        icon: if exists(app) { app } else { program }, lan: .Options { text: "-H {host}" }
+        icon: if exists(app) { app } else { program }, lan: .Options { text: "-H {host}" }, ports: .Option { text: "-p {port}" }
     })
 }
 
@@ -231,6 +231,7 @@ fn script_tool(dir: str, file: str, text: str, readme: str, shared: bool) -> v31
         id: v31nlaunch.tools.id(if shared { name.clone() } else { folder }), name, about, kind: .Server, path: "$dir\\$file", folder: dir.clone()
         found: if shared { "$dir\\$file" } else { dir.clone() }, port, lan: if named { .Script } else if passes { .Options { text: "--host {host}" } } else { .None }
         owner: if shared { .Script { name: v31nlaunch.script.small(file) } } else { .Folder { path: dir.clone() } }
+        ports: if api || v31nlaunch.address.names_port(code) { .Script } else if passes && port > 0 { .Option { text: "--port {port}" } } else { .None }
         programs: v31nlaunch.script.programs(code), api, note: "No network option found"
         stop_script: if !stop.is_empty() && is_file(dir, stop) { "$dir\\$stop" } else { "" }
     }

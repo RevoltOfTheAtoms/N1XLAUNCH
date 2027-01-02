@@ -1,5 +1,5 @@
-/// What a tool's own files say about its network address. Ollama and vLLM keep that there, so for them the launcher changes
-/// those files. Other tools get their setting when they start.
+/// What a tool's own files say about its network address and port. Ollama and vLLM keep that there, so for them the launcher
+/// changes those files. Other tools get their setting when they start.
 /// The rules come from src/Runner.cs in the C# version.
 namespace v31nlaunch.sharing
 
@@ -29,7 +29,12 @@ pub fn write(t: v31nlaunch.tools.Tool, local: str, lan: bool) -> str needs { std
         let (_, problem) = v31nlaunch.windows.sql(database(local), "update settings set expose = ${if lan { "1" } else { "0" }}", true)
         return problem
     }
-    change_all(v31nlaunch.folders.vllm_profiles(local), lan)
+    change_all(v31nlaunch.folders.vllm_profiles(local), { text => with_host(text, lan) })
+}
+
+/// Sets the port in every profile of vLLM Monitor. Returns what went wrong, or an empty text.
+pub fn write_port(local: str, port: u64) -> str needs { v31nlaunch.windows.Api, std.sys.Fs } {
+    change_all(v31nlaunch.folders.vllm_profiles(local), { text => with_port_line(text, port) })
 }
 
 /// Ollama's own "expose to the network" setting. .None when it cannot be read, such as before Ollama has made it.
@@ -40,12 +45,12 @@ pub fn ollama(local: str) -> Option<bool> needs { std.Unsafe, v31nlaunch.windows
 
 fn database(local: str) -> str { "$local\\Ollama\\db.sqlite" }
 
-/// Changes the host: line in all files or in none: when one cannot be written, the ones before it get their old text back.
-fn change_all(files: Vec<str>, lan: bool) -> str needs { std.sys.Fs } {
+/// Changes all files or none: when one cannot be written, the ones before it get their old text back.
+fn change_all(files: Vec<str>, change: |str| -> str) -> str needs { std.sys.Fs } {
     let old: Vec<Vec<u8>> = []
     for file in files { old.push(std.sys.Fs.read(file) catch { std.sys.IoError { kind, path } => return v31nlaunch.settings.problem(kind, path) }) }
     for i in 0..files.len() {
-        let problem = put(files[i], std.bytes.of_str(with_host(v31nlaunch.folders.text_of(old[i]), lan)).view_of())
+        let problem = put(files[i], std.bytes.of_str(change(v31nlaunch.folders.text_of(old[i]))).view_of())
         if problem.is_empty() { continue }
         for j in 0..i + 1 { let _ = put(files[j], old[j].view_of()) }
         return problem
@@ -72,6 +77,22 @@ fn with_host(text: str, lan: bool) -> str {
         if !line.starts_with("host:") { out.push(line); continue }
         let (start, end) = value_of(line, 5)
         out.push("host: ${v31nlaunch.address.host(lan)}${line[if start > 5 && end > start { end } else { 5 }..line.len()]}")
+    }
+    out
+}
+
+/// A vLLM profile with another number in its port: line.
+fn with_port_line(text: str, port: u64) -> str {
+    let out = ""
+    let first = true
+    for line in text.split("\n") {
+        if !first { out.push("\n") }
+        first = false
+        let start: u64 = 5
+        if line.starts_with("port:") { while start < line.len() && (line.byte(start) == ' ' || line.byte(start) == '\t') { start += 1 } }
+        let end = start
+        if line.starts_with("port:") { while end < line.len() && line.byte(end) >= '0' && line.byte(end) <= '9' { end += 1 } }
+        if end == start { out.push(line) } else { out.push("port: $port${line[end..line.len()]}") }
     }
     out
 }
@@ -104,32 +125,41 @@ fn listens(text: str) -> bool {
 
 // ---- Starting with the setting ----
 
-/// The start options of a tool, with its network address when it takes that as an option.
+/// The start options of a tool, with its port and network address when it takes those as options.
 pub fn options(t: v31nlaunch.tools.Tool, lan: bool) -> str needs { std.sys.Fs } {
-    match t.lan {
-        .Options { text } => std.text.trim("${t.options} ${text.replace("{host}", v31nlaunch.address.host(lan)).replace("{lan}", if lan { "true" } else { "false" })}")
+    let all = v31nlaunch.tools.full_options(t)
+    if t.lan is .Script {
         // These come after the script's own, so an address in them would win over the switch.
-        .Script => {
-            let code = v31nlaunch.script.code(load(t.path).text, v31nlaunch.script.is_powershell(t.path))
-            v31nlaunch.address.set_address(t.options, false, v31nlaunch.address.programs(code), lan) ?? t.options.clone()
-        }
-        _ => t.options.clone()
+        let code = v31nlaunch.script.code(load(t.path).text, v31nlaunch.script.is_powershell(t.path))
+        if v31nlaunch.address.set_address(all, false, v31nlaunch.address.programs(code), lan) is .Some(changed) { all = changed.clone() }
     }
+    if t.ports is .Option { text } { if v31nlaunch.tools.has_new_port(t) { all = v31nlaunch.address.with_port(all, text, t.port) } }
+    if t.lan is .Options { text } { all.push(" ${text.replace("{host}", v31nlaunch.address.host(lan)).replace("{lan}", if lan { "true" } else { "false" })}") }
+    std.text.trim(all).clone()
 }
 
 /// Tells a script copy where the original is. A variable works with any characters in the path.
 pub const ROOT: str = "V31NLAUNCH_ROOT"
 
-/// The script to run: a copy in this folder with only the network address changed, or the original when it needs no change.
+/// The script to run: a copy in this folder with only the network address and port changed, or the original when it needs no change.
 /// The original stays as it is, and later edits to it are picked up on the next start. Returns what went wrong, or an empty text.
 pub fn script(t: v31nlaunch.tools.Tool, lan: bool, folder: str, mut file: str) -> str needs { std.sys.Fs } {
     file = t.path.clone()
-    if !(t.lan is .Script) { return "" }
+    let new_port = t.ports is .Script && v31nlaunch.tools.has_new_port(t)
+    if !(t.lan is .Script) && !new_port { return "" }
     let (_, name) = v31nlaunch.runner.split(t.path)
     let original = load(t.path)
     if !original.problem.is_empty() { return original.problem }
     let powershell = v31nlaunch.script.is_powershell(t.path)
-    let .Some(now) = v31nlaunch.address.set_host(original.text, powershell, lan) else { return "Could not find the network address in $name." }
+    let now = original.text.clone()
+    if t.lan is .Script {
+        let .Some(changed) = v31nlaunch.address.set_host(now, powershell, lan) else { return "Could not find the network address in $name." }
+        now = changed
+    }
+    if new_port {
+        let .Some(changed) = v31nlaunch.address.set_port(now, powershell, t.normal, t.port) else { return "Could not find the port in $name." }
+        now = changed
+    }
     if now == original.text { return "" }
     let copy = "$folder\\$name"
     std.sys.Fs.make_dir_all(folder) catch { std.sys.IoError { kind, path } => return v31nlaunch.settings.problem(kind, path) }
@@ -226,6 +256,19 @@ test "a vLLM profile with any address but this PC's counts as shared" {
     for host in ["0.0.0.0", "192.168.1.5", "\"::\" # all", "", " ~", "# none"] { assert wide("a: 1\nhost: $host\r\nport: 8000\n") }
     for host in ["127.0.0.1", "localhost", "'::1'", "my-pc"] { assert !wide("host: $host\nport: 8000\n") }
     assert !wide("port: 1\n  host: 0.0.0.0") && listens("a: 1\nlisten: true\n") && !listens("listen: false\n# listen: true")
+}
+
+test "a start gets the port that the user chose" {
+    provide { std.sys.Host } {
+        let t = v31nlaunch.tools.Tool { id: "x", name: "X", about: "", kind: .Server, path: "", port: 9000, normal: 8000, options: "-a {port}", ports: .Option { text: "--port {port}" }, lan: .Options { text: "--host {host}" } }
+        assert options(t, false) == "-a 9000 --port 9000 --host 127.0.0.1"
+        t.normal = 9000
+        assert options(t, true) == "-a 9000 --host 0.0.0.0"
+    }
+}
+
+test "only the port in a vLLM profile changes" {
+    assert with_port_line("a: 1\r\nport: 8000 # mine\r\nreport: 1\n port: 2\nport:\n", 9000) == "a: 1\r\nport: 9000 # mine\r\nreport: 1\n port: 2\nport:\n"
 }
 
 test "only the address in a vLLM profile changes" {

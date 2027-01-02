@@ -7,9 +7,9 @@ pub fn open(t: v31nlaunch.tools.Tool, home: str, lan: bool, copies: str, mut mad
     if t.path.starts_with("shell:") { return v31nlaunch.windows.open("${v31nlaunch.windows.windows_folder()}\\explorer.exe", t.path, home) }
     // Windows opens PowerShell scripts in an editor instead of running them.
     if t.windowed && v31nlaunch.script.is_powershell(t.path) {
-        return v31nlaunch.windows.open("${v31nlaunch.windows.windows_folder()}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"${t.path}\" ${t.options}", t.folder)
+        return v31nlaunch.windows.open("${v31nlaunch.windows.windows_folder()}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"${t.path}\" ${v31nlaunch.tools.full_options(t)}", t.folder)
     }
-    if t.windowed { return v31nlaunch.windows.open(t.path, t.options, t.folder) }
+    if t.windowed { return v31nlaunch.windows.open(t.path, v31nlaunch.tools.full_options(t), t.folder) }
     if t.kind == .Server {
         let file = ""
         let problem = v31nlaunch.sharing.script(t, lan, copies, mut file)
@@ -57,7 +57,7 @@ pub fn show(t: v31nlaunch.tools.Tool) -> bool needs { v31nlaunch.windows.Api } {
             // The status of a manager is about its server, which has no window.
             if t.manager { mine = v31nlaunch.checker.is_wrapper(t, p, windows) }
             // What a script starts is part of the tool. What an app starts, such as an editor, is not that app.
-            else { mine = own.contains(p.pid) || t.kind != .App && !v31nlaunch.windows.is_browser(p, browser) && v31nlaunch.checker.is_below(p.pid, roots, now.processes) }
+            else { mine = own.contains(p.pid) || !t.path.starts_with("shell:") && !v31nlaunch.windows.is_browser(p, browser) && v31nlaunch.checker.is_below(p.pid, roots, now.processes) }
         }
         if !mine { continue }
         // A window of its own comes before the console of its script.

@@ -428,6 +428,13 @@ pub fn forget(s: Started) needs { Api } { let _ = Api.close(s.process) }
 /// A program that waits for connections on a port. shared: other computers can reach it, as far as it decides that.
 @derive(Copy) pub struct Listener { pub port: u64, pub pid: u32, pub shared: bool }
 
+/// Whether a program can use this port on this PC. Windows keeps some for itself.
+pub fn can_listen(port: u64) -> bool needs { std.sys.Net } {
+    let socket = std.sys.Net.listen(.V4 { ip: std.sys.Ipv4Addr { addr: 0x7F000001 }, port: port.to_u16() }, std.sys.ListenOptions { reuse_addr: false }) catch { std.sys.IoError { .. } => return false }
+    std.sys.Net.close(move socket) ?? ()
+    true
+}
+
 pub fn listeners() -> Vec<Listener> needs { Api } {
     let all: Vec<Listener> = []
     for family in [2u32, 23u32] {
@@ -692,9 +699,9 @@ pub fn free_memory() -> Option<Amount> needs { Api } {
 
 /// Lets nvidia-smi, which comes with the driver, write the memory of the first NVIDIA graphics card to a file. Its library could
 /// say the same, but takes 20 MB in the launcher, and keeps that after it is unloaded.
-pub fn ask_gpu(file: str, mut made: Option<Started>) -> str needs { Api } {
-    let folder = "${windows_folder()}\\System32"
-    let program = "$folder\\nvidia-smi.exe"
+/// It starts in the folder of the file, because it cannot open a path with letters of another alphabet.
+pub fn ask_gpu(folder: str, file: str, mut made: Option<Started>) -> str needs { Api } {
+    let program = "${windows_folder()}\\System32\\nvidia-smi.exe"
     start_hidden(program, "\"$program\" --id=0 --query-gpu=memory.used,memory.total --format=csv,noheader,nounits -f \"$file\"", folder, mut made)
 }
 

@@ -1,4 +1,4 @@
-/// Finds and changes the network address in the text of a launch script. Nothing here opens a file or runs anything.
+/// Finds and changes the network address and port in the text of a launch script. Nothing here opens a file or runs anything.
 /// The rules come from src/LaunchScript.cs in the C# version. Each is a small search of its own, as in script.blood.
 namespace v31nlaunch.address
 
@@ -72,6 +72,58 @@ pub fn set_host(text: str, powershell: bool, lan: bool) -> Option<str> {
 }
 
 pub fn host(lan: bool) -> str { if lan { "0.0.0.0" } else { "127.0.0.1" } }
+
+pub fn names_port(code: str) -> bool { !port_places(code).is_empty() }
+
+/// The script with one port changed. Other ports belong to other programs in it. .None when there is no place for it.
+pub fn set_port(text: str, powershell: bool, from: u64, to: u64) -> Option<str> {
+    let all = port_places(v31nlaunch.script.code(text, powershell))
+    if all.is_empty() { return add(text, powershell, "--port", "--port", "$to") }
+    let same = all.view_of().any({ p => text[p.0..p.1] == "$from" })
+    let (out, done) = ("", 0u64)
+    for (at, end) in all {
+        if at < done || same && text[at..end] != "$from" { continue }
+        out.push("${text[done..at]}$to")
+        done = end
+    }
+    out.push(text[done..text.len()])
+    .Some(out)
+}
+
+/// The numbers behind $Port = and --port.
+fn port_places(code: str) -> Vec<(u64, u64)> {
+    let s = v31nlaunch.script.small(code)
+    let starts: Vec<u64> = []
+    for at in v31nlaunch.script.places(s, "$$port") {
+        let equals = v31nlaunch.script.skip(s, at + 5)
+        if s.matches_at(equals, "=") { starts.push(v31nlaunch.script.skip(s, equals + 1)) }
+    }
+    for at in v31nlaunch.script.places(s, "--port") { if value_behind(s, at + 6) is .Some(start) { starts.push(start) } }
+    let all: Vec<(u64, u64)> = []
+    for start in starts {
+        let end = start
+        while end < s.len() && is_digit(s.byte(end)) { end += 1 }
+        if end - start >= 2 && end - start <= 5 && ends_word(s, end) { all.push((start, end)) }
+    }
+    all.sort_by_key({ p => p.0 })
+    all
+}
+
+/// Start options with another port. text is the option with {port} in it. It is added when the options do not have it yet.
+pub fn with_port(options: str, text: str, port: u64) -> str {
+    let (flag, out, done) = (text.split(" ")[0].clone(), "", 0u64)
+    for at in v31nlaunch.script.places(options, flag) {
+        let (start, end) = (at + flag.len() + 1, at + flag.len() + 1)
+        if at > 0 && !v31nlaunch.script.is_space(options.byte(at - 1)) || start >= options.len() || !is_one(options.byte(start - 1), " =") { continue }
+        while end < options.len() && is_digit(options.byte(end)) { end += 1 }
+        if end == start { continue }
+        out.push("${options[done..start]}$port")
+        done = end
+    }
+    if done == 0 { return "$options ${text.replace("{port}", "$port")}" }
+    out.push(options[done..options.len()])
+    out
+}
 
 /// Adds an option behind the command that starts vLLM or ComfyUI.
 fn add(text: str, powershell: bool, vllm: str, comfy: str, value: str) -> Option<str> {
@@ -246,13 +298,17 @@ fn value(s: str, at: u64) -> u64 {
     end
 }
 
-/// The address behind an option when it is written out, and not in a variable.
-fn written_out(s: str, from: u64) -> Option<(u64, u64)> {
+/// Where the value of an option starts, after a comma, an equals sign or spaces, and without a quote. .None without any of those.
+fn value_behind(s: str, from: u64) -> Option<u64> {
     let p = after_quote(s, from)
     let sign = v31nlaunch.script.skip(s, p, "^`")
     let start = if sign < s.len() && is_one(s.byte(sign), ",=") { v31nlaunch.script.skip(s, sign + 1, "^`") } else { sign }
-    if start == p { return .None }
-    start = after_quote(s, start)
+    if start == p { .None } else { .Some(after_quote(s, start)) }
+}
+
+/// The address behind an option when it is written out, and not in a variable.
+fn written_out(s: str, from: u64) -> Option<(u64, u64)> {
+    let .Some(start) = value_behind(s, from) else { return .None }
     let end = address(s, start)
     if end == start { return .None }
     // More of them can follow, after commas.
@@ -417,4 +473,17 @@ test "an address means the same as in Windows" {
     for a in ["127.0.0.1", "localhost", "[::1]", "::ffff:127.0.0.1", "127.1", "0x7f.1", "0177.0.0.1", "2130706433", "127.0.0.1,::1"] { assert is_local(a) && !is_shared(a) }
     for a in ["0.0.0.0", "0", "::", "10.1", "127.0.0.1,0.0.0.0", "\"::\""] { assert is_shared(a) && !is_local(a) }
     for a in ["", "my-pc", "%HOST%", "1.2.3.4.5", "08", "256.1.1.1"] { assert !is_shared(a) && !is_local(a) }
+}
+
+test "only the tool's own port changes" {
+    assert set_port("a --port 81\r\nb --port 80", false, 80, 9000) == .Some("a --port 81\r\nb --port 9000")
+    assert set_port("$$Port = 80\r\n# --port 80", true, 80, 9000) == .Some("$$Port = 9000\r\n# --port 80")
+    assert set_port("x --port=\"5000\" --port ^\r\n 7000", false, 80, 9000) == .Some("x --port=\"9000\" --port ^\r\n 9000")
+    assert set_port("python main.py", false, 8188, 9000) == .Some("python main.py --port 9000") && set_port("x --port 1", false, 1, 9000).is_none()
+    assert names_port("x --port 80") && !names_port("x --port %1") && !names_port("x --porter 80") && !names_port("x --port 80a")
+}
+
+test "a port option is replaced or added" {
+    assert with_port("studio -p 8888 --no-cloudflare", "-p {port}", 9000) == "studio -p 9000 --no-cloudflare"
+    assert with_port("--x-p 1 -p=12", "-p {port}", 9000) == "--x-p 1 -p=9000" && with_port("--a", "--port {port}", 9000) == "--a --port 9000"
 }

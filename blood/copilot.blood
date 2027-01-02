@@ -1,0 +1,133 @@
+/// Lets you choose the launcher for the Copilot key in Windows Settings, as copilot-key.ps1 in the C# version does.
+///
+/// Windows only lists signed, packaged apps there, so this packages key.blood and signs it with a new certificate. Trusting that
+/// certificate needs administrator approval. Run it from this folder: blood run v31nlaunch.copilot.main
+/// --remove undoes everything. --build-only makes the signed package without installing it, and saves the administrator commands
+/// for the installer next to it.
+namespace v31nlaunch.copilot
+
+const ID: str = v31nlaunch.settings.ID
+const TITLE: str = v31nlaunch.TITLE
+
+pub struct Stopped { why: str }
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let said = (if args.contains("--remove") { remove()? } else { set_up(args.contains("--build-only"))? }) catch {
+            Stopped { why } => { std.sys.Stdio.write_out("$why\n")?; return 1u8 }
+            std.sys.IoError { kind, path } => { std.sys.Stdio.write_out("${v31nlaunch.settings.problem(kind, path)}\n")?; return 1u8 }
+        }
+        std.sys.Stdio.write_out("$said\n")?
+        0u8
+    }
+}
+
+fn remove() -> str needs { std.sys.Process, std.sys.Env } fails { Stopped } {
+    let _ = powershell("Get-AppxPackage $ID | Remove-AppxPackage", "The helper could not be removed.")?
+    let found = powershell("@(Get-ChildItem Cert:\\LocalMachine\\TrustedPeople | Where-Object Subject -eq 'CN=$ID').Count", "The certificate could not be read.")?
+    if found != "0" { trust("")? }
+    "The Copilot key helper and its certificate were removed."
+}
+
+fn set_up(only: bool) -> str needs { std.sys.Process, std.sys.Env, std.sys.Fs } fails { Stopped, std.sys.IoError } {
+    let launcher = v31nlaunch.key.launcher()
+    if !only && !std.sys.Fs.exists(launcher)? { fail Stopped { why: "Put the launcher here first, because the key opens it there:\n$launcher" } }
+    let sdk = tools()?
+    let work = "${std.os.env("LOCALAPPDATA") ?? ""}\\$ID\\copilot-key"
+    if std.sys.Fs.exists(work)? { std.sys.Fs.remove_tree(work)? }
+    let (files, package) = ("$work\\files", "$work\\V31NLAUNCHKey.msix")
+    for folder in ["Assets", "Public"] { std.sys.Fs.make_dir_all("$files\\$folder")? }
+    for file in ["AppxManifest.xml", "Assets\\Logo44.png", "Assets\\Logo150.png", "Public\\readme.txt"] { let _ = std.sys.Fs.copy_file("key\\$file", "$files\\$file")? }
+    let _ = run("blood", ["build", "v31nlaunch.key.main", "-o", "$files\\V31NLAUNCHKey.exe"], "The build failed.")?
+    let _ = run("$sdk\\makeappx.exe", ["pack", "/o", "/d", files.clone(), "/p", package.clone()], "Packaging failed.")?
+
+    let made = powershell(certificate(), "The certificate could not be made.")?
+    let lines = made.lines()
+    if lines.len() != 2 { fail Stopped { why: "The certificate could not be made.\n$made" } }
+    let (mark, public) = (lines[0].trim(), lines[1].trim())
+    let problem = ""
+    let _ = run("$sdk\\signtool.exe", ["sign", "/fd", "SHA256", "/sha1", mark.clone(), package.clone()], "Signing failed.") catch { Stopped { why } => { problem = why; "" } }
+    // Without the private key, nobody can sign anything else that this PC would trust. Windows adds the public copy.
+    let _ = powershell("Remove-Item 'Cert:\\CurrentUser\\My\\$mark' -DeleteKey; Get-ChildItem Cert:\\CurrentUser\\CA | Where-Object Subject -eq 'CN=$ID' | Remove-Item"
+        "The private key of the certificate could not be deleted. Remove CN=$ID under Personal in certmgr.msc.")?
+    if !problem.is_empty() { fail Stopped { why: problem } }
+    if only {
+        for (name, command) in [("trust", trust_command(public)), ("untrust", trust_command(""))] { std.sys.Fs.write("$work\\$name.txt", std.bytes.of_str(encoded(command)))? }
+        return "Built: $package"
+    }
+
+    trust(public)?
+    let _ = powershell("Get-AppxPackage $ID | Remove-AppxPackage; Add-AppxPackage '${package.replace("'", "''")}'; Start-Process 'ms-settings:personalization-textinput-copilot-hardwarekey'", "The helper could not be installed.")?
+    "Done. In Settings > Bluetooth & devices > Keyboard, set the Copilot key to \"Open an app\" and select $TITLE."
+}
+
+/// The folder with the signing tools of the newest Windows SDK.
+fn tools() -> str needs { std.sys.Env, std.sys.Fs } fails { Stopped, std.sys.IoError } {
+    let (root, found) = ("${std.os.env("ProgramFiles(x86)") ?? ""}\\Windows Kits\\10\\bin", "")
+    if std.sys.Fs.exists(root)? {
+        for version in std.sys.Fs.list(root)? {
+            let folder = "$root\\${version.name}\\x64"
+            if std.sys.Fs.exists("$folder\\makeappx.exe")? && std.sys.Fs.exists("$folder\\signtool.exe")? && folder > found { found = folder }
+        }
+    }
+    if found.is_empty() { fail Stopped { why: "The Windows SDK signing tools were not found." } }
+    found
+}
+
+/// Makes a certificate that can only sign code. Writes its thumbprint, and its public part in base64.
+fn certificate() -> str {
+    let what = "-Type Custom -Subject 'CN=$ID' -FriendlyName '$TITLE Copilot key helper' -CertStoreLocation Cert:\\CurrentUser\\My"
+    let how = "-KeyUsage DigitalSignature -KeyExportPolicy NonExportable -NotAfter (Get-Date).AddYears(5)"
+    let uses = "-TextExtension '2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}'"
+    "$$c = New-SelfSignedCertificate $what $how $uses; $$c.Thumbprint; [Convert]::ToBase64String($$c.RawData)"
+}
+
+/// Replaces the trusted certificate, after Windows asks for an administrator. Without a new one it only removes the old one.
+fn trust(public: str) needs { std.sys.Process, std.sys.Env } fails { Stopped } {
+    let _ = powershell("$$p = Start-Process '${shell()}' -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList '-NoProfile -NonInteractive -EncodedCommand ${encoded(trust_command(public))}'; if ($$p.ExitCode -ne 0) { throw [ComponentModel.Win32Exception]::new($$p.ExitCode).Message }"
+        "The administrator step failed.")?
+}
+
+/// Everything the administrator step needs is in its command line: files and modules in the user's folders could be swapped by
+/// another program while Windows asks for approval. That is why it uses .NET instead of commands such as Import-Certificate.
+fn trust_command(public: str) -> str {
+    let store = "$$s = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPeople', 'LocalMachine'); $$s.Open('ReadWrite')"
+    let clear = "foreach ($$c in @($$s.Certificates)) { if ($$c.Subject -eq 'CN=$ID') { $$s.Remove($$c) } }"
+    let add = if public.is_empty() { "" } else { "; $$s.Add([Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String('$public')))" }
+    // The exit code is the Windows error code, so no log file is needed.
+    "$$ErrorActionPreference = 'Stop'; try { $store; $clear$add } catch { $$e = $$_.Exception.GetBaseException().HResult; if ($$e -eq 0) { $$e = 1 }; exit $$e }"
+}
+
+fn shell() -> str needs { std.sys.Env } { "${std.os.env("SystemRoot") ?? "C:\\Windows"}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" }
+
+fn powershell(command: str, problem: str) -> str needs { std.sys.Process, std.sys.Env } fails { Stopped } {
+    let text = "$$ErrorActionPreference = 'Stop'; $$ProgressPreference = 'SilentlyContinue'; try { $command } catch { $$_.Exception.Message; exit 1 }"
+    run(shell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded(text)], problem)?
+}
+
+/// PowerShell takes a command as base64 of UTF-16.
+fn encoded(command: str) -> str {
+    let bytes: Vec<u8> = []
+    let units = std.sys.utf8_to_utf16_nul(command) // a zero ends it, which PowerShell does not want
+    for i in 0..units.len() - 1 { bytes.push((units[i] & 0xFF).to_u8()); bytes.push((units[i] >> 8).to_u8()) }
+    std.enc.base64_str(bytes, .Standard)
+}
+
+/// Runs a program and returns what it wrote.
+fn run(program: str, args: Vec<str>, problem: str) -> str needs { std.sys.Process } fails { Stopped } {
+    let command = std.sys.command(program)
+    command.args = args.clone()
+    command.stderr = .MergeStdout
+    let output = std.sys.Process.run(command) catch {
+        std.sys.Nonzero { output } => fail Stopped { why: "$problem\n${output.stdout.trim()}" }
+        std.sys.IoError { kind, path } => fail Stopped { why: "$problem\n${v31nlaunch.settings.problem(kind, path)}" }
+    }
+    output.stdout.trim().clone()
+}
+
+test "a command for PowerShell" { assert encoded("a é") == "YQAgAOkA" }
+
+test "without a new certificate, the old one is only removed" {
+    assert trust_command("").contains("Remove($$c)") && !trust_command("").contains(".Add(") && trust_command("QUJD").contains("FromBase64String('QUJD')")
+}

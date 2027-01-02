@@ -6,6 +6,8 @@ Package {
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.tokens", source: .Blood }
     ]
+    // icon.blood draws the icon.
+    windows: Windows { icon: "app.ico", product: "V31NLAUNCH", description: "V31NLAUNCH" }
     // The Windows functions that windows.blood calls.
     ffi: .Some { value: Ffi {
         symbols: [
@@ -25,7 +27,7 @@ Package {
             "AppendMenuW", "TrackPopupMenu", "DestroyMenu", "GetCursorPos", "SetPropW", "GetPropW", "FindWindowW", "SetProcessWorkingSetSize", "SetWindowPos", "DwmFlush"
             "DwmSetWindowAttribute", "DwmGetCompositionTimingInfo", "QueryPerformanceCounter", "QueryPerformanceFrequency", "GetTickCount64", "GetModuleHandleW"
             "SystemParametersInfoW", "MonitorFromWindow", "GetMonitorInfoW", "ShowWindow", "GetForegroundWindow", "PeekMessageW", "DispatchMessageW"
-            "SetWinEventHook", "RegisterWindowMessageW", "SetWindowLongPtrW", "CreateIconFromResourceEx", "GetSystemMetrics", "SetTimer", "KillTimer"
+            "SetWinEventHook", "RegisterWindowMessageW", "SetWindowLongPtrW", "LoadImageW", "GetSystemMetrics", "SetTimer", "KillTimer"
             "SendMessageW", "CreateMutexW", "AllowSetForegroundWindow", "Sleep", "CoCreateInstance", "SysAllocString", "SysFreeString", "FormatMessageW"
             "GetOpenFileNameW", "GetCursorPos", "ScreenToClient", "GetClientRect", "GetDpiForWindow", "blood_win_hwnd_for_host", "blood_win_set_titlebar"
         ]
