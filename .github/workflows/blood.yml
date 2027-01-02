@@ -1,0 +1,45 @@
+# Checks the rewrite in blood/. The C# code has its own checks in ci.yml.
+name: Blood
+on:
+  push:
+    branches: [blood-dev, blood-main]
+  pull_request:
+    branches: [blood-dev, blood-main]
+permissions:
+  contents: read
+concurrency:
+  group: blood-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  blood:
+    name: blood (x64)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: blood
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # For a new version, change all three. SHA256 is that of blood-<version>-windows-x86_64.zip.
+      - name: Install Blood
+        env:
+          VERSION: 0.0.30
+          COMMIT: c28f09053cb2fdabfd3bd6ee6aa8222ad3614309
+          SHA256: cd2afe5aeeb4a63d72cf7800b27bb349a99b069ddbae7592852778dbf9fddbec
+        run: |
+          $installer = "$env:RUNNER_TEMP\install-blood.ps1"
+          Invoke-WebRequest "https://raw.githubusercontent.com/anomalyco/blood/$env:COMMIT/tools/install/install.ps1" -OutFile $installer
+          & $installer -Version $env:VERSION -ExpectedSha256 $env:SHA256 -NoPathUpdate
+          "$env:LOCALAPPDATA\Programs\Blood\bin" >> $env:GITHUB_PATH
+      - name: Get the locked packages
+        run: blood pkg fetch
+      - name: Check
+        run: blood check --frozen
+      - name: Test
+        run: blood test --frozen
+      - name: Lint
+        run: blood lint
+      - name: Build
+        run: blood build n1xlaunch.main -o "$env:RUNNER_TEMP\n1xlaunch.exe"
