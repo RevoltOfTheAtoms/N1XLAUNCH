@@ -74,11 +74,11 @@ public partial class MainWindow
         if (restart)
         {
             var text = "Anything it is working on now will be interrupted.";
-            if (await Ask($"Restart {t.Name} with the new settings?", text, "Restart now", "Cancel") != 0) return;
+            if (await AskNext($"Restart {t.Name} with the new settings?", text, "Restart now", "Cancel") != 0) return;
             // Stop it with its old settings, or it would no longer be found.
             if (!await StopTool(vm)) return;
         }
-        if (moved) vm.Prefs.Trusted = vm.Prefs.StopTrusted = vm.Prefs.SaveLog = false; // those answers were about the old program
+        if (moved) vm.Prefs.Trusted = vm.Prefs.StopTrusted = false; // those answers were about the old program
         t.SetUp(n.Name, n.File, n.Port, n.Args, n.Lan);
         await SaveOrTell();
         Scan(); // makes a new card, so a check still running with the old settings cannot change it

@@ -18,25 +18,17 @@ public static class Runner
     /// </summary>
     public static string Mark(string settings, string id) => $"set \"N1XLAUNCH_TOOL={settings}\\{id}";
 
-    static string Logs => Path.Combine(Config.Dir, "logs");
-    public static string LogFile(Tool t) => Path.Combine(Logs, t.Id + ".log");
-
-    /// <summary>Whether the launcher gets to see what it prints. Windows opens the others, or they have a window of their own.</summary>
-    public static bool CanSaveLog(Tool t) => t.Kind == Kind.Server && !t.InStartMenu && t.Lan != LanMode.Ollama;
-
     /// <summary>
-    /// Deletes what tools printed, except for the tools whose log the user wants, by their ids. It can be private, such as
-    /// chats, and older versions saved it for every tool. A tool that still runs keeps its file locked, so that one goes
-    /// another time.
+    /// Deletes what older versions saved: everything that tools printed, which can be private, such as chats. A tool that
+    /// still runs since then keeps its file locked, so that one goes another time.
     /// </summary>
-    public static void DeleteLogs(IEnumerable<string> wanted)
+    public static void DeleteOldLogs()
     {
-        var logs = Logs;
-        var keep = wanted.Select(id => id + ".log").ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var logs = Path.Combine(Config.Dir, "logs");
         try
         {
             if (!Directory.Exists(logs)) return;
-            foreach (var file in Directory.GetFiles(logs).Where(f => f.EndsWith(".log", StringComparison.OrdinalIgnoreCase) && !keep.Contains(Path.GetFileName(f))))
+            foreach (var file in Directory.GetFiles(logs).Where(f => f.EndsWith(".log", StringComparison.OrdinalIgnoreCase)))
             {
                 try { File.Delete(file); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
@@ -47,7 +39,7 @@ public static class Runner
     }
 
     /// <summary>Returns the process to watch while the tool starts, or null when Windows opens it.</summary>
-    public static Process? Start(Tool t, bool lan, bool saveLog = false)
+    public static Process? Start(Tool t, bool lan)
     {
         if (t.InStartMenu) Process.Start(Native.Explorer, t.Path)?.Dispose();
         else if (t.Kind == Kind.Terminal) OpenTerminal(t);
@@ -55,24 +47,9 @@ public static class Runner
         else
         {
             bool copy = t.Lan == LanMode.Script || t.Ports == PortMode.Script && HasNewPort(t);
-            return Hidden(t, copy ? ScriptCopy(t, lan) : t.Path, StartOptions(t, lan), Mark(Config.Dir, t.Id) + "\"&", saveLog ? NewLog(t) : "nul");
+            return Hidden(t, copy ? ScriptCopy(t, lan) : t.Path, StartOptions(t, lan), Mark(Config.Dir, t.Id) + "\"&");
         }
         return null;
-    }
-
-    /// <summary>
-    /// An empty log, or "nul" when it cannot be written, such as when something from the last start still has it open. cmd
-    /// would not start the tool then.
-    /// </summary>
-    static string NewLog(Tool t)
-    {
-        try
-        {
-            Directory.CreateDirectory(Logs);
-            File.Create(LogFile(t)).Dispose();
-            return LogFile(t);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return "nul"; }
     }
 
     static void OpenTerminal(Tool t)
@@ -148,14 +125,11 @@ public static class Runner
     /// <summary>What PowerShell needs to run a script. By default Windows does not allow scripts.</summary>
     static string PowerShellArgs(string script, string args) => $"-NoProfile -ExecutionPolicy Bypass -File \"{script}\" {args}";
 
-    /// <summary>
-    /// Runs without a window. What it prints can be private, so that is thrown away ("nul") unless the user wants it in a
-    /// file. cmd writes that file, so the tool keeps running when the launcher closes.
-    /// </summary>
-    static Process Hidden(Tool t, string file, string args, string mark = "", string output = "nul")
+    /// <summary>Runs without a window. What it prints can be private, so that is thrown away, never read or saved.</summary>
+    static Process Hidden(Tool t, string file, string args, string mark = "")
     {
         var run = LaunchScript.IsPowerShell(file) ? $"\"{Native.PowerShell}\" {PowerShellArgs(file, args)}" : $"\"{file}\" {args}";
-        var info = new ProcessStartInfo(Native.Cmd, $"/d /s /c \"{mark}{run} > \"{output}\" 2>&1 < nul\"")
+        var info = new ProcessStartInfo(Native.Cmd, $"/d /s /c \"{mark}{run} > nul 2>&1 < nul\"")
         {
             UseShellExecute = false, CreateNoWindow = true,
             WorkingDirectory = t.WorkDir != "" ? t.WorkDir : Path.GetDirectoryName(t.Path)!,
