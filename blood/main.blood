@@ -70,10 +70,18 @@ pub struct Card {
     pub warn: bool = false
     /// Its page opens when it is ready.
     pub page: bool = false
-    /// Once it has stopped, the LAN switch goes to this and it starts again.
-    pub then: Option<bool> = .None
+    pub then: Then = .Nothing
     pub hidden: bool = false
     pub pinned: bool = false
+}
+
+/// What comes after a stop. Nothing does when the stop fails.
+pub enum Then {
+    Nothing
+    /// The tool starts again with another network setting, port or other settings.
+    Lan { on: bool }, Port { port: u64 }, Use { new: v31nlaunch.settings.Custom }
+    /// Another tool starts, which needed the port.
+    Start { tool: str }
 }
 
 /// A list of things to choose from. It opens at x and y, or ends above that when there is no room below.
@@ -83,7 +91,7 @@ pub struct Menu { pub items: Vec<Item>, pub x: f32, pub y: f32, pub above: f32 =
 pub struct Item { pub text: str, pub run: Do, pub enabled: bool = true, pub line: bool = false, pub ticked: bool = false }
 
 /// What an item of a menu does. Most are about Menu.card.
-pub enum Do { Copy { text: str }, Page, Folder, Pin, Edit, Remove, Hide, Show { tool: str }, Theme { name: str } }
+pub enum Do { Copy { text: str }, Page, Folder, Pin, Port, Edit, Remove, Hide, Show { tool: str }, Theme { name: str } }
 
 /// A text field in a question.
 pub struct Field { pub label: str, pub value: str, pub mistake: str = "", pub browse: bool = false }
@@ -110,8 +118,8 @@ pub struct State {
     pub copied: bool = false
     /// Getting the list of releases, and the file it goes to.
     pub update: Option<v31nlaunch.windows.Started> = .None
-    /// New settings for a tool that is being stopped first.
-    pub change: Option<v31nlaunch.settings.Custom> = .None
+    /// What's new still has to show, once the window is open.
+    pub news: bool = false
 }
 
 /// A box over the window. Its first button gets the keyboard. One without a text is left out, and the others keep their places.
@@ -127,9 +135,13 @@ pub enum About {
     Nothing
     /// Whether a doubtful script may run. first and last: the question is about its start script and its stop script.
     /// then goes to Card.then.
-    Run { tool: str, stop: bool, first: bool, last: bool, then: Option<bool> }
+    Run { tool: str, stop: bool, first: bool, last: bool, then: Then }
     /// Whether to restart a tool to change its network address.
     Share { tool: str, lan: bool }
+    /// What to do when another program has the port. free: a port to use instead, or 0. holder: the tool that has it.
+    Taken { tool: str, free: u64, holder: str }
+    /// Typing another port, and whether to restart a tool for it.
+    NewPort { tool: str }, Port { tool: str, port: u64 }
     Channel, News
     Folder { path: str }
     Page { address: str }
@@ -392,9 +404,9 @@ fn ask(l: v31nlaunch.look.Look, s: State, q: Question, mut v: ui.View<Msg>) {
                     if q.buttons[i].is_empty() { continue }
                     if i == 0 {
                         clickable(mut v, "first", q.buttons[0], q.buttons[0], first, FIRST, l.primary_text, l.primary_text, .Answer { n: 0 })
-                        // A screen reader only reads what gets the focus.
-                        v.describe(0u8, "${q.title}\n${q.text}${std.text.join(q.changes, "\n")}")
                     } else { button(l, mut v, "answer $i", q.buttons[i], l.text, .Answer { n: i }) }
+                    // A screen reader only reads what gets the focus.
+                    if i == first_button(q) { v.describe(0u8, "${q.title}\n${q.text}${std.text.join(q.changes, "\n")}") }
                 }
             }
         }
@@ -468,10 +480,16 @@ fn gets_betas(s: State) -> bool { v31nlaunch.settings.beta(s.settings) ?? v31nla
 
 /// What gets the keyboard first in a question: the field with a mistake, the first field or the first button.
 fn first_focus(q: Question) -> ui.Id {
-    if q.fields.is_empty() { return first_answer() }
+    let n = first_button(q)
+    if q.fields.is_empty() { return if n == 0 { first_answer() } else { ui.key("window").child("ask").child("box").child("buttons").child("answer $n") } }
     let at: u64 = 0
     for i in 0..q.fields.len() { if !q.fields[i].mistake.is_empty() { at = i; break } }
     ui.key("window").child("ask").child("box").index(at).child("field")
+}
+
+fn first_button(q: Question) -> u64 {
+    for i in 0..q.buttons.len() { if !q.buttons[i].is_empty() { return i } }
+    0
 }
 
 fn first_answer() -> ui.Id { ui.key("window").child("ask").child("box").child("buttons").child("first") }
@@ -563,11 +581,7 @@ fn react(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>, work: |mut State, Msg| 
     let (asked, chose) = (s.question is .Some(_), s.menu is .Some(_))
     match msg {
         .Close => cmds.quit()
-        .No => {
-            // Without a yes to the question before a stop, its new settings are not used either.
-            if s.question is .Some(q) { if q.about is .Run { .. } { s.change = .None } }
-            s.question = .None
-        }
+        .No => s.question = .None
         .Look => { work(mut s, msg); cmds.after(std.time.seconds(2), .Look) }
         .Step => { s.stepping = false; work(mut s, msg) }
         .Main { button } | .Stop { button } | .Lan { button } => { s.before = button; work(mut s, msg) }
@@ -596,7 +610,7 @@ fn react(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>, work: |mut State, Msg| 
 
 fn turn(mut s: State, at: u64) { if s.menu.take() is .Some(m) { m.at = .Some(at); s.menu = .Some(move m) } }
 
-fn work(mut s: State, msg: Msg) needs { v31nlaunch.tray.Api, std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.windows.Method, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+fn work(mut s: State, msg: Msg) needs { v31nlaunch.tray.Api, std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.windows.Method, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Net } {
     match msg {
         .Scan => { scan(mut s); look(mut s) }
         .Boot => {
@@ -605,15 +619,24 @@ fn work(mut s: State, msg: Msg) needs { v31nlaunch.tray.Api, std.Unsafe, v31nlau
             if problem.is_empty() { s.boot = on } else { tell(mut s, "Opening at sign-in was not changed", problem) }
         }
         .Desktop => v31nlaunch.tray.hide()
-        .Look => { look(mut s); ask_gpu(mut s) }
+        .Look => {
+            look(mut s)
+            ask_gpu(mut s)
+            if s.news && s.question.is_none() && !v31nlaunch.tray.away() { s.news = false; work(mut s, .News { button: ui.Id.none(), once: true }) }
+        }
         .Main { card } => {
             look(mut s) // it can have been opened or closed since the last time
             if card < s.cards.len() && s.cards[card].phase != .Starting && s.cards[card].phase != .Stopping { main_action(mut s, card) }
         }
         .Lan { card } => if card < s.cards.len() && s.cards[card].phase != .Starting && s.cards[card].phase != .Stopping { switch_lan(mut s, card) }
         .Answer { n } => if s.question.take() is .Some(q) { answer(mut s, q, n) }
-        .Stop { card } => { s.change = .None; if card < s.cards.len() && s.cards[card].phase != .Stopping { begin_stop(mut s, card, .None) } }
-        .Step => { read_gpu(mut s); for i in 0..s.cards.len() { if s.cards[i].phase == .Stopping { stop(mut s, i) } }; if s.update is .Some(_) { go_on_update(mut s) } }
+        .Stop { card } => if card < s.cards.len() && s.cards[card].phase != .Stopping { begin_stop(mut s, card, .Nothing) }
+        .Step => {
+            read_gpu(mut s)
+            // A stop can end with looking for the tools again, and then there can be fewer.
+            for i in 0..s.cards.len() { if i < s.cards.len() && s.cards[i].phase == .Stopping { stop(mut s, i) } }
+            if s.update is .Some(_) { go_on_update(mut s) }
+        }
         .Ip => s.copied = s.ip != "Not connected" && !s.ip.is_empty() && v31nlaunch.windows.copy(s.ip)
         .Update { .. } => if s.update.is_none() {
             let (made, problem): (Option<v31nlaunch.windows.Started>, str) = (.None, "")
@@ -685,6 +708,7 @@ fn more(mut s: State, i: u64, right: bool) needs { std.Unsafe, v31nlaunch.window
     if t.kind == .Server && t.port > 0 && !t.api { items.push(Item { text: "Open in browser", run: .Page, enabled: online }) }
     if !t.folder.is_empty() && (std.sys.Fs.exists(t.folder) ?? false) { items.push(Item { text: "Open folder", run: .Folder }) }
     items.push(Item { text: if s.cards[i].pinned { "Unpin" } else { "Pin to top" }, run: .Pin, line: !items.is_empty() })
+    if t.kind == .Server && v31nlaunch.tools.can_set_port(t) { items.push(Item { text: "Change port", run: .Port }) }
     items.push(Item { text: "Edit", run: .Edit, enabled: s.cards[i].phase != .Stopping }) // stopping still needs the old settings
     items.push(if is_custom(s, t.id) { Item { text: "Remove from launcher", run: .Remove } } else { Item { text: "Hide", run: .Hide } })
     let m = v31nlaunch.windows.mouse()
@@ -706,6 +730,7 @@ fn pick(mut s: State, run: Do, tool: str) needs { std.Unsafe, v31nlaunch.windows
         .Pin => mark(mut s, i, false, !s.cards[i].pinned)
         .Hide => mark(mut s, i, true, s.cards[i].pinned)
         .Remove => s.question = .Some(Question { title: "Remove ${s.cards[i].tool.name} from the launcher?", text: "Its settings here are deleted. The program itself stays on this PC.", buttons: ["Remove", "Cancel"], about: .Remove { tool: tool.clone() } })
+        .Port => s.question = .Some(ask_port(s.cards[i].tool))
         .Edit => edit(mut s, i)
         _ => {}
     }
@@ -740,7 +765,7 @@ fn info(mut s: State, i: u64) needs { std.Unsafe, v31nlaunch.windows.Api, std.sy
     let (rows, address): (Vec<(str, str)>, str) = ([], "${t.port}${if t.api { "/v1" } else { "" }}")
     if !folder.is_empty() { rows.push(("Installed in", folder.clone())) }
     if !t.path.starts_with("shell:") { rows.push(("Started by", t.path.clone())) }
-    if !t.options.is_empty() { rows.push(("Start options", t.options.clone())) }
+    if !t.options.is_empty() { rows.push(("Start options", v31nlaunch.tools.full_options(t))) }
     if t.kind == .Server && t.port > 0 {
         rows.push(("Address", "http://127.0.0.1:$address"))
         let ip = if online && shared { v31nlaunch.windows.lan_address() } else { "" }
@@ -770,26 +795,76 @@ fn port_in(text: str) -> Option<u64> {
 
 const BAD_PORT: str = "Enter a number from 1 to 65535."
 
+fn ask_port(t: v31nlaunch.tools.Tool) -> Question {
+    let note = if t.ports is .Profiles { "This changes every profile in vLLM Monitor. Programs that connect to vLLM need the new port too." }
+        else { "${if t.port != t.normal { "Normally ${t.normal}. " } else { "" }}Programs that connect to it need the new port too." }
+    Question { title: "Change the port of ${t.name}", text: note, fields: [Field { label: "Port", value: port_text(t.port) }], buttons: ["Save", "Cancel"], about: .NewPort { tool: t.id.clone() } }
+}
+
+/// Saves a port. A running tool is restarted, or it would no longer be found on its old port. could: the launcher chose that
+/// port, when the start options have changed since.
+fn change_port(mut s: State, i: u64, port: u64, begin: bool, could: bool) needs { std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.windows.Method, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Net } {
+    let t = s.cards[i].tool.clone()
+    if port != t.port && (could || v31nlaunch.tools.can_set_port(t)) && (s.cards[i].phase == .Online || s.cards[i].phase == .Starting) {
+        let note = if t.manager { " Start the model again in vLLM Monitor afterwards." } else { "" }
+        put_question(mut s, Question { title: "Restart ${t.name} on port $port?", text: "Anything it is working on now will be interrupted.$note"
+            buttons: [if t.manager { "Stop it now" } else { "Restart now" }, "Cancel"], about: .Port { tool: t.id.clone(), port } })
+        return
+    }
+    if set_port(mut s, i, port) && begin { start(mut s, i) }
+}
+
+/// Stores the port for the next start, and looks who uses it now. False when that failed.
+fn set_port(mut s: State, i: u64, port: u64) -> bool needs { std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.windows.Method, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    let (t, problem, added) = (s.cards[i].tool.clone(), "", false)
+    if t.ports is .Profiles { problem = v31nlaunch.sharing.write_port(local(), port) } else {
+        for c in v31nlaunch.settings.added(s.settings) {
+            if c.id == t.id { v31nlaunch.settings.put(mut s.settings, v31nlaunch.settings.Custom { port, ..c.clone() }); added = true }
+        }
+        if !added {
+            let own = v31nlaunch.settings.own(s.settings, t.id)
+            own.port = if port == t.normal { .None } else { .Some(port) }
+            v31nlaunch.settings.note(mut s.settings, t, move own)
+        }
+    }
+    if problem.is_empty() { s.cards[i].tool.port = port; problem = v31nlaunch.settings.save(mut s.settings) }
+    if !problem.is_empty() { tell(mut s, "The port was not changed", problem) }
+    look(mut s)
+    problem.is_empty()
+}
+
+/// The next port that is neither open nor set for another tool, and that Windows does not keep for itself. 0 without one.
+fn free_port(s: State, after: u64) -> u64 needs { v31nlaunch.windows.Api, std.sys.Net } {
+    let open = v31nlaunch.windows.listeners()
+    for port in after + 1..std.num.min<u64>(after + 201, 65536) {
+        if open.view_of().any({ l => l.port == port }) || s.cards.view_of().any({ c => c.tool.port == port }) { continue }
+        if v31nlaunch.windows.can_listen(port) { return port }
+    }
+    0
+}
+
 /// Asks for other settings of a tool.
 fn edit(mut s: State, i: u64) needs { v31nlaunch.windows.Api, std.sys.Fs } {
     let t = s.cards[i].tool.clone()
     for c in v31nlaunch.settings.added(s.settings) { if c.id == t.id { ask_custom(mut s, c.clone(), c.path); return } }
     let fields: Vec<Field> = [Field { label: "Name", value: t.name.clone() }]
-    if t.kind == .Server { fields.push(Field { label: "Port the launcher checks and opens (change it in the tool itself too)", value: port_text(t.port) }) }
-    if t.kind == .Server && !t.manager && !t.windowed && v31nlaunch.runner.takes_options(t.path) { fields.push(Field { label: "Extra start options", value: t.options.clone() }) }
+    if t.kind == .Server { fields.push(Field { label: if v31nlaunch.tools.can_set_port(t) { "Port" } else { "Port the launcher checks and opens (change it in the tool itself too)" }, value: port_text(t.port) }) }
+    if t.kind == .Server && !t.path.starts_with("shell:") && v31nlaunch.runner.takes_options(t.path) { fields.push(Field { label: "Extra start options", value: t.options.clone() }) }
     s.question = .Some(Question { title: "Edit ${t.name}", text: "", fields, buttons: ["Save", "Use detected values", "Cancel"], about: .Edit { tool: t.id.clone() } })
 }
 
 /// Stores the answer to edit, and looks for the tools again. False when a field has a mistake.
-fn edited(mut s: State, tool: str, q: Question, detected: bool) -> bool needs { std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.windows.Method, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+fn edited(mut s: State, tool: str, q: Question, detected: bool) -> bool needs { std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.windows.Method, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Net } {
     let .Some(i) = place(s, tool) else { return true }
     let (t, own) = (s.cards[i].tool.clone(), v31nlaunch.settings.own(s.settings, tool))
-    if detected { own.name = .None; own.port = .None; own.args = .None } else {
+    // {port} in the start options decides this too, and those can change below.
+    let (new, could) = (t.port, v31nlaunch.tools.can_set_port(t))
+    if detected { own.name = .None; own.args = .None; new = t.normal } else {
         let name = std.text.trim(q.fields[0].value).clone()
         if !name.is_empty() && name != t.name { own.name = .Some(name) }
         if q.fields.len() > 1 {
             let .Some(port) = port_in(q.fields[1].value) else { return false }
-            if port == 0 { own.port = .None } else if port != t.port { own.port = .Some(port) }
+            new = if port > 0 { port } else { t.normal }
         }
         if q.fields.len() > 2 {
             let args = std.text.trim(q.fields[2].value).clone()
@@ -800,6 +875,7 @@ fn edited(mut s: State, tool: str, q: Question, detected: bool) -> bool needs { 
     save_or_tell(mut s)
     scan(mut s)
     look(mut s)
+    if new != t.port { if place(s, tool) is .Some(now) { change_port(mut s, now, new, false, could) } }
     true
 }
 
@@ -823,7 +899,7 @@ fn ignores(file: str) -> str needs { v31nlaunch.windows.Api, std.sys.Fs } {
 /// Reads the answer to ask_custom. It asks again when something in it is wrong.
 fn customised(mut s: State, move q: Question, old: v31nlaunch.settings.Custom, shown: str) needs { std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.windows.Method, std.sys.Env, std.sys.Fs, std.sys.Clock } {
     let file = v31nlaunch.address.trim(std.text.trim(q.fields[1].value).clone(), "\"").clone() // "Copy as path" adds quotes
-    let full = file.len() > 2 && (file[1..3] == ":\\" || file.starts_with("\\\\"))
+    let full = file.len() > 2 && (file.byte(1) == ':' && file.byte(2) == '\\' || file.starts_with("\\\\"))
     let found = !file.is_empty() && (file == old.path || full && (std.sys.Fs.exists(file) ?? false))
     let (args, lan_args) = (std.text.trim(q.fields[3].value).clone(), std.text.trim(q.fields[4].value).clone())
     // Another script that ignores the options: ask once more, now with the note about it.
@@ -882,7 +958,7 @@ fn go_on_update(mut s: State) needs { v31nlaunch.windows.Api, std.sys.Fs } {
     else { tell(mut s, "You have the latest version", "Version $now") }
 }
 
-fn answer(mut s: State, move q: Question, n: u64) needs { std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.windows.Method, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+fn answer(mut s: State, move q: Question, n: u64) needs { std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.windows.Method, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Net } {
     let about = std.mem.replace(mut q.about, .Nothing)
     match about {
         .Nothing => {}
@@ -896,7 +972,23 @@ fn answer(mut s: State, move q: Question, n: u64) needs { std.Unsafe, v31nlaunch
             s.question = .Some(move q)
         }
         .Custom { old, shown } => if n == 0 { customised(mut s, move q, old, shown) }
-        .Restart { new } => if n == 0 { if place(s, new.id) is .Some(i) { s.change = .Some(new.clone()); begin_stop(mut s, i, .None) } }
+        .Restart { new } => if n == 0 { if place(s, new.id) is .Some(i) { begin_stop(mut s, i, .Use { new: new.clone() }) } }
+        .Taken { tool, free, holder } => {
+            let .Some(i) = place(s, tool) else { return }
+            if n == 0 { change_port(mut s, i, free, true, false) }
+            if n == 1 { if place(s, holder) is .Some(other) { begin_stop(mut s, other, .Start { tool: tool.clone() }) } }
+            if n == 2 && s.cards[i].tool.manager { show_or_open(mut s, i) }
+        }
+        .NewPort { tool } => if n == 0 {
+            let .Some(i) = place(s, tool) else { return }
+            let port = port_in(q.fields[0].value) ?? 0
+            if port == 0 {
+                q.fields[0].mistake = BAD_PORT
+                q.about = .NewPort { tool: tool.clone() }
+                s.question = .Some(move q)
+            } else if port != s.cards[i].tool.port { change_port(mut s, i, port, false, false) }
+        }
+        .Port { tool, port } => if n == 0 { if place(s, tool) is .Some(i) { begin_stop(mut s, i, .Port { port }) } }
         .Remove { tool } => if n == 0 {
             v31nlaunch.settings.remove(mut s.settings, tool)
             save_or_tell(mut s)
@@ -905,7 +997,7 @@ fn answer(mut s: State, move q: Question, n: u64) needs { std.Unsafe, v31nlaunch
         }
         .Run { tool, stop, first, last, then } => {
             let .Some(i) = place(s, tool) else { return }
-            if n != 1 { s.change = .None; return }
+            if n != 1 { return }
             let own = v31nlaunch.settings.own(s.settings, tool)
             if first { own.trusted = .Some(true) }
             if last { own.stop_trusted = .Some(true) }
@@ -913,11 +1005,11 @@ fn answer(mut s: State, move q: Question, n: u64) needs { std.Unsafe, v31nlaunch
             // The user agreed, so it goes on even when that cannot be saved.
             let problem = v31nlaunch.settings.save(mut s.settings)
             if !problem.is_empty() { tell(mut s, "The changes were not saved", "$problem They last until the launcher closes.") }
-            if stop { begin_stop(mut s, i, then) } else { open(mut s, i) }
+            if stop { begin_stop(mut s, i, then.clone()) } else { open(mut s, i) }
         }
         .Share { tool, lan } => {
             let .Some(i) = place(s, tool) else { return }
-            if n == 0 { begin_stop(mut s, i, .Some(lan)) } else if n == 1 { let _ = set_lan(mut s, i, lan) }
+            if n == 0 { begin_stop(mut s, i, .Lan { on: lan }) } else if n == 1 { let _ = set_lan(mut s, i, lan) }
         }
     }
 }
@@ -957,10 +1049,13 @@ fn local() -> str needs { std.sys.Env } { std.os.env("LOCALAPPDATA") ?? "" }
 
 fn home() -> str needs { std.sys.Env } { std.os.env("USERPROFILE") ?? "" }
 
+/// Asks now, or after the question that is open.
+fn put_question(mut s: State, move q: Question) { if s.question.is_none() { s.question = .Some(move q) } else { s.waiting.push(move q) } }
+
 fn tell(mut s: State, title: str, text: str) { if s.question.is_none() { s.question = .Some(Question { title: title.clone(), text: text.clone() }) } }
 
 /// What the big button of a card does.
-fn main_action(mut s: State, i: u64) needs { std.Unsafe, v31nlaunch.windows.Api, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+fn main_action(mut s: State, i: u64) needs { std.Unsafe, v31nlaunch.windows.Api, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Net } {
     let (online, name, port) = (s.cards[i].phase == .Online, s.cards[i].tool.name.clone(), s.cards[i].tool.port)
     if online && has_page(s.cards[i].tool) { browse(mut s, port); return }
     if online && s.cards[i].tool.api {
@@ -974,19 +1069,32 @@ fn main_action(mut s: State, i: u64) needs { std.Unsafe, v31nlaunch.windows.Api,
 }
 
 /// Opens a tool, or shows it when it runs already.
-fn start(mut s: State, i: u64) needs { v31nlaunch.windows.Api, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+fn start(mut s: State, i: u64) needs { v31nlaunch.windows.Api, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Net } {
     let (online, name, port) = (s.cards[i].phase == .Online, s.cards[i].tool.name.clone(), s.cards[i].tool.port)
     if online && s.cards[i].tool.kind == .Server && port > 0 && !s.cards[i].tool.manager { return }
-    if !s.cards[i].status.taken.is_empty() && !s.cards[i].tool.manager {
-        let (holder, tool) = (s.cards[i].status.taken.clone(), false)
-        for c in s.cards { if c.phase == .Online && c.tool.kind == .Server && c.tool.port == port { holder = c.tool.name.clone(); tool = true } }
-        tell(mut s, "$holder is using port $port", if tool { "$name needs the same port, so only one of them can run." } else { "$name needs that port. Close the other program first." })
+    if !s.cards[i].status.taken.is_empty() {
+        let (holder, id, other) = (s.cards[i].status.taken.clone(), "", "")
+        for c in s.cards { if c.phase == .Online && c.tool.kind == .Server && c.tool.port == port { holder = c.tool.name.clone(); id = c.tool.id.clone(); other = "Stop $holder"; break } }
+        let free = if v31nlaunch.tools.can_set_port(s.cards[i].tool) { free_port(s, port) } else { 0 }
+        let text = if free > 0 { "$name is set to the same port. On port $free both can run. The launcher remembers the new port." }
+            else if !id.is_empty() { "$name needs the same port, so only one of them can run." } else { "$name needs that port. Close the other program first." }
+        let buttons: Vec<str> = [if free > 0 { "Use port $free" } else { "" }, other, if s.cards[i].tool.manager { "Open anyway" } else { "Cancel" }]
+        put_question(mut s, Question { title: "$holder is using port $port", text, buttons, about: .Taken { tool: s.cards[i].tool.id.clone(), free, holder: id } })
         return
     }
-    if online || s.cards[i].tool.manager {
+    show_or_open(mut s, i)
+}
+
+/// Opens a tool whose port is free, or shows its window when it runs already.
+fn show_or_open(mut s: State, i: u64) needs { v31nlaunch.windows.Api, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    if s.cards[i].phase == .Online || s.cards[i].tool.manager {
         if v31nlaunch.runner.show(s.cards[i].tool) { return }
-        // Opening a running app again brings it back from the system tray. The server of a manager can run while that is closed.
-        if s.cards[i].tool.kind == .Server && !s.cards[i].tool.manager { tell(mut s, "$name is running", "It works in the background, so it has no window to show."); return }
+        // Opening an app from the Start menu again brings it back from the system tray. The server of a manager can run while that is closed.
+        if !s.cards[i].tool.path.starts_with("shell:") {
+            let name = s.cards[i].tool.name.clone()
+            tell(mut s, "$name is running", "It works in the background, so it has no window to show.")
+            return
+        }
     }
     open(mut s, i)
 }
@@ -1000,7 +1108,7 @@ fn visit(mut s: State, address: str) needs { v31nlaunch.windows.Api } {
 
 /// Asks before the first time that a doubtful script runs. The question before a start is about both scripts, the one before a
 /// stop only about the stop script. A yes is remembered for the scripts that it named, and no others.
-fn may_run(mut s: State, i: u64, start: bool, then: Option<bool>) -> bool needs { v31nlaunch.windows.Api, std.sys.Env, std.sys.Fs } {
+fn may_run(mut s: State, i: u64, start: bool, move then: Then) -> bool needs { v31nlaunch.windows.Api, std.sys.Env, std.sys.Fs } {
     let t = s.cards[i].tool.clone()
     let own = v31nlaunch.settings.own(s.settings, t.id)
     if start && own.trusted == .Some(true) { return true }
@@ -1009,14 +1117,14 @@ fn may_run(mut s: State, i: u64, start: bool, then: Option<bool>) -> bool needs 
     if !first && !last { return true }
     let (action, what) = if start { ("Start", "Starting it runs it") } else { ("Stop", "Stopping it runs its stop script") }
     let text = "${v31nlaunch.runner.doubt(t, home(), first, last)} $what with your permissions, so only do that when you trust it."
-    let about: About = .Run { tool: t.id.clone(), stop: !start, first, last, then }
+    let about: About = .Run { tool: t.id.clone(), stop: !start, first, last, then: move then }
     let question = Question { title: "$action ${t.name}?", text, buttons: ["Cancel", "$action anyway"], about: move about }
-    if s.question.is_none() { s.question = .Some(move question) } else { s.waiting.push(move question) }
+    put_question(mut s, move question)
     false
 }
 
 fn open(mut s: State, i: u64) needs { v31nlaunch.windows.Api, std.sys.Env, std.sys.Fs, std.sys.Clock } {
-    if !may_run(mut s, i, true, .None) { return }
+    if !may_run(mut s, i, true, .Nothing) { return }
     let name = s.cards[i].tool.name.clone()
     let made: Option<v31nlaunch.windows.Started> = .None
     let problem = v31nlaunch.runner.open(s.cards[i].tool, home(), s.cards[i].lan, v31nlaunch.settings.inside(s.settings, "run\\${s.cards[i].tool.id}"), mut made)
@@ -1032,10 +1140,10 @@ fn open(mut s: State, i: u64) needs { v31nlaunch.windows.Api, std.sys.Env, std.s
 }
 
 /// Starts stopping a tool. then goes to Card.then.
-fn begin_stop(mut s: State, i: u64, then: Option<bool>) needs { std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.windows.Method, std.sys.Env, std.sys.Fs, std.sys.Clock } {
-    if !may_run(mut s, i, false, then) { return }
+fn begin_stop(mut s: State, i: u64, move then: Then) needs { std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.windows.Method, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Net } {
+    if !may_run(mut s, i, false, then.clone()) { return }
     s.cards[i].page = false
-    s.cards[i].then = then
+    s.cards[i].then = move then
     // A server that is still starting has no port yet, so only its process is known.
     if s.cards[i].watch.take() is .Some(w) {
         let _ = v31nlaunch.windows.end(w.pid, v31nlaunch.windows.browser())
@@ -1047,27 +1155,24 @@ fn begin_stop(mut s: State, i: u64, then: Option<bool>) needs { std.Unsafe, v31n
 }
 
 /// Goes on with stopping a tool.
-fn stop(mut s: State, i: u64) needs { std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.windows.Method, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+fn stop(mut s: State, i: u64) needs { std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.windows.Method, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Net } {
     let .Some(progress) = s.cards[i].stop.take() else { s.cards[i].phase = .Offline; return }
-    let then: Option<bool> = .None
+    let then: Then = .Nothing
     match v31nlaunch.runner.go_on(mut progress, s.cards[i].tool, std.sys.Clock.now()) {
         .Busy => { s.cards[i].stop = .Some(move progress); return }
-        .Done => then = s.cards[i].then
-        .Failed { why } => { s.change = .None; tell(mut s, "Could not stop ${s.cards[i].tool.name}", why) }
+        .Done => then = s.cards[i].then.clone()
+        .Failed { why } => tell(mut s, "Could not stop ${s.cards[i].tool.name}", why)
     }
-    s.cards[i].then = .None
+    s.cards[i].then = .Nothing
     s.cards[i].phase = .Offline
     look(mut s)
-    if s.change is .Some(new) {
-        if new.id == s.cards[i].tool.id {
-            let (id, now) = (new.id.clone(), new.clone())
-            s.change = .None
-            use_custom(mut s, move now)
-            if place(s, id) is .Some(at) { s.cards[at].page = has_page(s.cards[at].tool); start(mut s, at) }
-            return
-        }
+    match then {
+        .Nothing => {}
+        .Lan { on } => if set_lan(mut s, i, on) { start(mut s, i) }
+        .Port { port } => if set_port(mut s, i, port) { start(mut s, i) }
+        .Use { new } => { use_custom(mut s, new.clone()); if place(s, new.id) is .Some(at) { start(mut s, at) } }
+        .Start { tool } => if place(s, tool) is .Some(at) { start(mut s, at) }
     }
-    if then is .Some(lan) { if set_lan(mut s, i, lan) { start(mut s, i) } }
 }
 
 /// The phase of a tool after looking whether it runs. ended: the process that was started for it, or .None without one.
@@ -1096,14 +1201,19 @@ fn scan(mut s: State) needs { std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.win
     let old = std.mem.take(mut s.cards)
     for t in move found {
         let card = Card { tool: move t }
+        card.tool.normal = card.tool.port
+        let (name, options) = (card.tool.name.clone(), card.tool.options.clone())
         for i in 0..old.len() {
             if old[i].tool.id != card.tool.id { continue }
             if old[i].phase == .Starting || old[i].phase == .Stopping {
                 card = Card { tool: old[i].tool.clone(), phase: old[i].phase, since: old[i].since, stop: old[i].stop.take(), watch: old[i].watch.take(), icon: old[i].icon
-                    lan: old[i].lan, exposed: old[i].exposed, page: old[i].page, then: old[i].then }
+                    lan: old[i].lan, exposed: old[i].exposed, page: old[i].page, then: old[i].then.clone() }
+                card.tool.name = name.clone()
+                card.tool.options = options.clone()
                 break
             }
             if old[i].tool.icon == card.tool.icon { card.icon = old[i].icon }
+            card.warn = old[i].warn
         }
         if card.phase == .Offline {
             v31nlaunch.settings.settle(mut s.settings, card.tool)
@@ -1111,11 +1221,9 @@ fn scan(mut s: State) needs { std.Unsafe, v31nlaunch.windows.Api, v31nlaunch.win
             card.lan = if saved is .Some(lan) { lan } else { v31nlaunch.sharing.read(card.tool, local()) ?? false }
         }
         let own = v31nlaunch.settings.own(s.settings, card.tool.id)
-        if card.phase == .Offline {
-            if own.name is .Some(name) { card.tool.name = name.clone() }
-            if own.port is .Some(port) { card.tool.port = port }
-            if own.args is .Some(args) { card.tool.options = args.clone() }
-        }
+        if own.name is .Some(own_name) { card.tool.name = own_name.clone() }
+        if own.args is .Some(args) { card.tool.options = args.clone() }
+        if card.phase == .Offline { if own.port is .Some(port) { card.tool.port = port } }
         card.hidden = own.hidden == .Some(true)
         card.pinned = own.pinned == .Some(true)
         s.cards.push(move card)
@@ -1170,7 +1278,7 @@ fn ask_gpu(mut s: State) needs { v31nlaunch.tray.Api, v31nlaunch.windows.Api, st
     if s.reading is .Some(_) || v31nlaunch.tray.away() { return }
     let made: Option<v31nlaunch.windows.Started> = .None
     let _ = std.sys.Fs.make_dir_all(s.settings.folder) ?? () // without it there is no reading
-    let _ = v31nlaunch.windows.ask_gpu(v31nlaunch.settings.inside(s.settings, GPU), mut made)
+    let _ = v31nlaunch.windows.ask_gpu(s.settings.folder, GPU, mut made)
     if made is .Some(m) { s.reading = .Some((m, std.sys.Clock.now())) } else { s.gpu = Meter {} } // no NVIDIA driver
 }
 
@@ -1205,6 +1313,12 @@ fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
 pub fn main() -> u8 fails { std.sys.IoError } {
     provide { ui.WindowHost, std.sys.Host, std.Unsafe, v31nlaunch.windows.Live, v31nlaunch.tray.Api } {
         let args = std.os.args()
+        // For the installer.
+        if args.len() == 2 && args[0] == "--signin" {
+            let problem = v31nlaunch.signin.set(args[1] == "on", TITLE)
+            std.sys.Stdio.write_out(if problem.is_empty() { "ok\n" } else { "$problem\n" })?
+            return if problem.is_empty() { 0u8 } else { 1u8 }
+        }
         let shot = args.len() == 2 && args[0] == "--shot"
         let (boot, list) = (args.contains("--boot"), args.len() == 1 && args[0] == "--scan")
         if !shot && !list && !v31nlaunch.tray.first() { return 0u8 }
@@ -1246,7 +1360,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
                 if !pixels.is_empty() { state.cards[i].icon = sh.upload_image(pixels, size, size) }
             }
             ui.dispatch_with(mut scene, mut state, .Look, draw) { mut s, move msg, move cmds => react(mut s, msg, mut cmds, { mut s, m => work(mut s, m) }); move cmds }
-            if !boot { ui.dispatch_with(mut scene, mut state, .News { button: ui.Id.none(), once: true }, draw) { mut s, move msg, move cmds => react(mut s, msg, mut cmds, { mut s, m => work(mut s, m) }); move cmds } }
+            if boot { state.news = true } else { ui.dispatch_with(mut scene, mut state, .News { button: ui.Id.none(), once: true }, draw) { mut s, move msg, move cmds => react(mut s, msg, mut cmds, { mut s, m => work(mut s, m) }); move cmds } }
             let app = v31nlaunch.windows.window_of(sh.host_handle())
             v31nlaunch.tray.add(app, TITLE, boot)
             defer v31nlaunch.tray.remove()
@@ -1323,6 +1437,13 @@ test "a card follows what is running, except while it stops" {
     assert next(.Starting, false, 5, .None) == .Starting && next(.Starting, false, 61000000000, .None) == .Offline && next(.Starting, true, 5, .None) == .Online
     assert next(.Starting, false, 61000000000, .Some(false)) == .Starting && next(.Starting, false, 5, .Some(true)) == .Failed && next(.Starting, true, 5, .Some(true)) == .Online
     assert next(.Stopping, true, 0, .None) == .Stopping && next(.Failed, false, 0, .None) == .Failed && next(.Failed, true, 0, .None) == .Online
+}
+
+test "a start on a taken port offers what is possible" {
+    let q = Question { title: "T", text: "", buttons: ["", "Stop X", "Cancel"] }
+    assert first_button(q) == 1 && first_focus(q) == ui.key("window").child("ask").child("box").child("buttons").child("answer 1")
+    let t = v31nlaunch.tools.Tool { id: "x", name: "X", about: "", kind: .Server, path: "", port: 9000, normal: 8000, ports: .Script }
+    assert ask_port(t).text == "Normally 8000. Programs that connect to it need the new port too."
 }
 
 test "a question takes the keyboard, and gives it back after Esc" {

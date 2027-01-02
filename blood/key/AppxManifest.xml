@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap uap3 rescap">
+  <Identity Name="V31NLAUNCHDev" Publisher="CN=V31NLAUNCHDev" Version="0.1.0.0" ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>V31NLAUNCH Dev</DisplayName>
+    <PublisherDisplayName>V31NLAUNCH Dev</PublisherDisplayName>
+    <Logo>Assets\Logo150.png</Logo>
+  </Properties>
+  <Resources><Resource Language="en-US" /></Resources>
+  <Dependencies><TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22621.0" MaxVersionTested="10.0.28000.0" /></Dependencies>
+  <Capabilities><rescap:Capability Name="runFullTrust" /></Capabilities>
+  <Applications>
+    <Application Id="App" Executable="V31NLAUNCHKey.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="V31NLAUNCH Dev" Description="Launcher for local AI tools" BackgroundColor="transparent"
+                          Square150x150Logo="Assets\Logo150.png" Square44x44Logo="Assets\Logo44.png" />
+      <Extensions>
+        <uap3:Extension Category="windows.appExtension">
+          <uap3:AppExtension Name="com.microsoft.windows.copilotkeyprovider" Id="V31NLAUNCHDev" DisplayName="V31NLAUNCH Dev"
+                             Description="Open the AI tool launcher" PublicFolder="Public" />
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+</Package>

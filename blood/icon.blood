@@ -1,8 +1,86 @@
-/// The icon in the system tray, as PNG pictures in hexadecimal. They come from src/app.ico in the C# version.
+/// Draws the icon: app.ico for the program and the system tray, and the pictures for the Copilot key. Run it from this folder after
+/// changing the design: blood run v31nlaunch.icon
 namespace v31nlaunch.icon
 
-pub fn picture(size: i32) -> Vec<u8> { std.text.from_hex(if size <= 16 { SMALL } else if size <= 24 { MIDDLE } else { LARGE }) ?? [] }
+/// Background, V and blood, as red, green and blue.
+const BACK: [i32; 3] = [0xF1, 0xF3, 0xF4]
+const LETTER: [i32; 3] = [0x1A, 0x1D, 0x20]
+const BLOOD: [i32; 3] = [0xDC, 0x1F, 0x3A]
+/// Each pixel is the average of this many points across and down.
+const POINTS: u64 = 8
 
-const SMALL: str = "89504e470d0a1a0a0000000d49484452000000100000001008060000001ff3ff61000000017352474200aece1ce90000000467414d410000b18f0bfc6105000000097048597300000ec300000ec301c76fa8640000011249444154384f8dd0314bc34018c6f1ff1d280869525dc5455c524b717690acaea293938b82e0e21770ee2008fa01dc8ae0a44e2e7575718a83d0c1a10ad221c68b1487e6dc42f3cac5fca6e379ee1e421440624ca4ad3a41b10634a9f609c4e4936e1004772a3126d2a8bebc55476ef31d957e657d14912c6b1aa8d464498dcf76d2f271d86a13b6da6cdcecd31bdcffc9252d8369972fb78cc6898c4b2a07c6931fce9faf645ce21c58f6170178787fe2f1239675c13970dcd92dce6771afd44d730e741656d85c5a07e0ed7b24eb827300e070751b6f664ec6259503c1acc741b825e312959acc009e2cead216dcbff83fd60eb5b5f9a9ccebb28aae9ef7fdeb3c670f7895179cac1d5aec51b3d1b8f805b4834f40670e76be0000000049454e44ae426082"
-const MIDDLE: str = "89504e470d0a1a0a0000000d4948445200000018000000180806000000e0773df8000000017352474200aece1ce90000000467414d410000b18f0bfc6105000000097048597300000ec300000ec301c76fa8640000019349444154484bb594bd4a03411485bf3bfe60306816152d142c5544102c62b0b0f5092cc4c207b0b2482962a14ddec1c2cec647b00c2829a2689bcacabf4c028a247b2d34c18c26b31be357cd9e33730f9c1956f8c25a3b8e485691b4aaae88c850c38b82aabe8970834a3eacf7e5822051021080276bd70c72262253eec12e790935dc094646cec55a3b1e22d73d1cdea0aaf5dab24124fb0fc30192d2d77f641449bb4ecf504dcb8badbcba173abfb0d85c4f1c67181b1ae5647d9fd1c1e4f76de0ecbdbbbd69f1008c3bfc371edfcae48aa7ae1c09e30aedb8b82f70715f70652f91030072c553caef5557ee883760221134d7e5f76aecaabc017b4b5b2ddf71abf206642697d898c9b46871aaf20600ec2e6e765d55a480e440a2ebaa2205d0a12a1f91036853958f5801bf55e52356006daaea8451d59a2bfa70abea84942b954b9015d7e8050a0f0695bc6bf40ec9cbf3f3ebace9af5f033f7ff67f40556b8466d50441a2146ab80df8df5c443eef557753a9e12b6988d6da391573886a1a91e9d623d1507800c953e720951abe02f80099d196b190aa614a0000000049454e44ae426082"
-const LARGE: str = "89504e470d0a1a0a0000000d4948445200000020000000200806000000737a7af4000000017352474200aece1ce90000000467414d410000b18f0bfc6105000000097048597300000ec300000ec301c76fa86400000250494441545847bd97414b146118809fef9b55b35d5d858df5506425b95986c282d22188b04317432a90a0248ae8ec25fa01e1a5437f20448840ba44e04de8b862d0529a282a851ef2b4ebee6298cebc5d5ad95e107766da7d4ec3f37ec33c1fef690c158848245f2c8e59e30c205e1a63fa2ae7811116c49245646e77676732994c96ca23537e28140a29c1bcfd6f1f3d9cef78ee683c1ecf500e28140a2931761e88e9d3b54044f6c530d4ded2f2d18848a4502ccdd7e1e6ff22b2e9b9fbbd365f2c8ed5fde300c69cb491c6716b8d33a067754364d0225e5afbba61489bed6249b42f73a1e792569c98b8c268d70d9ef6dcd62338e49da56f0b5a1d60b5a886e9b5591673eb5a072250802b2e2fbfbcc115578f7c13280060757b83a99519ad7d133800606a6586d5ed0dad7d112ac0159717d9c950ab0815c0df554cafcd6a5d35be03620dcd5af17af93d3f4a3fb5ae0adf018f52b7b462d7dd63e273b055f80e1839738dbe44b7d62ce6d603adc27700c0f3fe07343b4d5a33b9fc41ab230914d0d19ce049cf88d6fc7277b53a92400100c39d57b9d87e566bdf040e708cc3b3fe319a9c063df245e00080d3b10e1e760f6bed8b50010077cf5d0fb58ad0018e7118bf7c0fc7387a5415a10300bae2a7b87ffea6d65561f2c5d29281941ed48992c5f049db3a92b588cc695b2f0c92315b5b5bb163c7a35f814e7da0c6e4f7ace9b5c964b284e78e8ac8be3e514b3cf11e27a2d14d0b108fc73362184264531fac01794fbc3bedadadefa8fc3b06c8e5726d36d2388ec8208634d056390f4109c81a24f3dbda578968f4e0a27f007968bfef623c860b0000000049454e44ae426082"
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let sizes: Vec<u64> = [16, 20, 24, 32, 40, 48, 64, 128, 256]
+        // An icon file is a list of pictures, followed by those pictures.
+        let (list, pictures): (Vec<u8>, Vec<u8>) = ([0u8, 0u8, 1u8, 0u8, sizes.len().to_u8(), 0u8], [])
+        for size in sizes {
+            let png = draw(size)
+            let edge = if size == 256 { 0u8 } else { size.to_u8() }
+            list.push_bytes([edge, edge, 0u8, 0u8, 1u8, 0u8, 32u8, 0u8])
+            little(mut list, png.len())
+            little(mut list, 6 + 16 * sizes.len() + pictures.len())
+            pictures.push_bytes(png)
+        }
+        list.push_bytes(pictures)
+        std.sys.Fs.write("app.ico", list)?
+        for size in [44u64, 150u64] { std.sys.Fs.write("key/Assets/Logo$size.png", draw(size))? }
+    }
+}
+
+/// The colour of a point, on a grid of 16 by 16. .None outside the rounded corners.
+fn colour(x: f64, y: f64) -> Option<[i32; 3]> {
+    let (dx, dy) = (std.num.max<f64>(std.num.max<f64>(3.5 - x, x - 12.5), 0.0), std.num.max<f64>(std.num.max<f64>(3.5 - y, y - 12.5), 0.0))
+    if dx * dx + dy * dy > 12.25 { return .None }
+    // Both halves of the V are the same slanted bar, seen from the left and from the right.
+    let side = std.num.min<f64>(x, 16.0 - x) - 2.5 - (y - 3.0) * 0.4
+    if y < 3.0 || y > 13.0 || side < 0.0 || side > 3.1 { return .Some(BACK) }
+    .Some(if y > 8.0 { BLOOD } else { LETTER })
+}
+
+/// A square PNG picture.
+fn draw(size: u64) -> Vec<u8> {
+    let (rows, step): (Vec<u8>, f64) = ([], 16.0 / (size * POINTS).to_f64())
+    for y in 0..size {
+        rows.push(0u8)
+        for x in 0..size {
+            let (sum, inside): ([i32; 3], i32) = ([0, 0, 0], 0)
+            for p in 0..POINTS * POINTS {
+                let at = colour(((x * POINTS + p % POINTS).to_f64() + 0.5) * step, ((y * POINTS + p / POINTS).to_f64() + 0.5) * step)
+                if at is .Some(c) { for i in 0..3 { sum[i] = sum[i] + c[i] }; inside = inside + 1 }
+            }
+            for i in 0..3 { rows.push((sum[i] / std.num.max<i32>(inside, 1)).to_u8()) }
+            rows.push((inside * 255 / (POINTS * POINTS).to_i32()).to_u8())
+        }
+    }
+    let head: Vec<u8> = []
+    big(mut head, size.to_u32())
+    big(mut head, size.to_u32())
+    head.push_bytes([8u8, 6u8, 0u8, 0u8, 0u8]) // 8 bits for each of red, green, blue and alpha
+    let (a, b) = (1u32, 0u32)
+    for v in rows { a = (a + v.to_u32()) % 65521; b = (b + a) % 65521 }
+    let data: Vec<u8> = [0x78u8, 0x9Cu8]
+    data.push_bytes(std.compress.deflate.deflate(rows))
+    big(mut data, b * 65536 + a)
+    let png: Vec<u8> = [0x89u8, 0x50u8, 0x4Eu8, 0x47u8, 0x0Du8, 0x0Au8, 0x1Au8, 0x0Au8]
+    part(mut png, "IHDR", head)
+    part(mut png, "IDAT", data)
+    part(mut png, "IEND", [])
+    png
+}
+
+fn part(mut png: Vec<u8>, name: str, data: Vec<u8>) {
+    let body: Vec<u8> = []
+    for i in 0..name.len() { body.push(name.byte(i)) }
+    body.push_bytes(data)
+    big(mut png, data.len().to_u32())
+    png.push_bytes(body)
+    big(mut png, std.hash.crc32(body))
+}
+
+fn big(mut to: Vec<u8>, n: u32) { for i in 0..4 { to.push((n >> (24 - 8 * i).to_u32() & 0xFF).to_u8()) } }
+fn little(mut to: Vec<u8>, n: u64) { for i in 0..4 { to.push((n >> (8 * i) & 0xFF).to_u8()) } }
+
+test "the V is filled halfway, and the corners are open" {
+    assert colour(0.1, 0.1) is .None && colour(4.0, 4.0) == .Some(LETTER) && colour(8.0, 12.0) == .Some(BLOOD) && colour(8.0, 4.0) == .Some(BACK)
+}

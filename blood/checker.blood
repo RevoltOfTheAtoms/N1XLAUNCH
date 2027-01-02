@@ -25,7 +25,8 @@ pub fn check(t: v31nlaunch.tools.Tool, now: Now) -> Status {
     let s = Status {}
     if t.kind == .Terminal { return s } // sessions are the user's own, and have no status
     if t.kind == .App || t.port == 0 {
-        for p in now.processes { if if t.kind == .App { v31nlaunch.tools.runs(t.program, p.path) } else { runs(t, p) } { s.pids.push(p.pid) } }
+        let in_menu = t.path.starts_with("shell:")
+        for p in now.processes { if if in_menu { v31nlaunch.tools.runs(t.program, p.path) } else { runs(t, p) } { s.pids.push(p.pid) } }
         s.online = !s.pids.is_empty()
         return s
     }
@@ -237,6 +238,8 @@ test "a tool without a port is its script, not an editor that has it open" {
     assert !runs(t, editor)
     assert runs(t, process(9, 1, "C:\\Windows\\System32\\cmd.exe", "cmd /c \"\"C:\\Tool\\run.bat\" \""))
     assert !runs(t, process(9, 1, "C:\\Windows\\System32\\cmd.exe", "cmd /k type C:\\Tool\\run.bat"))
+    let added = v31nlaunch.tools.custom("custom-1", "Mine", "C:\\Tool\\run.bat", 0, "", "")
+    assert check(added, Now { listeners: [], processes: [process(9, 1, "C:\\Windows\\System32\\cmd.exe", "cmd /c \"\"C:\\Tool\\run.bat\" \"")] }).online
 }
 
 test "a program that two tools name belongs to the one that started it" {

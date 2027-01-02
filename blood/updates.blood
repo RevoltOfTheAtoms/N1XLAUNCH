@@ -13,8 +13,8 @@ pub const NOTES: str = "https://github.com/RevoltOfTheAtoms/N1XLAUNCH/tree/blood
 pub fn news() -> Vec<str> {
     [
         "The first version in Blood. It looks and works like N1XLaunch, and is still an early test."
-        "Opening, stopping and sharing tools, adding your own, themes and the system tray work."
-        "Changing the port of a tool, your own themes and the Copilot key are not there yet."
+        "Opening, stopping and sharing tools, adding your own, changing ports, themes, the system tray and the Copilot key work."
+        "Your own themes are not there yet."
     ]
 }
 

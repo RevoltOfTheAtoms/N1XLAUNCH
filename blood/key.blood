@@ -1,0 +1,17 @@
+/// What the Copilot key starts. Windows only offers packaged apps for that key, and anything a packaged app starts runs inside its
+/// package too. So this small program is packaged, and the launcher is not. copilot.blood makes and installs the package.
+namespace v31nlaunch.key
+
+pub fn main() {
+    provide { std.sys.Host, v31nlaunch.tray.Api } {
+        if v31nlaunch.tray.press() { return }
+        // Explorer starts it, which keeps it outside this package.
+        let explorer = std.sys.command("${std.os.env("SystemRoot") ?? "C:\\Windows"}\\explorer.exe")
+        explorer.raw_win_args = .Some("\"${launcher()}\"")
+        // Explorer also ends with an error code when all went well.
+        let _ = std.sys.Process.run(explorer) catch { std.sys.Nonzero { .. } | std.sys.IoError { .. } => return }
+    }
+}
+
+/// Where the launcher has to be, because the package cannot know another folder.
+pub fn launcher() -> str needs { std.sys.Env } { "${std.os.env("LOCALAPPDATA") ?? ""}\\Programs\\${v31nlaunch.settings.ID}\\V31NLAUNCH.exe" }

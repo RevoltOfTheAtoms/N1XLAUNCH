@@ -38,6 +38,18 @@ pub enum Lan {
     Profiles
 }
 
+/// How the launcher can give a tool another port.
+pub enum Ports {
+    /// It cannot.
+    None
+    /// Added to the start options, with {port} filled in.
+    Option { text: str }
+    /// A copy of its script runs, with another port in it.
+    Script
+    /// The port: line in the profiles of vLLM Monitor.
+    Profiles
+}
+
 pub struct Tool {
     pub id: str
     pub name: str
@@ -53,6 +65,10 @@ pub struct Tool {
     pub sharing_file: str = ""
     /// Where a server can be reached. 0 when that is not known.
     pub port: u64 = 0
+    /// The port that the search found, before the user's own.
+    pub normal: u64 = 0
+    pub ports: Ports = .None
+    /// The start options. {port} in them stands for the port.
     pub options: str = ""
     /// The folder it starts in.
     pub folder: str = ""
@@ -72,6 +88,14 @@ pub struct Tool {
     /// A server that is an app, so it is opened like one.
     pub windowed: bool = false
 }
+
+/// The start options with the port filled in.
+pub fn full_options(t: Tool) -> str { t.options.replace("{port}", "${t.port}") }
+
+pub fn can_set_port(t: Tool) -> bool { !(t.ports is .None) || t.options.contains("{port}") }
+
+/// Whether the user chose another port than the tool has by itself.
+pub fn has_new_port(t: Tool) -> bool { t.port > 0 && t.port != t.normal }
 
 struct App { names: Vec<str>, about: str }
 
@@ -139,7 +163,7 @@ pub fn custom(id: str, name: str, path: str, port: u64, options: str, lan: str) 
     Tool {
         id: id.clone(), name: name.clone(), about: "Added by you", kind: if server { .Server } else { .App }, path: path.clone(), icon: path.clone()
         program: if server { .Unknown } else { .File { path: path.clone() } }, windowed: !server, port, folder: folder.clone()
-        options: options.replace("{port}", "$port"), owner: if server { .Folder { path: folder } } else { .Unknown }
+        options: options.clone(), owner: if server { .Folder { path: folder } } else { .Unknown }
         lan: if shares { .Options { text: lan.clone() } } else { .None }, note: if server { "No network option set" } else { "Managed inside the app" }
     }
 }
@@ -315,7 +339,7 @@ test "initials take the first letter of two words" {
 
 test "a tool added by hand is a server when it has a port" {
     let t = custom("custom-1", "Mine", "C:\\Tools\\run.bat", 8000, "--port {port}", "--host {host}")
-    assert t.kind == .Server && t.options == "--port 8000" && !t.windowed && t.lan is .Options { .. } && t.owner is .Folder { path } && v31nlaunch.runner.inside("C:\\Tools\\x.exe", path)
+    assert t.kind == .Server && full_options(t) == "--port 8000" && can_set_port(t) && !t.windowed && t.lan is .Options { .. } && t.owner is .Folder { path } && v31nlaunch.runner.inside("C:\\Tools\\x.exe", path)
     let app = custom("custom-2", "App", "C:\\Tools\\a.exe", 0, "", "--host {host}")
-    assert app.kind == .App && app.windowed && app.lan is .None && runs(app.program, "c:\\tools\\A.exe")
+    assert app.kind == .App && !can_set_port(app) && app.windowed && app.lan is .None && runs(app.program, "c:\\tools\\A.exe")
 }

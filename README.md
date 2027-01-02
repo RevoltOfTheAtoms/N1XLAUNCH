@@ -23,18 +23,21 @@ The Blood version of the original N1XLaunch is plain V31NLAUNCH, on the
 
 | Works | Not yet |
 |---|---|
-| Finds AI apps, command-line agents, and tools in folders such as ComfyUI | Giving a tool another port |
-| Starts, opens, shows and stops them, and asks before it runs a downloaded file | The Copilot key |
-| Shares a tool on your LAN, and remembers that | Your own search folders and themes |
-| Adds, edits, pins and hides tools | Downloading an update: the button only looks for one |
-| Both built-in themes, What's new, and "Open when I sign in" | The version and running time in Info |
-| Fills the screen, and slides into the system tray | An icon on the program file |
+| Finds AI apps, command-line agents, and tools in folders such as ComfyUI | Your own search folders and themes |
+| Starts, opens, shows and stops them, and asks before it runs a downloaded file | Downloading an update: the button only looks for one |
+| Shares a tool on your LAN, and remembers that | The version and running time in Info |
+| Adds, edits, pins and hides tools, and changes their port |  |
+| Both built-in themes, What's new, and "Open when I sign in" |  |
+| Fills the screen, and slides into the system tray, also with the Copilot key |  |
 
 Stop asks an app to close first. If a window stays open, perhaps to ask about unsaved work, the app is left alone.
 A server is ended together with everything it started, or by its own stop script when it has one.
 
 The LAN switch decides whether other computers can reach a tool. For Ollama and vLLM it changes their own setting. For other
 tools it starts a copy of the launch script with another address, or adds a start option. Your script stays as it is.
+
+The window is drawn with DirectX 12, by Blood's own window library. The C# version uses WPF, which draws with DirectX 9. While
+the window is open, this version therefore uses more RAM. In the system tray it gives nearly all of it back to Windows.
 
 ## Build
 
@@ -61,6 +64,40 @@ first:
 $env:V31NLAUNCH_DATA = "$env:TEMP\v31n-try"
 ```
 
+## Installer
+
+It puts the launcher in the Start menu, and can set up the Copilot key. Building it also needs the Windows SDK and
+[Inno Setup 6](https://jrsoftware.org/isinfo.php). In the `blood` folder:
+
+```powershell
+blood build v31nlaunch.main -o ..\out\V31NLAUNCH.exe
+blood run v31nlaunch.copilot.main -- --build-only
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DVersion=0.1.0 "/DFiles=$PWD\..\out" "/DKey=$env:LOCALAPPDATA\V31NLAUNCHDev\copilot-key" "/O$PWD\..\out" ..\installer\V31NLAUNCH.iss
+```
+
+Each build makes a new certificate for the Copilot key helper.
+
+## Copilot key
+
+The key slides the launcher up, and back down when it is already in front. Windows only offers signed, packaged apps for this
+key, so it needs a small helper. Setting that up asks for administrator approval once to trust a
+certificate that is made for this helper only. The private key is deleted right after signing.
+
+The installer has a box for this. Without the installer it needs the Windows SDK:
+
+1. Put the launcher where the helper looks for it. In the `blood` folder:
+
+   ```powershell
+   mkdir -Force "$env:LOCALAPPDATA\Programs\V31NLAUNCHDev"
+   blood build v31nlaunch.main -o "$env:LOCALAPPDATA\Programs\V31NLAUNCHDev\V31NLAUNCH.exe"
+   ```
+
+2. Run `blood run v31nlaunch.copilot.main`
+3. In **Settings > Bluetooth & devices > Keyboard**, set **Customise Copilot key on keyboard** to **Open an app** and select
+   the launcher.
+
+To remove the helper and its certificate, run `blood run v31nlaunch.copilot.main -- --remove`.
+
 ## Find your way in the code
 
 | File in `blood/` | What it does |
@@ -74,7 +111,9 @@ $env:V31NLAUNCH_DATA = "$env:TEMP\v31n-try"
 | `settings.blood` | Saves what you chose |
 | `look.blood` | The colours and shapes of the themes |
 | `tray.blood` | The system tray icon, sliding, and starting only once |
-| `icon.blood` | The picture of that icon |
+| `icon.blood` | Draws the icon |
+| `key.blood` | What the Copilot key starts |
+| `copilot.blood` | Packages and signs that, and installs it |
 | `signin.blood` | Opens the launcher when you sign in |
 | `updates.blood` | The version, What's new, and the check for a newer release |
 | `checker.blood` | Tells which running programs belong to a tool |
@@ -83,6 +122,8 @@ $env:V31NLAUNCH_DATA = "$env:TEMP\v31n-try"
 
 The banner is drawn in code too. The V fills up as the rewrite gets further: move the two waves in
 [banner.svg](docs/images/banner.svg) up.
+
+The icon is drawn the same way. After a change in `icon.blood`, run `blood run v31nlaunch.icon.main` in the `blood` folder.
 
 ## Catch up with the C# version
 
