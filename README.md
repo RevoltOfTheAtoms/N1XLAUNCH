@@ -25,6 +25,7 @@ V31NLAUNCH finds the AI tools on your Windows PC and gives each one a card. It i
 | Starts, opens, shows and stops them | Saved settings and themes |
 | Asks before it runs a downloaded file | The Copilot key |
 | Shows your IP address and free memory | Your own search folders |
+| Fills the screen; Esc goes to the desktop | Sliding in and out of view |
 
 Some buttons for the right column are already on the screen, but do nothing yet.
 
