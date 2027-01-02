@@ -23,15 +23,12 @@ The Blood version of the original N1XLaunch is plain V31NLAUNCH, on the
 
 | Works | Not yet |
 |---|---|
-| Finds AI apps, command-line agents, and tools in folders such as ComfyUI | Changing a port |
-| Shows what is running, and which port is in use | Menus, pins and adding your own tools |
-| Starts, opens, shows and stops them | Themes and updates |
-| Shares a tool on your LAN, and remembers that | "Open when I sign in" |
-| Asks before it runs a downloaded file | The Copilot key |
-| Shows your IP address and free memory | Your own search folders |
-| Fills the screen; Esc goes to the desktop | Sliding in and out of view |
-
-Some buttons for the right column are already on the screen, but do nothing yet.
+| Finds AI apps, command-line agents, and tools in folders such as ComfyUI | Giving a tool another port |
+| Starts, opens, shows and stops them, and asks before it runs a downloaded file | The Copilot key |
+| Shares a tool on your LAN, and remembers that | Your own search folders and themes |
+| Adds, edits, pins and hides tools | Downloading an update: the button only looks for one |
+| Both built-in themes, What's new, and "Open when I sign in" | The version and running time in Info |
+| Fills the screen, and slides into the system tray | An icon on the program file |
 
 Stop asks an app to close first. If a window stays open, perhaps to ask about unsaved work, the app is left alone.
 A server is ended together with everything it started, or by its own stop script when it has one.
@@ -75,6 +72,11 @@ $env:V31NLAUNCH_DATA = "$env:TEMP\v31n-try"
 | `address.blood` | Finds and changes the network address in a launch script |
 | `sharing.blood` | Reads and changes the LAN setting of a tool |
 | `settings.blood` | Saves what you chose |
+| `look.blood` | The colours and shapes of the themes |
+| `tray.blood` | The system tray icon, sliding, and starting only once |
+| `icon.blood` | The picture of that icon |
+| `signin.blood` | Opens the launcher when you sign in |
+| `updates.blood` | The version, What's new, and the check for a newer release |
 | `checker.blood` | Tells which running programs belong to a tool |
 | `runner.blood` | Starts, shows and stops a tool |
 | `windows.blood` | Talks to Windows |

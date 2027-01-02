@@ -1,5 +1,5 @@
 /// What the launcher asks Windows itself. Only open, start_hidden, end, bring_to_front,
-/// ask_to_close, copy, set_variable and sql change something.
+/// ask_to_close, copy, pick_file, set_variable and sql change something.
 namespace v31nlaunch.windows
 
 /// An app in the Start menu, with the program behind it when Windows knows that.
@@ -86,6 +86,12 @@ pub extern service Api {
     fn lock_global(memory: u64) -> u64 = "GlobalLock"
     fn unlock_global(memory: u64) -> i32 = "GlobalUnlock"
     fn free_global(memory: u64) -> u64 = "GlobalFree"
+    fn choose_file(@ptr mut about: [u64]) -> i32 = "GetOpenFileNameW"
+    fn front_window() -> u64 = "GetForegroundWindow"
+    fn mouse(@ptr mut at: [i32]) -> i32 = "GetCursorPos"
+    fn to_window(window: u64, @ptr mut at: [i32]) -> i32 = "ScreenToClient"
+    fn room(window: u64, @ptr mut edges: [i32]) -> i32 = "GetClientRect"
+    fn window_dpi(window: u64) -> u32 = "GetDpiForWindow"
     fn write_text(to: u64, @ptr text: [u16], size: u64) = "RtlMoveMemory"
     fn set_variable(@ptr name: [u16], @ptr value: [u16]) -> i32 = "SetEnvironmentVariableW"
     fn message_box(window: u64, @ptr text: [u16], @ptr title: [u16], kind: u32) -> i32 = "MessageBoxW"
@@ -559,6 +565,44 @@ pub fn copy(text: str) -> bool needs { Api } {
     if Api.give_clipboard(13, memory) != 0 { return true } // from here on it belongs to Windows
     let _ = Api.free_global(memory)
     false
+}
+
+/// Lets the user choose a file. Empty when nothing was chosen. folder is where it starts.
+pub fn pick_file(title: str, folder: str) -> str needs { std.Unsafe, Api } {
+    // The text that is filled in by Windows, then the ones it only reads.
+    let kinds = "Programs and scripts\0*.exe;*.bat;*.cmd;*.ps1;*.lnk\0All files\0*.*\0"
+    let room: u64 = 65536
+    let memory = Api.take_global(0x40, room + 8192) // cleared, and it stays in one place
+    if memory == 0 { return "" }
+    defer { let _ = Api.free_global(memory) }
+    let (filter, heading, start) = (wide(kinds), wide(title), wide(folder))
+    if filter.len() > 512 || heading.len() > 512 || start.len() > 2048 { return "" }
+    Api.write_text(memory + room, filter, filter.len() * 2)
+    Api.write_text(memory + room + 1024, heading, heading.len() * 2)
+    Api.write_text(memory + room + 2048, start, start.len() * 2)
+    let about: Vec<u64> = Vec.filled(19, 0) // OPENFILENAMEW, with its size first
+    about[0] = 152
+    about[1] = Api.front_window()
+    about[3] = memory + room
+    about[6] = memory
+    about[7] = room / 2
+    about[10] = memory + room + 2048
+    about[11] = memory + room + 1024
+    about[12] = 0x8180C // the file must exist, the folder of the launcher stays, and no box for read-only
+    if Api.choose_file(mut about) == 0 { "" } else { read(memory) }
+}
+
+/// Where the mouse is in the window in front, and how large that is.
+@derive(Copy) pub struct Mouse { pub x: f32, pub y: f32, pub width: f32, pub height: f32 }
+
+pub fn mouse() -> Mouse needs { Api } {
+    let window = Api.front_window()
+    let (at, edges): (Vec<i32>, Vec<i32>) = ([0, 0], [0, 0, 0, 0])
+    let _ = Api.mouse(mut at)
+    let _ = Api.to_window(window, mut at)
+    let _ = Api.room(window, mut edges)
+    let scale = std.num.max<u32>(Api.window_dpi(window), 96).to_f32() / 96.0
+    Mouse { x: at[0].to_f32() / scale, y: at[1].to_f32() / scale, width: edges[2].to_f32() / scale, height: edges[3].to_f32() / scale }
 }
 
 /// console: a black window with text, such as the one of a script.

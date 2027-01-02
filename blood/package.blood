@@ -27,8 +27,8 @@ Package {
             "SystemParametersInfoW", "MonitorFromWindow", "GetMonitorInfoW", "ShowWindow", "GetForegroundWindow", "PeekMessageW", "DispatchMessageW"
             "SetWinEventHook", "RegisterWindowMessageW", "SetWindowLongPtrW", "CreateIconFromResourceEx", "GetSystemMetrics", "SetTimer", "KillTimer"
             "SendMessageW", "CreateMutexW", "AllowSetForegroundWindow", "Sleep", "CoCreateInstance", "SysAllocString", "SysFreeString", "FormatMessageW"
-            "blood_win_hwnd_for_host", "blood_win_set_titlebar"
+            "GetOpenFileNameW", "GetCursorPos", "ScreenToClient", "GetClientRect", "GetDpiForWindow", "blood_win_hwnd_for_host", "blood_win_set_titlebar"
         ]
-        windows: Link { libs: ["ole32", "shell32", "kernel32", "gdi32", "iphlpapi", "user32", "shlwapi", "advapi32", "ntdll", "dwmapi", "oleaut32"], ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] }
+        windows: Link { libs: ["ole32", "shell32", "kernel32", "gdi32", "iphlpapi", "user32", "shlwapi", "advapi32", "ntdll", "dwmapi", "oleaut32", "comdlg32"], ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] }
     } }
 }

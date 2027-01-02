@@ -1,0 +1,79 @@
+/// Looks for a newer release of the launcher. The rules come from src/Update.cs in the C# version. Blood releases share the
+/// release page with the C# version, so their tags start with "blood-".
+/// shortcut: it opens the page of the release, until there is an installer for the Blood version to download.
+namespace v31nlaunch.updates
+
+pub const VERSION: str = "0.1.0"
+const RELEASES: str = "https://api.github.com/repos/RevoltOfTheAtoms/N1XLAUNCH/releases?per_page=100"
+
+/// shortcut: the page of the branch, until the first Blood release has one of its own.
+pub const NOTES: str = "https://github.com/RevoltOfTheAtoms/N1XLAUNCH/tree/blood-dev"
+
+/// What's new in this version, one line for each change.
+pub fn news() -> Vec<str> {
+    [
+        "The first version in Blood. It looks and works like N1XLaunch, and is still an early test."
+        "Opening, stopping and sharing tools, adding your own, themes and the system tray work."
+        "Changing the port of a tool, your own themes and the Copilot key are not there yet."
+    ]
+}
+
+@derive(std.Json) struct Release { tag_name: str = "", html_url: str = "", draft: bool = false }
+
+/// Gets the list of releases into a file, with the curl that comes with Windows, so that the window keeps working.
+/// Returns what went wrong, or an empty text.
+pub fn ask(file: str, mut made: Option<v31nlaunch.windows.Started>) -> str needs { v31nlaunch.windows.Api } {
+    let curl = "${v31nlaunch.windows.windows_folder()}\\System32\\curl.exe"
+    v31nlaunch.windows.start_hidden(curl, "\"$curl\" -q -sf --max-time 20 -A V31NLAUNCH -o \"$file\" \"$RELEASES\"", v31nlaunch.windows.windows_folder(), mut made)
+}
+
+/// What went wrong, in words that say what to do about it. code is how curl ended.
+pub fn problem(code: u32) -> str {
+    match code {
+        0 => ""
+        28 => "GitHub did not answer in time. Try again."
+        22 => "GitHub only allows a number of checks per hour from one network. Try again in an hour."
+        _ => "GitHub could not be reached. Check your internet connection."
+    }
+}
+
+/// The newest version after this one, and its page. .None when this is the latest, and nothing at all when the answer cannot be read.
+pub fn newer(answer: str, current: str, beta: bool) -> Option<(str, str)> fails { std.json.Bad } {
+    let list = std.json.decode<Vec<Release>>(answer)?
+    let (version, page) = (current.clone(), "")
+    for r in list {
+        if r.draft || !r.tag_name.starts_with("blood-") { continue }
+        let tag = r.tag_name[6..r.tag_name.len()].clone()
+        if (beta || !is_beta(tag)) && after(tag, version) { version = tag; page = r.html_url.clone() }
+    }
+    if page.is_empty() { .None } else { .Some((version, page)) }
+}
+
+pub fn is_beta(version: str) -> bool { version.contains("-") }
+
+/// 1.1.0 comes after 1.1.0-beta.10, which comes after 1.1.0-beta.2.
+fn after(a: str, b: str) -> bool {
+    let (x, y) = (numbers(a), numbers(b))
+    for i in 0..std.num.min(x.len(), y.len()) { if x[i] != y[i] { return x[i] > y[i] } }
+    x.len() > y.len()
+}
+
+/// The numbers in a version. The fourth says whether it is a full release.
+fn numbers(version: str) -> Vec<u64> {
+    let all: Vec<u64> = []
+    for part in version.replace("-", ".").split(".") {
+        if all.len() == 3 { all.push(0) }
+        let n = std.text.parse_u64(part) ?? std.u64.MAX // no number, such as "beta"
+        if n != std.u64.MAX { all.push(n) }
+    }
+    if all.len() == 3 { all.push(1) }
+    all
+}
+
+test "only newer Blood releases count, and betas only for who wants them" {
+    let list = "[{\"tag_name\":\"v9.0.0\",\"html_url\":\"c\",\"x\":1},{\"tag_name\":\"blood-0.2.0-beta.10\",\"html_url\":\"b\",\"draft\":false},{\"tag_name\":\"blood-0.2.0-beta.2\",\"html_url\":\"a\"},{\"tag_name\":\"blood-0.1.1\",\"html_url\":\"s\"}]"
+    assert (newer(list, "0.1.0", true) ?? .None) is .Some((v, p)) && v == "0.2.0-beta.10" && p == "b"
+    assert (newer(list, "0.1.0", false) ?? .None) is .Some((v, _)) && v == "0.1.1"
+    assert (newer(list, "0.2.0", true) ?? .None) is .None
+    assert after("0.2.0", "0.2.0-beta.3") && !after("0.2.0-beta.3", "0.2.0") && !after("0.1.0", "0.1.0")
+}

@@ -11,14 +11,32 @@ const ORIGINAL: str = "V31NLAUNCH"
 pub struct Own {
     /// Where the tool was found when these changes were made. Another tool with the same id does not get them.
     @std.Json(omit_empty) pub found: Option<str> = .None
+    @std.Json(omit_empty) pub name: Option<str> = .None
+    /// The start options.
+    @std.Json(omit_empty) pub args: Option<str> = .None
+    @std.Json(omit_empty) pub port: Option<u64> = .None
     @std.Json(omit_empty) pub lan: Option<bool> = .None
+    @std.Json(omit_empty) pub hidden: Option<bool> = .None
+    @std.Json(omit_empty) pub pinned: Option<bool> = .None
     /// The user chose to start it after a warning, and the same for its stop script.
     @std.Json(omit_empty) pub trusted: Option<bool> = .None
     @std.Json(omit_empty) pub stop_trusted: Option<bool> = .None
 }
 
+/// A tool that the user added by hand.
+@derive(std.Json, std.Default, std.Eq) @std.Json(rename_all: "PascalCase")
+pub struct Custom { pub id: str = "", pub name: str = "", pub path: str = "", pub port: u64 = 0, pub args: str = "", pub lan_args: str = "" }
+
 @derive(std.Json, std.Eq) @std.Json(rename_all: "PascalCase")
-struct Saved { tools: std.Map<str, Own> = std.Map.new<str, Own>() }
+struct Saved {
+    tools: std.Map<str, Own> = std.Map.new<str, Own>()
+    @std.Json(omit_empty) custom: Vec<Custom> = []
+    @std.Json(omit_empty) theme: Option<str> = .None
+    /// The last version whose What's new was shown.
+    @std.Json(omit_empty) news_seen: Option<str> = .None
+    /// Whether Check for updates gets betas. .None until the user chooses: then the installed version decides.
+    @std.Json(omit_empty) beta: Option<bool> = .None
+}
 
 pub struct Settings {
     now: Saved = Saved {}
@@ -78,7 +96,10 @@ fn write(mut s: Settings) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.Io
 
 /// What changed here goes before what is in the file.
 fn merge(before: Saved, mine: Saved, file: Saved) -> Saved {
-    let all = Saved {}
+    let all = Saved {
+        custom: pick(before.custom, mine.custom, file.custom), theme: pick(before.theme, mine.theme, file.theme)
+        news_seen: pick(before.news_seen, mine.news_seen, file.news_seen), beta: pick(before.beta, mine.beta, file.beta)
+    }
     let ids = mine.tools.keys()
     for id in file.tools.keys() { if !ids.contains(id) { ids.push(id.clone()) } }
     for id in ids {
@@ -87,6 +108,8 @@ fn merge(before: Saved, mine: Saved, file: Saved) -> Saved {
             let old = b ?? Own {}
             Option<Own>.Some(Own {
                 found: pick(old.found, here.found, there.found), lan: pick(old.lan, here.lan, there.lan)
+                name: pick(old.name, here.name, there.name), args: pick(old.args, here.args, there.args), port: pick(old.port, here.port, there.port)
+                hidden: pick(old.hidden, here.hidden, there.hidden), pinned: pick(old.pinned, here.pinned, there.pinned)
                 trusted: pick(old.trusted, here.trusted, there.trusted), stop_trusted: pick(old.stop_trusted, here.stop_trusted, there.stop_trusted)
             })
         } else { m }
@@ -99,6 +122,28 @@ fn pick<T: std.Eq + std.Clone>(before: T, mine: T, file: T) -> T { if before == 
 
 /// The user's changes to a tool.
 pub fn own(s: Settings, id: str) -> Own { s.now.tools.get_cloned(id) ?? Own {} }
+
+/// The tools that the user added by hand.
+pub fn added(s: Settings) -> Vec<Custom> { s.now.custom.clone() }
+
+/// Adds a tool, or changes the one with the same id.
+pub fn put(mut s: Settings, move tool: Custom) {
+    for i in 0..s.now.custom.len() { if s.now.custom[i].id == tool.id { s.now.custom[i] = move tool; return } }
+    s.now.custom.push(move tool)
+}
+
+/// Forgets a tool that was added by hand, with its settings.
+pub fn remove(mut s: Settings, id: str) {
+    s.now.custom = s.now.custom.filter({ c => c.id != id })
+    let _ = s.now.tools.remove(id)
+}
+
+pub fn theme(s: Settings) -> str { (s.now.theme ?? v31nlaunch.look.NAMES[0]).clone() }
+pub fn use_theme(mut s: Settings, name: str) { s.now.theme = .Some(name.clone()) }
+pub fn news_seen(s: Settings) -> str { (s.now.news_seen ?? "").clone() }
+pub fn saw_news(mut s: Settings, version: str) { s.now.news_seen = .Some(version.clone()) }
+pub fn beta(s: Settings) -> Option<bool> { s.now.beta }
+pub fn want_beta(mut s: Settings, on: bool) { s.now.beta = .Some(on) }
 
 /// The ids with settings, each with the place where the tool was found.
 pub fn places(s: Settings) -> std.Map<str, str> {
@@ -151,9 +196,9 @@ test "two that save settings keep each other's changes" {
 }
 
 test "settings are read and written with the names of the C# version" {
-    let text = "{\"Tools\":{\"a\":{\"Found\":\"C:\\\\A\",\"Name\":null,\"Lan\":true}},\"Theme\":\"N1X\"}"
+    let text = "{\"Tools\":{\"a\":{\"Found\":\"C:\\\\A\",\"Name\":null,\"Lan\":true}},\"Theme\":\"N1X\",\"Folders\":[]}"
     let .Some(s) = read(std.bytes.of_str(text).view_of().to_vec()) else { assert false; return }
-    assert std.json.encode(s) == "{\"Tools\":{\"a\":{\"Found\":\"C:\\\\A\",\"Lan\":true}}}"
+    assert std.json.encode(s) == "{\"Tools\":{\"a\":{\"Found\":\"C:\\\\A\",\"Lan\":true}},\"Theme\":\"N1X\"}"
     assert read(std.bytes.of_str("{\"Tools\":[]}").view_of().to_vec()).is_none() && read([]).is_none()
 }
 
