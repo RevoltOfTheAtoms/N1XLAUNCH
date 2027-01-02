@@ -16,7 +16,8 @@ The Blood version of the original N1XLaunch is plain V31NLAUNCH, on the
 ![V31NLAUNCH Dev with a card for each AI tool. Two are running and one is stopping.](docs/images/launcher.png)
 
 > [!NOTE]
-> This is an early version, and there is nothing to download yet. For daily use, get the
+> This is an early version. The [first beta](https://github.com/RevoltOfTheAtoms/N1XLAUNCH/releases/tag/blood-0.1.0-beta.1) has an
+> installer for 64-bit Intel and AMD PCs. For daily use, get the
 > [C# version](https://github.com/RevoltOfTheAtoms/N1XLAUNCH/releases/latest).
 
 ## How far the transfusion is
@@ -72,7 +73,7 @@ It puts the launcher in the Start menu, and can set up the Copilot key. Building
 ```powershell
 blood build v31nlaunch.main -o ..\out\V31NLAUNCH.exe
 blood run v31nlaunch.copilot.main -- --build-only
-& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DVersion=0.1.0 "/DFiles=$PWD\..\out" "/DKey=$env:LOCALAPPDATA\V31NLAUNCHDev\copilot-key" "/O$PWD\..\out" ..\installer\V31NLAUNCH.iss
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DVersion=0.1.0-beta.1 "/DFiles=$PWD\..\out" "/DKey=$env:LOCALAPPDATA\V31NLAUNCHDev\copilot-key" "/O$PWD\..\out" ..\installer\V31NLAUNCH.iss
 ```
 
 Each build makes a new certificate for the Copilot key helper. When winget installed Inno Setup, it is in
@@ -132,7 +133,7 @@ The C# version, N1XLaunch Dev, lives on the `dev` branch and keeps changing. Thi
 rewritten, not merged.
 
 1. See what changed since the last time: `git fetch origin`, then `git diff blood-dev...origin/dev`
-2. Write the changes that matter in `blood/`, and commit them.
+2. Write the changes that matter in `blood/`, and commit them. Set `BASE` in `updates.blood` to the version you caught up with.
 3. Mark them as done on `blood-dev` itself: `git merge -s ours origin/dev`, then push. If step 2 went through a pull request,
    do this after it is merged: squashing would erase the mark.
 

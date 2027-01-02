@@ -3,6 +3,7 @@
 namespace v31nlaunch
 
 pub const TITLE: str = "V31NLAUNCH Dev"
+const BASED_ON: str = "N1XLaunch Dev ${v31nlaunch.updates.BASE}"
 
 const BODY: u8 = v31nlaunch.look.BODY
 const ICONS: u8 = v31nlaunch.look.ICONS
@@ -505,7 +506,7 @@ fn footer(l: v31nlaunch.look.Look, s: State, mut v: ui.View<Msg>, narrow: bool) 
         for c in s.cards { if c.hidden { hidden += 1 } }
         if hidden > 0 { quiet(l, mut v, "hidden", "Hidden ($hidden)", pad, l.dim, .Hidden { button: own.child("hidden") }) }
         v.spacer("gap", .Fill, .Fixed(1.0))
-        quiet(l, mut v, "build", "$TITLE v${v31nlaunch.updates.VERSION}", pad, l.dim, .News { button: own.child("build"), once: false })
+        quiet(l, mut v, "build", "$TITLE v${v31nlaunch.updates.VERSION}${if narrow { "" } else { ", based on $BASED_ON" }}", pad, l.dim, .News { button: own.child("build"), once: false })
         let channel = if gets_betas(s) { "Beta" } else { "Stable" }
         quiet(l, mut v, "channel", if narrow { channel } else { "Channel: $channel" }, pad, l.dim, .Channel { button: own.child("channel") })
         quiet(l, mut v, "theme", "Theme: ${v31nlaunch.settings.theme(s.settings)}", pad, l.dim, .Theme { button: own.child("theme") })
@@ -647,7 +648,7 @@ fn work(mut s: State, msg: Msg) needs { v31nlaunch.tray.Api, std.Unsafe, v31nlau
         .Channel { .. } => s.question = .Some(Question { title: "Update channel", text: "", buttons: ["Close"], about: .Channel })
         .Beta { on } => { v31nlaunch.settings.want_beta(mut s.settings, on); let _ = v31nlaunch.settings.save(mut s.settings) } // tried again, and told, when the question closes
         .News { once } => if !once || v31nlaunch.settings.news_seen(s.settings) != v31nlaunch.updates.VERSION {
-            s.question = .Some(Question { title: "What's new in ${v31nlaunch.updates.VERSION}", text: "", changes: v31nlaunch.updates.news(), buttons: ["Close", "Full release notes"], about: .News })
+            s.question = .Some(Question { title: "What's new in ${v31nlaunch.updates.VERSION}", text: "Based on $BASED_ON", changes: v31nlaunch.updates.news(), buttons: ["Close", "Full release notes"], about: .News })
             v31nlaunch.settings.saw_news(mut s.settings, v31nlaunch.updates.VERSION)
             let _ = v31nlaunch.settings.save(mut s.settings) // or it shows once more next time
         }
