@@ -20,6 +20,9 @@ const BODY: u8 = 16u8
 const HEAD: u8 = 17u8
 const ICONS: u8 = 18u8
 
+/// Looks like the 0.7 in App.xaml: Blood mixes colours in linear light, WPF does not.
+const PRESSED: f32 = 0.5
+
 const CARD_PAD_X: f32 = 16.0
 const CARD_PAD_Y: f32 = 16.0
 const CARD_GAP: f32 = 12.0
@@ -40,32 +43,43 @@ fn words(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: u
     v.text(key, text, style)
 }
 
-fn button(mut v: ui.View<Msg>, key: str, label: str, color: u32, move msg: Msg) {
-    let style = v.style(ui.Style {
-        pad: ui.Insets.xy(13.0, 6.0), radius: 5.0, border_w: 1.0
-        bg: .Some(rgb(BUTTON)), hover_bg: .Some(rgb(BUTTON)), pressed_bg: .Some(rgb(BUTTON))
-        border: .Some(rgb(LINE)), hover_border: .Some(rgb(DIM)), pressed_opacity: .Some(0.7)
-        font: ui.Font.sized(13.0, BODY), color: .Some(rgb(color))
+/// What both kinds of button share. The look is inside the clickable box, because Blood shows a focused box as pressed.
+fn clickable(mut v: ui.View<Msg>, key: str, label: str, name: str, look: ui.Style, face: u8, color: u32, move msg: Msg) {
+    let box = v.style(ui.Style {
+        radius: 5.0, border_w: 1.0, hover_border: .Some(rgb(DIM))
+        inherit_hover: true, pressed_opacity: .Some(PRESSED), focus_for: v.scope_id().child(key), ..look
     })
-    v.button_styled(key, label, style, move msg)
+    let ink = v.style(ui.Style { font: ui.Font.sized(13.0, face), color: .Some(rgb(color)) })
+    v.row(key, ui.Box { w: .Hug }) { mut v =>
+        v.on_click(msg)
+        v.cursor(.Pointer)
+        v.row("look", ui.Box { style: box, w: .Hug }) { mut v => v.text("label", label, ink) }
+    }
+    v.describe_label(name)
+}
+
+fn button(mut v: ui.View<Msg>, key: str, label: str, color: u32, move msg: Msg) {
+    let look = ui.Style { pad: ui.Insets.xy(13.0, 6.0), bg: .Some(rgb(BUTTON)), border: .Some(rgb(LINE)) }
+    clickable(mut v, key, label, label, look, BODY, color, move msg)
 }
 
 /// A button without a box until the mouse is over it.
-fn quiet(mut v: ui.View<Msg>, key: str, label: str, pad: ui.Insets, face: u8, color: u32, move msg: Msg) {
-    let style = v.style(ui.Style {
-        pad, radius: 5.0, border_w: 1.0
-        bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear())
-        border: .Some(ui.Color.clear()), hover_border: .Some(rgb(DIM)), pressed_opacity: .Some(0.7)
-        font: ui.Font.sized(13.0, face), color: .Some(rgb(color))
-    })
-    v.button_styled(key, label, style, move msg)
+fn quiet(mut v: ui.View<Msg>, key: str, label: str, pad: ui.Insets, color: u32, move msg: Msg) {
+    clickable(mut v, key, label, label, ui.Style { pad, border: .Some(ui.Color.clear()) }, BODY, color, move msg)
+}
+
+/// A quiet button with a symbol, and a name for screen readers.
+fn symbol(mut v: ui.View<Msg>, key: str, icon: str, name: str, move msg: Msg) {
+    clickable(mut v, key, icon, name, ui.Style { pad: ui.Insets.xy(7.0, 5.0), border: .Some(ui.Color.clear()) }, ICONS, DIM, move msg)
 }
 
 fn switch(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg) {
     let track = v.style(ui.Style { radius: 9.0, bg: .Some(rgb(if on { LAN } else { LINE })) })
     let knob = v.style(ui.Style { radius: 6.0, bg: .Some(rgb(if on { BG } else { DIM })) })
-    v.row(key, ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+    let ring = v.style(ui.Style { radius: 4.0, focus_for: v.scope_id().child(key) })
+    v.row(key, ui.Box { style: ring, w: .Hug, gap: 8.0, align: .Center }) { mut v =>
         v.on_click(msg)
+        v.cursor(.Pointer)
         v.row("track", ui.Box { style: track, w: .Fixed(34.0), h: .Fixed(18.0), pad: ui.Insets.all(3.0), justify: if on { .End } else { .Start } }) { mut v =>
             v.rect("knob", ui.Box { style: knob, w: .Fixed(12.0), h: .Fixed(12.0) })
         }
@@ -99,7 +113,7 @@ fn header(mut v: ui.View<Msg>) {
         v.row("right", ui.Box { w: .Hug, gap: 24.0, align: .Center }) { mut v =>
             v.row("ip", ui.Box { w: .Hug, gap: 10.0, align: .Center }) { mut v =>
                 words(mut v, "name", "Internal IP", 13.0, BODY, DIM)
-                quiet(mut v, "value", "192.0.2.10", ui.Insets.all(1.0), BODY, TEXT, .Nothing)
+                quiet(mut v, "value", "192.0.2.10", ui.Insets.all(1.0), TEXT, .Nothing)
             }
             gauge(mut v, "gpu", "GPU memory", "4.0 of 16 GB", 0.25)
             gauge(mut v, "ram", "Windows memory", "24.0 GB free", 0.5)
@@ -138,8 +152,8 @@ fn card(s: State, mut v: ui.View<Msg>, width: f32) {
             }
         }
         v.row("corner", ui.Box { justify: .End, pad: ui.Insets { top: CARD_PAD_Y - 3.0, right: CARD_PAD_X - 5.0 } }) { mut v =>
-            quiet(mut v, "info", "\u{E946}", ui.Insets.xy(7.0, 5.0), ICONS, DIM, .Nothing)
-            quiet(mut v, "more", "\u{E712}", ui.Insets.xy(7.0, 5.0), ICONS, DIM, .Nothing)
+            symbol(mut v, "info", "\u{E946}", "Info", .Nothing)
+            symbol(mut v, "more", "\u{E712}", "More options", .Nothing)
         }
     }
 }
@@ -147,18 +161,18 @@ fn card(s: State, mut v: ui.View<Msg>, width: f32) {
 fn footer(s: State, mut v: ui.View<Msg>, narrow: bool) {
     let pad = ui.Insets.xy(if narrow { 7.0 } else { 13.0 }, 6.0)
     v.row("footer", ui.Box { h: .Fixed(51.0), pad: ui.Insets { left: 16.0, top: 8.0, right: 20.0, bottom: 14.0 }, align: .Center }) { mut v =>
-        quiet(mut v, "add", "Add a tool", pad, BODY, DIM, .Nothing)
-        quiet(mut v, "scan", "Scan again", pad, BODY, DIM, .Nothing)
-        quiet(mut v, "update", "Check for updates", pad, BODY, DIM, .Nothing)
+        quiet(mut v, "add", "Add a tool", pad, DIM, .Nothing)
+        quiet(mut v, "scan", "Scan again", pad, DIM, .Nothing)
+        quiet(mut v, "update", "Check for updates", pad, DIM, .Nothing)
         v.spacer("gap", .Fill, .Fixed(1.0))
-        quiet(mut v, "build", "Dev v1.2.0", pad, BODY, DIM, .Nothing)
-        quiet(mut v, "channel", if narrow { "Stable" } else { "Channel: Stable" }, pad, BODY, DIM, .Nothing)
-        quiet(mut v, "theme", "Theme: N1X", pad, BODY, DIM, .Nothing)
+        quiet(mut v, "build", "Dev v1.2.0", pad, DIM, .Nothing)
+        quiet(mut v, "channel", if narrow { "Stable" } else { "Channel: Stable" }, pad, DIM, .Nothing)
+        quiet(mut v, "theme", "Theme: N1X", pad, DIM, .Nothing)
         v.spacer("before", .Fixed(10.0), .Fixed(1.0))
         switch(mut v, "boot", "Open when I sign in", s.boot, .Boot)
         v.spacer("after", .Fixed(10.0), .Fixed(1.0))
-        quiet(mut v, "desktop", "Go to desktop", pad, BODY, DIM, .Nothing)
-        quiet(mut v, "close", "Close", pad, BODY, DIM, .Close)
+        quiet(mut v, "desktop", "Go to desktop", pad, DIM, .Nothing)
+        quiet(mut v, "close", "Close", pad, DIM, .Close)
     }
 }
 
@@ -166,7 +180,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let root = v.style(ui.Style { bg: .Some(rgb(BG)) })
     let room = v.width() - 28.0 - BODY_RIGHT
     let columns = std.num.max<f32>(1.0, std.f32.floor(room / 285.0))
-    let width = std.f32.floor(room / columns - CARD_GAP)
+    let width = std.f32.round(room / columns - CARD_GAP)
     let narrow = v.width() - 36.0 < 1150.0
     v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
         header(mut v)
