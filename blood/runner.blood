@@ -1,20 +1,51 @@
 /// Opens, shows and stops tools, with the same rules as src/Tools/Runner.cs and Trust.cs in the C# version.
 namespace v31nlaunch.runner
 
-/// Opens a tool. Returns what went wrong, or an empty text.
-pub fn open(t: v31nlaunch.tools.Tool, home: str) -> str needs { v31nlaunch.windows.Api, std.sys.Env, std.sys.Fs } {
-    if t.kind == .App { return v31nlaunch.windows.open("${v31nlaunch.windows.windows_folder()}\\explorer.exe", t.path, home) }
+/// Opens or starts a tool. Returns what went wrong, or an empty text. made is the process to watch while a server starts.
+pub fn open(t: v31nlaunch.tools.Tool, home: str, mut made: Option<v31nlaunch.windows.Started>) -> str needs { v31nlaunch.windows.Api, std.sys.Env, std.sys.Fs } {
+    if t.path.starts_with("shell:") { return v31nlaunch.windows.open("${v31nlaunch.windows.windows_folder()}\\explorer.exe", t.path, home) }
+    if t.windowed { return v31nlaunch.windows.open(t.path, t.options, t.folder) }
+    if t.kind == .Server { return hidden(t.path, t.options, t.folder, t.id, mut made) }
     let terminal = "${std.os.env("LOCALAPPDATA") ?? ""}\\Microsoft\\WindowsApps\\wt.exe"
     if std.sys.Fs.exists(terminal) ?? false { return v31nlaunch.windows.open(terminal, "-d \"$home\" \"${t.path}\"", home) }
     v31nlaunch.windows.open(t.path, "", home)
 }
 
-/// Brings the window of a running app to the front. False when it has none.
+/// Runs a script or program without a window. What it prints can be private, so that is thrown away, never read or saved.
+fn hidden(file: str, options: str, folder: str, id: str, mut made: Option<v31nlaunch.windows.Started>) -> str needs { v31nlaunch.windows.Api } {
+    let system = "${v31nlaunch.windows.windows_folder()}\\System32"
+    v31nlaunch.windows.start_hidden("$system\\cmd.exe", command(file, options, id, system), folder, mut made)
+}
+
+/// The command line for cmd. The mark at the start tells later which tool it is for.
+fn command(file: str, options: str, id: str, system: str) -> str {
+    // By default Windows does not allow PowerShell scripts.
+    let shell = if v31nlaunch.script.is_powershell(file) { "\"$system\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -ExecutionPolicy Bypass -File " } else { "" }
+    let mark = if id.is_empty() { "" } else { "set \"${v31nlaunch.checker.MARK}$id\"&" }
+    "cmd.exe /d /s /c \"${mark}set \"PYTHONIOENCODING=utf-8\"&$shell\"$file\" $options > nul 2>&1 < nul\""
+}
+
+/// Brings the window of a running tool to the front. False when it has none.
 pub fn show(t: v31nlaunch.tools.Tool) -> bool needs { v31nlaunch.windows.Api } {
-    let own = v31nlaunch.tools.pids(t, v31nlaunch.windows.running())
+    let now = v31nlaunch.checker.now()
+    let (own, windows, browser) = (v31nlaunch.checker.check(t, now).pids, v31nlaunch.windows.windows_folder(), v31nlaunch.windows.browser())
+    let roots = v31nlaunch.checker.roots(t, now, windows)
+    let best: Option<v31nlaunch.windows.Window> = .None
     for w in v31nlaunch.windows.open_windows() {
-        if own.contains(w.pid) { v31nlaunch.windows.bring_to_front(w.id); return true }
+        let mine = false
+        for p in now.processes {
+            if p.pid != w.pid { continue }
+            // The status of a manager is about its server, which has no window.
+            if t.manager { mine = v31nlaunch.checker.is_wrapper(t, p, windows) }
+            // What a script starts is part of the tool. What an app starts, such as an editor, is not that app.
+            else { mine = own.contains(p.pid) || t.kind != .App && !v31nlaunch.windows.is_browser(p, browser) && v31nlaunch.checker.is_below(p.pid, roots, now.processes) }
+        }
+        if !mine { continue }
+        // A window of its own comes before the console of its script.
+        if !w.console { best = .Some(w); break }
+        if best.is_none() { best = .Some(w) }
     }
+    if best is .Some(w) { v31nlaunch.windows.bring_to_front(w.id); return true }
     false
 }
 
@@ -26,6 +57,8 @@ pub struct Stop {
     ending: bool = false
     /// Windows did not allow ending a process. It says that as well about one that is closing already, so only the wait tells.
     refused: bool = false
+    /// The stop script of the tool, while it runs.
+    script: Option<v31nlaunch.windows.Started> = .None
 }
 
 pub fn stop(now: u64) -> Stop { Stop { until: now + 5 * SECOND } }
@@ -35,13 +68,55 @@ const SECOND: u64 = 1000000000
 pub enum Progress { Busy, Done, Failed { why: str } }
 
 /// Takes the next step of a stop. To be called a few times a second until it is done.
+pub fn go_on(mut s: Stop, t: v31nlaunch.tools.Tool, now: u64) -> Progress needs { v31nlaunch.windows.Api } {
+    if t.kind == .App { close_app(mut s, t, now) } else if t.stop_script.is_empty() { end_server(mut s, t, now) } else { run_stop_script(mut s, t, now) }
+}
+
+fn run_stop_script(mut s: Stop, t: v31nlaunch.tools.Tool, now: u64) -> Progress needs { v31nlaunch.windows.Api } {
+    let .Some(script) = s.script else {
+        s.until = now + 180 * SECOND
+        let problem = hidden(t.stop_script, "", t.folder, "", mut s.script)
+        return if problem.is_empty() { .Busy } else { .Failed { why: problem } }
+    }
+    let code = v31nlaunch.windows.ended(script)
+    if code.is_none() && now <= s.until { return .Busy }
+    v31nlaunch.windows.forget(script)
+    s.script = .None
+    match code {
+        .None => .Failed { why: "The stop script is still busy after 3 minutes: ${t.stop_script}" }
+        .Some(0) => .Done
+        .Some(n) => .Failed { why: "The stop script failed with code $n. Run it yourself to see why: ${t.stop_script}" }
+    }
+}
+
+fn end_server(mut s: Stop, t: v31nlaunch.tools.Tool, now: u64) -> Progress needs { v31nlaunch.windows.Api } {
+    let running = v31nlaunch.checker.now()
+    if s.ending {
+        if !v31nlaunch.checker.check(t, running).online { return .Done }
+        return if now > s.until { still_running(s, t) } else { .Busy }
+    }
+    end_all(mut s, v31nlaunch.checker.roots(t, running, v31nlaunch.windows.windows_folder()), now)
+    .Busy
+}
+
+fn end_all(mut s: Stop, pids: Vec<u32>, now: u64) needs { v31nlaunch.windows.Api } {
+    s.ending = true
+    s.until = now + 10 * SECOND
+    let browser = v31nlaunch.windows.browser()
+    for pid in pids { if !v31nlaunch.windows.end(pid, browser) { s.refused = true } }
+}
+
+fn still_running(s: Stop, t: v31nlaunch.tools.Tool) -> Progress {
+    .Failed { why: "${t.name} is still running.${if s.refused { " Windows did not allow ending it." } else { "" }}" }
+}
+
 /// The app is first asked to close and gets 5 seconds. One that keeps a window open may be asking about unsaved work, so it is
 /// left alone. Without a window it can be ended: apps in the notification area only hide their window.
-pub fn go_on(mut s: Stop, t: v31nlaunch.tools.Tool, now: u64) -> Progress needs { v31nlaunch.windows.Api } {
-    let pids = v31nlaunch.tools.pids(t, v31nlaunch.windows.running())
+fn close_app(mut s: Stop, t: v31nlaunch.tools.Tool, now: u64) -> Progress needs { v31nlaunch.windows.Api } {
+    let pids = v31nlaunch.checker.check(t, v31nlaunch.checker.Now { processes: v31nlaunch.windows.running(), listeners: [] }).pids
     if pids.is_empty() { return .Done }
     let late = now > s.until
-    if s.ending { return if late { .Failed { why: "${t.name} is still running.${if s.refused { " Windows did not allow ending it." } else { "" }}" } } else { .Busy } }
+    if s.ending { return if late { still_running(s, t) } else { .Busy } }
     let open = false
     for w in v31nlaunch.windows.main_windows(pids) {
         if !s.asked.contains(w.id) { s.asked.push(w.id); v31nlaunch.windows.ask_to_close(w.id) }
@@ -49,26 +124,27 @@ pub fn go_on(mut s: Stop, t: v31nlaunch.tools.Tool, now: u64) -> Progress needs 
     }
     if !s.asked.is_empty() && !late { return .Busy }
     if !s.asked.is_empty() && open { return .Failed { why: "${t.name} is still open. It may be asking what to do with unsaved work." } }
-    s.ending = true
-    s.until = now + 10 * SECOND
-    let browser = v31nlaunch.windows.browser()
-    for pid in pids { if !v31nlaunch.windows.end(pid, browser) { s.refused = true } }
+    end_all(mut s, pids, now)
     .Busy
 }
 
-/// Why the user should think twice before a tool runs, because it runs with their permissions. Empty when there is no reason.
+/// Why the user should think twice before the start script, the stop script or both run, because they run with the user's
+/// permissions. It gives every reason, because a yes counts for all that was asked about. Empty when there is none.
 /// shortcut: a file outside the usual folders counts as one that other users can change, until its permissions can be read.
-pub fn doubt(t: v31nlaunch.tools.Tool, home: str) -> str needs { v31nlaunch.windows.Api, std.sys.Env, std.sys.Fs } {
-    if t.kind == .App { return "" } // Windows opens it from the Start menu, and asks by itself
-    let (folder, file) = split(t.path)
+pub fn doubt(t: v31nlaunch.tools.Tool, home: str, start: bool, stop: bool) -> str needs { v31nlaunch.windows.Api, std.sys.Env, std.sys.Fs } {
+    let files: Vec<str> = []
+    if start && !t.path.starts_with("shell:") { files.push(t.path.clone()) } // Windows asks by itself about a Start menu entry
+    if stop && !t.stop_script.is_empty() { files.push(t.stop_script.clone()) }
     let safe: Vec<str> = [home.clone(), std.os.env("ProgramFiles") ?? "", std.os.env("ProgramFiles(x86)") ?? "", v31nlaunch.windows.windows_folder()]
+    let (open, marked): (Vec<str>, Vec<str>) = ([], [])
+    for path in files {
+        let (folder, file) = split(path)
+        if !safe.view_of().any({ s => inside(path, s) }) && !open.contains(folder) && others(home) { open.push(folder) }
+        if v31nlaunch.windows.is_downloaded(path) { marked.push(file) }
+    }
     let reasons: Vec<str> = []
-    if !safe.view_of().any({ s => inside(t.path, s) }) && others(home) {
-        reasons.push("Other users of this PC may be able to change its files, which are in $folder. Moving it to your own user folder prevents that.")
-    }
-    if v31nlaunch.windows.is_downloaded(t.path) {
-        reasons.push("Windows marked $file as downloaded from the internet, and would normally warn before running that.")
-    }
+    if !open.is_empty() { reasons.push("Other users of this PC may be able to change its files, which are in ${std.text.join(open, " and ")}. Moving it to your own user folder prevents that.") }
+    if !marked.is_empty() { reasons.push("Windows marked ${std.text.join(marked, " and ")} as downloaded from the internet, and would normally warn before running that.") }
     std.text.join(reasons, " ")
 }
 
@@ -79,7 +155,7 @@ fn split(path: str) -> (str, str) {
 }
 
 /// A path with .. in it can lead out of the folder again, so that never counts.
-fn inside(path: str, folder: str) -> bool {
+pub fn inside(path: str, folder: str) -> bool {
     !clean(path).split("\\").view_of().any({ part => part == ".." }) && !folder.is_empty() && clean(path).starts_with("${clean(folder)}\\")
 }
 
@@ -94,11 +170,16 @@ fn others(home: str) -> bool needs { v31nlaunch.windows.Api, std.sys.Fs } {
 }
 
 /// A local, domain or Microsoft Entra account, not one that belongs to Windows.
-fn is_person(account: str) -> bool { account.starts_with("S-1-5-21-") || account.starts_with("S-1-12-1-") }
+pub fn is_person(account: str) -> bool { account.starts_with("S-1-5-21-") || account.starts_with("S-1-12-1-") }
 
 test "a path is split and compared by whole folders" {
     let (folder, file) = split("C:\\Tools\\codex.cmd")
     assert folder == "C:\\Tools" && file == "codex.cmd"
     assert inside("C:\\Users\\Me\\.local\\bin\\x.exe", "c:\\users\\me") && !inside("C:\\Users\\Me2\\x.exe", "C:\\Users\\Me") && !inside("C:\\x.exe", "")
     assert !inside("C:\\Program Files\\..\\Tools\\x.exe", "C:\\Program Files")
+}
+
+test "a tool starts through cmd with a mark, and a PowerShell script through PowerShell" {
+    assert command("C:\\T\\a.bat", "--x 1", "t", "C:\\S") == "cmd.exe /d /s /c \"set \"V31NLAUNCH_TOOL=t\"&set \"PYTHONIOENCODING=utf-8\"&\"C:\\T\\a.bat\" --x 1 > nul 2>&1 < nul\""
+    assert command("a.PS1", "", "", "C:\\S").contains("&\"C:\\S\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -ExecutionPolicy Bypass -File \"a.PS1\" ")
 }

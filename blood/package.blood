@@ -16,7 +16,11 @@ Package {
             "EnumWindows", "v31nlaunch_add_window", "GetWindow", "GetWindowThreadProcessId", "GetAncestor", "IsWindowVisible", "IsWindowEnabled"
             "GetWindowTextLengthW", "GetWindowLongW", "GetClassNameW", "IsIconic", "ShowWindowAsync", "SetForegroundWindow"
             "PostMessageW", "GetPrivateProfileIntW", "RegOpenKeyExW", "RegEnumKeyExW", "RegGetValueW", "RegCloseKey", "IsHungAppWindow"
+            "NtQueryInformationProcess", "CreateProcessW", "WaitForSingleObject", "GetExitCodeProcess", "GetLastError", "GetExtendedTcpTable"
+            "FindFirstFileW", "FindNextFileW", "FindClose", "SHGetKnownFolderPath", "GetNamedSecurityInfoW", "ConvertSidToStringSidW"
+            "LocalFree", "OpenProcessToken", "GetTokenInformation", "OpenClipboard", "EmptyClipboard", "SetClipboardData", "CloseClipboard"
+            "GlobalAlloc", "GlobalLock", "GlobalUnlock", "GlobalFree", "RtlMoveMemory"
         ]
-        windows: Link { libs: ["ole32", "shell32", "kernel32", "gdi32", "iphlpapi", "user32", "shlwapi", "advapi32"] }
+        windows: Link { libs: ["ole32", "shell32", "kernel32", "gdi32", "iphlpapi", "user32", "shlwapi", "advapi32", "ntdll"] }
     } }
 }

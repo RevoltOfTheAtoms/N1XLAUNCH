@@ -23,15 +23,19 @@ The Blood version of the original N1XLaunch is plain V31NLAUNCH, on the
 
 | Works | Not yet |
 |---|---|
-| Finds AI apps in the Start menu, and command-line agents | Tools in folders, scripts and servers on a port |
-| Shows which apps are running | Sharing a tool on your network |
-| Opens, shows and stops them | Menus, pins and adding your own tools |
-| Asks before it runs a downloaded file | Saved settings, themes and updates |
-| Shows your IP address and free memory | The Copilot key |
+| Finds AI apps, command-line agents, and tools in folders such as ComfyUI | The LAN switch and changing a port |
+| Shows what is running, and which port is in use | Menus, pins and adding your own tools |
+| Starts, opens, shows and stops them | Saved settings, themes and updates |
+| Asks before it runs a downloaded file | The Copilot key |
+| Shows your IP address and free memory | Your own search folders |
 
 Some buttons for the right column are already on the screen, but do nothing yet.
 
 Stop asks an app to close first. If a window stays open, perhaps to ask about unsaved work, the app is left alone.
+A server is ended together with everything it started, or by its own stop script when it has one.
+
+Until the LAN switch works, a tool starts with the network setting in its own script or settings. The card says "Open to your LAN"
+when other computers can reach it.
 
 ## Build
 
@@ -48,7 +52,7 @@ blood build v31nlaunch.main -o v31nlaunch.exe
 
 Two options help when you change something:
 
-- `v31nlaunch.exe --scan` lists the tools it finds.
+- `v31nlaunch.exe --scan` lists the tools it finds, with their ports.
 - `v31nlaunch.exe --shot FILE` saves a picture of the window with sample data, as raw BGRA pixels of 1920 x 1200.
 
 ## Find your way in the code
@@ -56,8 +60,11 @@ Two options help when you change something:
 | File in `blood/` | What it does |
 |---|---|
 | `main.blood` | Draws the window and reacts to clicks |
-| `tools.blood` | Knows the AI tools and finds them |
-| `runner.blood` | Opens, shows and stops a tool |
+| `tools.blood` | Describes a tool, and finds apps and commands |
+| `folders.blood` | Finds tools in folders |
+| `script.blood` | Reads launch scripts: name, port and what they start |
+| `checker.blood` | Tells which running programs belong to a tool |
+| `runner.blood` | Starts, shows and stops a tool |
 | `windows.blood` | Talks to Windows |
 
 The banner is drawn in code too. The V fills up as the rewrite gets further: move the two waves in
