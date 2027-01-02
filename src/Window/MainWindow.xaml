@@ -67,7 +67,7 @@
             <Border Height="4" CornerRadius="2" Background="{DynamicResource Line}" Margin="0,5,0,0"><Border x:Name="GpuBar" HorizontalAlignment="Left" CornerRadius="2" Background="{DynamicResource Gauge}" Width="0"/></Border>
           </StackPanel>
           <StackPanel Width="190" Margin="24,0,0,0" VerticalAlignment="Center" ToolTip="RAM plus page file that programs can still use. Loading a model fails when this runs out.">
-            <DockPanel><TextBlock Text="Windows memory" Foreground="{DynamicResource Dim}"/><TextBlock x:Name="RamText" HorizontalAlignment="Right"/></DockPanel>
+            <DockPanel><TextBlock Text="RAM + page file" Foreground="{DynamicResource Dim}"/><TextBlock x:Name="RamText" HorizontalAlignment="Right"/></DockPanel>
             <Border Height="4" CornerRadius="2" Background="{DynamicResource Line}" Margin="0,5,0,0"><Border x:Name="RamBar" HorizontalAlignment="Left" CornerRadius="2" Background="{DynamicResource Gauge}" Width="0"/></Border>
           </StackPanel>
         </StackPanel>
